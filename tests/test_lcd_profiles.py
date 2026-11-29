@@ -119,6 +119,10 @@ int main(){assert(gfxUiWidth()==320&&gfxUiHeight()==240);vga=true;assert(gfxUiWi
     def test_doom_raw_vga_palette(self):
         subprocess.run([sys.executable,str(ROOT/'tests/run_doom_vga_tests.py')],check=True)
 
+    def test_doom_presenter_audio_and_updater(self):
+        subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT / 'doom_updater'),
+                        '-p', 'test_*.py'], cwd=ROOT, check=True)
+
     def test_doom_menu_neutral_palette(self):
         subprocess.run([sys.executable,str(ROOT/'tests/run_doom_menu_palette_tests.py')],check=True)
 

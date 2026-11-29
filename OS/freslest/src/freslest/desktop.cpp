@@ -41,6 +41,7 @@ int count = 0, selection = 0, lastIcon = -1;
 int dragX = 0, dragY = 0;
 uint32_t iconAt = 0, statusAt = 0;
 bool dirty = true, menu = false, dragging = false, ready = false, windowLimit = false;
+bool statusDirty = true;
 const char *noticeShown = nullptr;
 char statusLine[32] = "";
 lgfx::LGFX_Sprite canvas;
@@ -116,7 +117,7 @@ void updateStatus(uint32_t now) {
              usbInputAttached() || usbStorageInfo().present() ? "USB" : "---", time);
     if (strcmp(statusLine, line)) {
         strcpy(statusLine, line);
-        dirty = true;
+        statusDirty = true;
     }
 }
 bool handleShell(uint32_t now) {
@@ -237,6 +238,13 @@ void desktopUpdate(uint32_t now) {
 
 bool desktopPatch(const uint16_t *pixels, const fl_damage_t &client, fl_damage_t &screen) {
     if (dirty || menu || !desktopHasWindow() || installNoticeText() != noticeShown) return false;
+    if (statusDirty) {
+        const int sx = Width - 157, sy = TaskY + 10;
+        canvas.fillRect(sx, sy, Width - sx, 9, Blue);
+        label(sx, sy, statusLine);
+        fl_damage_add(&screen, sx, sy, Width - sx, 9);
+        statusDirty = false;
+    }
     const auto &w = windows[count - 1];
     const int x = w.x + Frame, y = w.y + Title;
     if (client.full) {
@@ -253,8 +261,9 @@ bool desktopPatch(const uint16_t *pixels, const fl_damage_t &client, fl_damage_t
 
 bool desktopCompose(const uint16_t *appPixels, bool appChanged) {
     const char *notice = installNoticeText();
-    if (!dirty && !appChanged && notice == noticeShown) return false;
+    if (!dirty && !statusDirty && !appChanged && notice == noticeShown) return false;
     noticeShown = notice;
+    statusDirty = false;
     dirty = false;
     canvas.fillScreen(0x24be);
     canvas.fillCircle(536, 87, 38, 0xffc9);

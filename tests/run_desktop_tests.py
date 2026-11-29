@@ -124,6 +124,16 @@ int main(){
  static uint16_t pixels[480*320];
  assert(desktopCompose(pixels,false)&&canvas.appImages==1&&!desktopCompose(pixels,false));
  assert(printed(canvas,"Start")&&printed(canvas,"Files")&&printed(canvas,"---- -- SND ---  --:--"));
+ fl_damage_t client{}, screen{};
+ soundEnabled=false;
+ updateStatus(590);
+ assert(desktopPatch(pixels,client,screen)&&!screen.full&&screen.count==1&&canvas.appImages==1);
+ assert(screen.rect[0].left==Width-157&&screen.rect[0].top==TaskY+10);
+ screen={};
+ assert(desktopPatch(pixels,client,screen)&&!screen.full&&!screen.count);
+ fl_damage_add(&client,8,22,12,1);
+ assert(desktopPatch(pixels,client,screen)&&!screen.full&&screen.count==1&&canvas.appImages==2);
+ assert(screen.rect[0].left==windows[0].x+Frame+8&&screen.rect[0].top==windows[0].y+Title+22);
  tft.words.clear();drawHeader("My Computer");drawFooter("Open","Back");
  assert(printed(tft,"My Computer")&&printed(tft,"Back")&&!printed(tft,"FRESLEST")&&!printed(tft,"FPS:")&&headerStatuses==2);
  auto original=windows[0];

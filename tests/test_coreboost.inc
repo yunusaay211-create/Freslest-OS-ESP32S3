@@ -83,6 +83,10 @@ int main(){
     }
     bFire.edge=false;bOk.held=true;test3dLoop(10000);bOk.held=false;test3dLoop(10700);assert(shape==SHAPE_PYRAMID);
     bBack.edge=true;test3dLoop(10701);assert(test3dWantsExit());test3dExit();
+    boost::published.heap={100000,50000,25000,10000};
+    switchPage(Page::Memory);assert(!strcmp(lines[0],"INTERNAL RAM")&&lines[10][0]);
     tickUs+=23000000;assert(!boost::healthy(millis())&&boost::effective()==Mode::Balanced);
+    memory();assert(!strcmp(lines[0],"Telemetry unavailable")&&!lines[10][0]);
+    unsigned before=damageCalls;memory();assert(damageCalls==before);
     puts("PASS: service startup/failure, real interval arithmetic with deterministic counters, profiles/hysteresis, clock guards, NVS restart and write failure, task/heap pressure, 60 Manager open/close cycles, both layouts, HID release, all four 3D loads and accepted-frame timing.");
 }

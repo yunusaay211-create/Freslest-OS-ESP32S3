@@ -111,8 +111,8 @@ void refreshOverview(uint32_t now) {
     line(2,8,Y(115),tft.width()-16,text,saveError||s.critical?Red:Ink);
     int x=half()+3, w=half()-10;
     line(3,x,Y(153),w,freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA PRIORITY     ON":"VGA PRIORITY    LCD");
-    line(4,x,Y(170),w,valid&&s.external.total?"MEMORY OPT.      ON":"MEMORY OPT.      --");
-    line(5,x,Y(187),w,live?"SMART TASKS      ON":"SMART TASKS     OFF");
+    line(4,x,Y(170),w,valid&&s.external.total?"MEMORY OPTIMIZATION  ON":"MEMORY OPTIMIZATION  --");
+    line(5,x,Y(187),w,live?"SMART TASK MANAGEMENT  ON":"SMART TASK MANAGEMENT OFF");
 }
 void detailsBase() {
     clear(); title(page==Page::Memory?"MEMORY DETAILS":"FREERTOS TASKS");
@@ -125,7 +125,13 @@ void detailsBase() {
 }
 void memory() {
     const auto s=boost::sample();
-    if (!s.heap.total||!boost::healthy(millis())) { line(0,8,Y(50),tft.width()-16,"Telemetry unavailable",Yellow); return; }
+    if (!s.heap.total||!boost::healthy(millis())) {
+        if (strcmp(lines[0],"Telemetry unavailable")) {
+            detailsBase();
+            line(0,8,Y(36),tft.width()-16,"Telemetry unavailable",Yellow);
+        }
+        return;
+    }
     const char *names[]={"INTERNAL RAM","EXTERNAL PSRAM","ALL 8-BIT HEAPS"};
     const boost::Pool pools[]={s.internal,s.external,s.heap};
     char text[68]; int width=tft.width()-16;
