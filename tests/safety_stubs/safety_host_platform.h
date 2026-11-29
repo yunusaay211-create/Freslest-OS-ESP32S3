@@ -116,3 +116,7 @@ enum class UsbStorageState{Disabled,Absent,Mounting,Ready,Error,Ejected};
 struct DiskInfo {UsbStorageState state=UsbStorageState::Absent;bool present(){return state!=UsbStorageState::Disabled&&state!=UsbStorageState::Absent;}};inline DiskInfo disk;
 inline DiskInfo usbStorageInfo(){return disk;}
 enum AppId{APP_MENU,APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_PAINT,APP_NOTE,APP_CAMERA,APP_BROWSER,APP_NES_PLAYER};inline int app=APP_MENU;
+
+inline bool filesBusy(){return false;}
+
+constexpr int APP_TEST_3D=236;

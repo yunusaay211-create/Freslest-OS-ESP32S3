@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 void FileBrowser::selectMount(const char *mount) {
+  endPreview();
   mount_=mount;path_[0]='/';path_[1]=0;error_[0]=0;count_=0;truncated_=false;
 }
 bool FileBrowser::fail(const char *text) {
@@ -21,6 +22,7 @@ bool FileBrowser::fullPath(const char *name, char *out, size_t size) const {
   return n >= 0 && (size_t)n < size;
 }
 bool FileBrowser::refresh() {
+  endPreview();
   count_ = 0;
   truncated_ = false;
   error_[0] = 0;
@@ -33,7 +35,8 @@ bool FileBrowser::refresh() {
   while (auto *item = readdir(d)) {
     if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, ".."))
       continue;
-    if (strlen(item->d_name) >= NAME_SIZE || count_ == MAX_ENTRIES) {
+    if (count_ == MAX_ENTRIES) { truncated_=true; break; }
+    if (strlen(item->d_name) >= NAME_SIZE) {
       truncated_ = true;
       continue;
     }
@@ -133,32 +136,33 @@ bool FileBrowser::textPage(unsigned i, unsigned page, char *out,
   out[0] = 0;
   if (!isText(i))
     return fail("Binary file: use Details");
-  char full[PATH_SIZE + 64];
-  if (!fullPath(entry(i)->name, full, sizeof(full)))
-    return fail("Invalid path");
-  FILE *f = fopen(full, "rb");
-  if (!f)
-    return fail("Cannot open file");
-  unsigned char check[256];
-  size_t n = fread(check, 1, sizeof(check), f);
-  for (size_t j = 0; j < n; j++)
-    if (check[j] < 32 && check[j] != '\n' && check[j] != '\r' &&
-        check[j] != '\t') {
-      fclose(f);
-      return fail("Binary file: use Details");
+  const unsigned first=page&~1u;
+  if (page > entry(i)->bytes / TEXT_PAGE) return fail("Page unavailable");
+  if (cachedEntry_ != i || cachedPage_ != first) {
+    endPreview();
+    char full[PATH_SIZE + 64];
+    if (!fullPath(entry(i)->name,full,sizeof(full))) return fail("Invalid path");
+    FILE *f=fopen(full,"rb");
+    if (!f) return fail("Cannot open file");
+    size_t n=fread(cache_,1,first?256:sizeof(cache_),f);
+    bool valid=!ferror(f),binary=false;
+    for(size_t j=0;j<n && j<256;++j)
+      if(cache_[j]<32 && cache_[j]!='\n' && cache_[j]!='\r' && cache_[j]!='\t'){binary=true;break;}
+    if (first && valid && !binary) {
+      valid=fseek(f,(long)((size_t)first*TEXT_PAGE),SEEK_SET)==0;
+      n=valid?fread(cache_,1,sizeof(cache_),f):0;
+      valid=valid&&!ferror(f);
     }
-  if (page > entry(i)->bytes / TEXT_PAGE ||
-      fseek(f, (long)((size_t)page * TEXT_PAGE), SEEK_SET)) {
-    fclose(f);
-    return fail("Page unavailable");
+    valid=fclose(f)==0 && valid;
+    if (!valid) return fail("Read failed");
+    if (binary) return fail("Binary file: use Details");
+    cachedEntry_=i; cachedPage_=first; cachedBytes_=n;
   }
-  n = fread(out, 1, TEXT_PAGE, f);
-  bool bad = ferror(f);
-  more = (size_t)(page + 1) * TEXT_PAGE < entry(i)->bytes;
-  fclose(f);
-  out[n] = 0;
-  if (bad)
-    return fail("Read failed");
+  size_t offset=(page-first)*TEXT_PAGE;
+  size_t n=cachedBytes_>offset?cachedBytes_-offset:0;
+  if(n>TEXT_PAGE)n=TEXT_PAGE;
+  memcpy(out,cache_+offset,n); out[n]=0;
+  more=(size_t)(page+1)*TEXT_PAGE<entry(i)->bytes;
   for (size_t j = 0; j < n; j++)
     if ((unsigned char)out[j] >= 127 ||
         (out[j] < 32 && out[j] != '\n' && out[j] != '\r' && out[j] != '\t'))

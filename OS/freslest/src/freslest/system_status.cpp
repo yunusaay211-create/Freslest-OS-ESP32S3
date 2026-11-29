@@ -1,4 +1,5 @@
 #include "system_status.h"
+#include "coreboost.h"
 #include "dht11_decode.h"
 #include "settings.h"
 #include "wifi_manager.h"
@@ -71,7 +72,7 @@ void systemStatusUpdate(uint32_t now) {
   bool online=WiFi.status()==WL_CONNECTED;struct tm clock;
   if(online&&(!hadInternetLink||!ntpStarted||(!rtcGetLocal(clock)&&(uint32_t)(now-ntpAttemptAt)>=30000u)))rtcSyncRequest();
   hadInternetLink=online;
-  if(!dhtStarted&&now-dhtLast>=2100) {
+  if(!dhtStarted&&now-dhtLast>=2100 && now-dhtLast>=boost::sensorInterval()) {
     pinMode(DHT_PIN,OUTPUT_OPEN_DRAIN);digitalWrite(DHT_PIN,LOW);
     dhtStart=now;dhtStarted=true;
   } else if(dhtStarted&&now-dhtStart>=20) {

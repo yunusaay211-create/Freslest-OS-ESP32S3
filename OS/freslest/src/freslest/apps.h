@@ -8,7 +8,7 @@ enum AppId : uint8_t {
   APP_APPS,
   APP_SETTINGS,
   APP_SYSINFO,
-  APP_TEST,
+  APP_MANAGER,
   APP_TEST_BUTTONS,
   APP_TEST_3D,
   APP_GAME,
@@ -75,8 +75,6 @@ void taskSwitcherHandle(uint32_t now);
 void drawApps();
 void drawSettings();
 void drawSysInfo();
-void drawTestBase();
-void drawTestStatesOnly();
 
 // ===== Navigation / Loop =====
 AppId menuToApp(int idx);
@@ -97,6 +95,7 @@ void calcEnter();
 void calcLoop(uint32_t now);
 
 void filesEnter();
+bool filesBusy();
 void filesLoop(uint32_t now);
 void noteExit();
 void noteEnter();

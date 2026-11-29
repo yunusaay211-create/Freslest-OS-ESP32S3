@@ -46,3 +46,10 @@ struct FS{size_t totalBytes(){return 320*1024;}size_t usedBytes(){return 24000;}
 inline bool usbInputHostMode(){return !hostPC;}
 inline bool desktopClient=false;
 inline bool desktopHasWindow(){return desktopClient;}
+
+inline bool fileHeadroom=true, deferFileWork=false;
+inline void (*queuedFileWork)(void*)=nullptr;
+namespace boost { inline bool ioHeadroom(unsigned){return fileHeadroom;} inline int ioCore(){return 0;} }
+constexpr int pdPASS=1;
+inline void vTaskDelete(void*){}
+inline int xTaskCreatePinnedToCore(void (*fn)(void*),const char*,int,void* arg,int,void*,int){if(deferFileWork)queuedFileWork=fn;else fn(arg);return pdPASS;}

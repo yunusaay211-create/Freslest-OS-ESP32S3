@@ -831,7 +831,11 @@ void process(Command c) {
 void worker(void *) {
   for (;;) {
     Command c;
-    if (xQueueReceive(commands, &c, pdMS_TO_TICKS(200)) == pdTRUE)
+    portENTER_CRITICAL(&mux);
+    const bool idle=!info.enabled && !dirty && !rejectCount && !pending && !waitingForPsram;
+    portEXIT_CRITICAL(&mux);
+    // An unplugged/disabled BLE service still wakes for explicit commands.
+    if (xQueueReceive(commands, &c, idle ? pdMS_TO_TICKS(5000) : pdMS_TO_TICKS(200)) == pdTRUE)
       process(c);
     maintenance(millis());
   }

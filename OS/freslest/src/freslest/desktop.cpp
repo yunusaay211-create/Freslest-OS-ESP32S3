@@ -19,18 +19,18 @@ constexpr int Width = VGA_WIDTH, Height = VGA_HEIGHT;
 constexpr int TaskY = Height - 28, Title = 22, Frame = 2;
 constexpr int AppWidth = 480, AppHeight = 320;
 constexpr int WinWidth = AppWidth + Frame * 2, WinHeight = AppHeight + Title + Frame;
-constexpr int MaxWindows = 4, DesktopIcons = 6;
+constexpr int MaxWindows = 4, DesktopIcons = 7;
 constexpr uint16_t Blue = 0x125d, Dark = 0x08cd, White = 0xffff, Light = 0xd6df;
 struct Shortcut { const char *name; AppId app; uint16_t color; };
 constexpr Shortcut shortcuts[] = {
     {"Files", APP_FILES, 0xff03}, {"Settings", APP_SETTINGS, 0x9e5f},
     {"FreStore", APP_FRESTORE, 0x1dff}, {"Terminal", APP_TERMINAL, 0x52aa},
     {"Games", APP_GAME_MENU, 0x5766}, {"My Apps", APP_FRESTORE_APPS, 0x8d9f},
-    {"Calculator", APP_CALC, 0xe58f}, {"Notepad", APP_NOTE, 0xd6df},
+    {"Manager", APP_MANAGER, 0x36b2}, {"Calculator", APP_CALC, 0xe58f}, {"Notepad", APP_NOTE, 0xd6df},
     {"Paint", APP_PAINT, 0xf565}, {"Clock", APP_CLOCK, 0xffc9},
     {"Browser", APP_BROWSER, 0x4dff}, {"Camera", APP_CAMERA, 0x8d9f},
     {"USB Update", APP_FRESLEST_UPDATE, 0x764c}, {"Wi-Fi Update", APP_NETWORK_UPDATE, 0x5e9d},
-    {"System Info", APP_SYSINFO, 0xd6df}, {"Test", APP_TEST, 0xf565}
+    {"System Info", APP_SYSINFO, 0xd6df}
 };
 constexpr int Count = sizeof(shortcuts) / sizeof(*shortcuts);
 constexpr int MenuTop = TaskY - Count * 22 - 8;
@@ -145,7 +145,7 @@ bool handleShell(uint32_t now) {
         if (bOk.pressed()) { open(selection % length); return true; }
         if (menu && bBack.pressed()) { menu = false; dirty = true; return true; }
     }
-    if (!textEntryActive() && usbInputTasks()) {
+    if (!textEntryActive() && app != APP_TEST_BUTTONS && usbInputTasks()) {
         if (count > 1 && !menu) focus(0);
         else { menu = !menu; dirty = true; }
         return true;
@@ -175,7 +175,7 @@ bool handleShell(uint32_t now) {
         return !wasFocused;
     }
     for (int i = 0; i < DesktopIcons; ++i) {
-        if (!contains(10, 14 + i * 64, 60, 58)) continue;
+        if (!contains(10, 14 + i * 62, 60, 58)) continue;
         if (lastIcon == i && now - iconAt <= 400) open(i);
         else { selection = lastIcon = i; iconAt = now; dirty = true; }
         return true;
@@ -235,6 +235,22 @@ void desktopUpdate(uint32_t now) {
     else rememberPage();
 }
 
+bool desktopPatch(const uint16_t *pixels, const fl_damage_t &client, fl_damage_t &screen) {
+    if (dirty || menu || !desktopHasWindow() || installNoticeText() != noticeShown) return false;
+    const auto &w = windows[count - 1];
+    const int x = w.x + Frame, y = w.y + Title;
+    if (client.full) {
+        canvas.pushImage(x, y, AppWidth, AppHeight, pixels);
+        fl_damage_add(&screen, x, y, AppWidth, AppHeight);
+    } else for (unsigned i = 0; i < client.count; ++i) {
+        const auto r = client.rect[i];
+        for (int row = r.top; row < r.bottom; ++row)
+            canvas.pushImage(x + r.left, y + row, r.right - r.left, 1, pixels + row * AppWidth + r.left);
+        fl_damage_add(&screen, x + r.left, y + r.top, r.right - r.left, r.bottom - r.top);
+    }
+    return true;
+}
+
 bool desktopCompose(const uint16_t *appPixels, bool appChanged) {
     const char *notice = installNoticeText();
     if (!dirty && !appChanged && notice == noticeShown) return false;
@@ -247,10 +263,13 @@ bool desktopCompose(const uint16_t *appPixels, bool appChanged) {
     canvas.fillRect(0, 416, Width, TaskY - 416, 0x2505);
     label(440, 24, "FRESLEST DESKTOP", White, 2);
     for (int i = 0; i < DesktopIcons; ++i) {
-        const int y = 14 + i * 64;
+        const int y = 14 + i * 62;
         if (selection == i) canvas.fillRoundRect(10, y, 60, 58, 4, Blue);
         canvas.fillRoundRect(23, y + 5, 32, 28, 4, shortcuts[i].color);
-        label(32, y + 10, i == 3 ? ">" : "+", Dark, 2);
+        if (shortcuts[i].app == APP_MANAGER) {
+            for (int bar = 0; bar < 3; ++bar)
+                canvas.fillRect(29 + 7 * bar, y + 21 - bar * 4, 4, 6 + bar * 4, Dark);
+        } else label(32, y + 10, i == 3 ? ">" : "+", Dark, 2);
         label(12, y + 41, shortcuts[i].name);
     }
     for (int i = 0; i < count; ++i) {

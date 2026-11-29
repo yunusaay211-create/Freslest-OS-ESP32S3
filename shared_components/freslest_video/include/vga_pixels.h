@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <stdbool.h>
+#include "freslest_damage.h"
 #include <stdint.h>
 enum { VGA_WIDTH=640, VGA_HEIGHT=480 };
 static inline bool vga_source_size(int width, int height){
@@ -19,3 +20,6 @@ bool vga_convert_doom(uint8_t *dest,const uint8_t *indices,bool cursor,int x,int
 static inline uint8_t vga_pack_rgb332(uint8_t r,uint8_t g,uint8_t b){
  return (uint8_t)((r&0xe0)|((g&0xe0)>>3)|(b>>6));
 }
+
+void vga_convert_regions(uint8_t *dest,const uint16_t *src,int w,int h,const fl_damage_t *dirty,
+                         bool cursor,int cx,int cy,unsigned percent);

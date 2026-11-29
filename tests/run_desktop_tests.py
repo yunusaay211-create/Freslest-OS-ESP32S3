@@ -98,7 +98,7 @@ struct LGFX_Sprite {
   void fillTriangle(int,int,int,int,int,int,int){}
   void fillRect(int,int,int,int,int){}
   void fillRoundRect(int,int,int,int,int,int){}
-  void pushImage(int x,int y,int w,int h,const uint16_t *p){assert(x>=0&&y>=0&&w==480&&h==320&&p);++appImages;}
+  void pushImage(int x,int y,int w,int h,const uint16_t *p){assert(x>=0&&y>=0&&w<=480&&h<=320&&p);++appImages;}
 };
 uint16_t LGFX_Sprite::pixels[640*480];
 }
@@ -145,7 +145,7 @@ int main(){
  enterApp(APP_FILES);bBack.pressedEdge=true;desktopUpdate(900);bBack.pressedEdge=false;
  assert(app==APP_MENU&&!desktopHasWindow());
  click(20,TaskY+6,1000);
- click(30,MenuTop+9+13*22,1010);
+ click(30,MenuTop+9+14*22,1010);
  assert(app==APP_NETWORK_UPDATE&&!desktopVisible()&&!desktopHasWindow());
  assert(desktopCloseModal()&&app==APP_MENU&&desktopVisible()&&!count);
 }

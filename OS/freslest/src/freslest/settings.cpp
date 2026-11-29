@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "coreboost.h"
 #include <LittleFS.h>
 #include <Preferences.h>
 
@@ -25,6 +26,7 @@ Theme& TH() { return darkMode ? darkT : lightT; }
 
 void settingsLoad() {
   prefs.begin(PREF_NS, true);
+  boost::setMode(boost::decode(prefs.getUChar("cb_mode",uint8_t(boost::Mode::Automatic))));
   darkMode     = prefs.getBool("dark", darkMode);
   brightnessUI = prefs.getInt("blui", brightnessUI);
   wifiEnabled  = prefs.getBool("wifi", wifiEnabled);
@@ -35,6 +37,16 @@ void settingsLoad() {
   wifiSSID     = prefs.getString("ssid", wifiSSID);
   wifiPASS     = prefs.getString("pass", wifiPASS);
   prefs.end();
+}
+
+bool settingsSetBoostMode(uint8_t raw) {
+  const auto mode=boost::decode(raw);
+  if(mode==boost::selected())return true;
+  if(!prefs.begin(PREF_NS,false))return false;
+  const bool saved=prefs.putUChar("cb_mode",uint8_t(mode))==1;
+  prefs.end();
+  if(saved)boost::setMode(mode);
+  return saved;
 }
 
 void settingsSave() {
@@ -64,6 +76,7 @@ void settingsFactoryReset() {
   prefs.clear();
   prefs.end();
 
+  boost::setMode(boost::Mode::Automatic);
   // Reset runtime defaults
   darkMode = true;
   brightnessUI = 200;

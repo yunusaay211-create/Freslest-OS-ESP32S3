@@ -11,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipIf(sys.platform == 'win32', 'C/C++ sanitizer tests run in the Linux firmware job')
 class LcdProfiles(unittest.TestCase):
+    def test_manager_and_coreboost(self):
+        subprocess.run([sys.executable, str(ROOT / 'tests/run_coreboost_tests.py')], check=True)
+
     def test_audio_recovery_and_volume_changes(self):
         subprocess.run([sys.executable,str(ROOT/'tests/run_audio_recovery_tests.py')],check=True)
 
@@ -35,6 +38,10 @@ class LcdProfiles(unittest.TestCase):
 #include "freslest_video.h"
 #include "vga_pixels.h"
 void gfxMirrorTick(){}
+static unsigned presentationCount=0;
+static bool tracked=false;
+static fl_damage_t damage{};
+bool presentTracked(const uint16_t*){return false;}
 static bool desktop=false;static uint16_t deskPixels[VGA_WIDTH*VGA_HEIGHT];
 bool desktopVisible(){return desktop;}bool desktopHasWindow(){return false;}
 bool desktopCompose(const uint16_t*,bool changed){return changed;}

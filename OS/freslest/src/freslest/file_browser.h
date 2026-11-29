@@ -17,6 +17,7 @@ public:
   bool parent();
   bool removeEntry(unsigned);
   bool isText(unsigned) const;
+  void endPreview() { cachedEntry_=MAX_ENTRIES; }
   bool textPage(unsigned, unsigned, char *, size_t, bool &);
   const Entry *entry(unsigned i) const {
     return i < count_ ? &entries_[i] : nullptr;
@@ -32,6 +33,9 @@ private:
   Entry entries_[MAX_ENTRIES]{};
   unsigned count_ = 0;
   bool truncated_ = false;
+  unsigned cachedEntry_=MAX_ENTRIES, cachedPage_=0;
+  size_t cachedBytes_=0;
+  unsigned char cache_[2*TEXT_PAGE];
   bool fullPath(const char *, char *, size_t) const;
   bool fail(const char *);
 };

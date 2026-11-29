@@ -28,6 +28,7 @@ extern Button bUp, bDown, bLeft, bRight, bOk, bBack, bFire;
 
 void inputBegin();
 void inputUpdate(uint32_t now);
+uint8_t inputPhysicalHeld();
 void inputNesBegin();
 uint8_t inputNesPad();
 

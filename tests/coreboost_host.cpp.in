@@ -1,0 +1,107 @@
+#include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <string>
+#include "coreboost.h"
+#include "usb_input.h"
+#include <freslest_hid.h>
+#include <freslest_video.h>
+#define CONFIG_FRESLEST_COREBOOST 1
+#define CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ 240
+constexpr int MALLOC_CAP_INTERNAL=1,MALLOC_CAP_SPIRAM=2,MALLOC_CAP_8BIT=4;
+constexpr int pdFALSE=0,pdTRUE=1,pdPASS=1,tskIDLE_PRIORITY=0,eReady=1;
+constexpr double PI=3.141592653589793;
+enum { TFT_BLACK=0,TFT_WHITE=65535,TFT_RED=12,TFT_YELLOW=13,TFT_CYAN=14,TFT_MAGENTA=15,TFT_ORANGE=16,TFT_BLUE=17,TFT_GREEN=18 };
+using String=std::string;
+using TaskHandle_t=void*;
+using portMUX_TYPE=int;
+constexpr int portMUX_INITIALIZER_UNLOCKED=0;
+void portENTER_CRITICAL(int*){} void portEXIT_CRITICAL(int*){}
+uint32_t pdMS_TO_TICKS(unsigned v){return v;}
+struct TaskStatus_t{
+    uint64_t ulRunTimeCounter; unsigned xTaskNumber,uxCurrentPriority,usStackHighWaterMark;
+    int xCoreID,eCurrentState;void *xHandle;
+};
+struct multi_heap_info_t{unsigned total_free_bytes,largest_free_block,minimum_free_bytes;};
+struct {void println(const char*){} template<class... T>void printf(const char*,T...){} } Serial;
+uint64_t tickUs=1000,selfUs=0,idleUs[2]{};
+unsigned clockMhz=240,allocations=0,internalFree=140000,damageCalls=0,triangles=0,presents=0;
+bool failStart=false,failAlloc=false,failClock=false;
+unsigned millis(){return uint32_t(tickUs/1000);}
+uint64_t esp_timer_get_time(){return tickUs;}
+unsigned getCpuFrequencyMhz(){return clockMhz;}
+bool setCpuFrequencyMhz(unsigned f){if(failClock&&f==160)return false; clockMhz=f;return true;}
+int handles[4]; void (*entry)(void*)=nullptr;
+void *xTaskGetCurrentTaskHandle(){return handles+3;}
+int xTaskCreate(void(*fn)(void*),const char*,unsigned,void*,unsigned,void**handle){
+    if(failStart)return 0;
+    *handle=handles+2;entry=fn;return pdPASS;
+}
+void *xTaskGetIdleTaskHandleForCore(int c){return handles+c;}
+uint64_t ulTaskGetIdleRunTimeCounterForCore(int c){return idleUs[c];}
+void vTaskGetInfo(void*,TaskStatus_t *s,int,int){s->ulRunTimeCounter=selfUs;}
+unsigned uxTaskGetStackHighWaterMark(void*){return 1736;}
+void xTaskNotifyGive(void*){}
+std::function<void(unsigned)> onWait;
+void ulTaskNotifyTake(int,unsigned ms){onWait(ms);}
+unsigned uxTaskGetNumberOfTasks(){return 3;}
+unsigned uxTaskGetSystemState(TaskStatus_t *list,unsigned n,void*){
+    assert(n>=3);
+    for(int i=0;i<3;++i)list[i]={123456,10u+unsigned(i),3,1536,i<2?i:0x7fffffff,2,handles+i};
+    return 3;
+}
+unsigned heap_caps_get_total_size(unsigned caps){return caps==5?200000:caps==6?8000000:8200000;}
+unsigned heap_caps_get_free_size(unsigned caps){return caps==5?internalFree:caps==6?7200000:internalFree+7200000;}
+unsigned heap_caps_get_largest_free_block(unsigned caps){return heap_caps_get_free_size(caps)/2;}
+void heap_caps_get_info(multi_heap_info_t *p,unsigned caps){
+    unsigned free=heap_caps_get_free_size(caps); *p={free,free/2,free/3};
+}
+void *heap_caps_calloc(unsigned n,size_t s,int){if(failAlloc)return nullptr;++allocations;return calloc(n,s);}
+void heap_caps_free(void *p){if(p){--allocations;free(p);}}
+std::map<std::string,unsigned> nvs;
+bool saveFails=false,soundEnabled=true;
+unsigned writes=0;
+struct Preferences{
+    bool begin(const char*,bool){return true;}void end(){}void clear(){nvs.clear();}
+    uint8_t getUChar(const char*k,uint8_t d){return nvs.count(k)?nvs[k]:d;}
+    size_t putUChar(const char*k,uint8_t v){if(saveFails)return 0;++writes;nvs[k]=v;return 1;}
+    bool getBool(const char*,bool d){return d;}int getInt(const char*,int d){return d;}
+    String getString(const char*,String d){return d;}
+    void putBool(const char*,bool){}void putInt(const char*,int){}void putString(const char*,const String&){}
+};
+struct {bool begin(bool){return true;}bool exists(const char*){return false;}void remove(const char*){}} LittleFS;
+// APP_IDS
+AppId app=APP_MENU;
+void enterApp(AppId id){app=id;}void backToMenu(){app=APP_MENU;}
+struct Button {bool held=false,edge=false;bool down()const{return held;}bool pressed()const{return edge;}};
+Button bOk,bUp,bDown,bLeft,bRight,bBack,bFire;
+UsbPointer usbPointer;
+freslest_hid_snapshot_t input{};
+void usbInputPeek(freslest_hid_snapshot_t &s){s=input;}
+int physical=0;
+unsigned inputPhysicalHeld(){return physical;}
+bool usbInputHit(int x,int y,int w,int h){return usbPointer.visible&&usbPointer.click&&usbPointer.x>=x&&usbPointer.x<x+w&&usbPointer.y>=y&&usbPointer.y<y+h;}
+bool window=true;
+bool desktopHasWindow(){return window;}
+freslest_display_t freslest_video_output(){return window?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;}
+void audioStop(){}
+uint32_t gfxPresentationCount(){return presents;}
+struct Canvas {
+    int widthPx=480,px=0,py=0,scale=1;
+    int width(){return widthPx;}int height(){return widthPx==480?320:240;}
+    void rect(int x,int y,int w,int h){assert(x>=0&&y>=0&&w>=0&&h>=0&&x+w<=width()&&y+h<=height());}
+    void setCursor(int x,int y){px=x;py=y;}void setTextSize(int n){scale=n;}void setTextColor(int,int=0){}
+    void print(const char*s){int w=strlen(s)*scale*6;rect(px,py,w,8*scale);px+=w;}
+    template<class... T>void printf(const char* fmt,T... args){char text[160];snprintf(text,sizeof(text),fmt,args...);print(text);}
+    void fillScreen(int){}void fillRect(int x,int y,int w,int h,int){rect(x,y,w,h);}
+    void drawLine(int,int,int,int,int){}
+    void fillTriangle(int,int,int,int,int,int,int){++triangles;}
+} tft;
+void gfxDamage(int x,int y,int w,int h){++damageCalls;tft.rect(x,y,w,h);}

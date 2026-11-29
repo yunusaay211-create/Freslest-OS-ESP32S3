@@ -62,3 +62,29 @@ bool vga_convert_fit(uint8_t *dest,const void *source,int w,int h,const uint32_t
 bool vga_convert(uint8_t *dest,const void *src,int w,int h,const uint32_t *pal,bool swap,bool cursor,int x,int y){
  return vga_convert_fit(dest,src,w,h,pal,swap,cursor,x,y,100);
 }
+
+// Both OS sprites contain wire-order RGB565. Preserve the exact full-frame fit mapping.
+void vga_convert_regions(uint8_t *dest,const uint16_t *src,int w,int h,const fl_damage_t *dirty,
+                         bool cursor,int cx,int cy,unsigned percent){
+ vga_viewport_t v=vga_viewport(percent);
+ for(unsigned i=0;i<dirty->count;++i){
+  fl_rect_t r=dirty->rect[i];
+  int left=r.left<0?0:r.left, right=r.right>w?w:r.right;
+  int top=r.top<0?0:r.top, bottom=r.bottom>h?h:r.bottom;
+  if(left>=right||top>=bottom)continue;
+  const int x0=(left*v.w+w-1)/w,x1=(right*v.w+w-1)/w;
+  const int y0=(top*v.h+h-1)/h,y1=(bottom*v.h+h-1)/h;
+  for(int y=y0;y<y1;++y){
+   const uint16_t *in=src+(y*h/v.h)*w;
+   uint8_t *out=dest+(y+v.y)*VGA_WIDTH+v.x;
+   // Increment the rational source coordinate without dividing in the pixel loop.
+   int numerator=x0*w, sx=numerator/v.w, rem=numerator%v.w;
+   for(int x=x0;x<x1;++x){
+    out[x]=from_wire565(in[sx]);
+    rem+=w;
+    while(rem>=v.w){rem-=v.w;++sx;}
+   }
+  }
+ }
+ if(cursor)draw_cursor(dest,v,w,h,cx,cy);
+}

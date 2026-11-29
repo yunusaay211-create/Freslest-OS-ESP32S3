@@ -200,7 +200,12 @@ void drawNetworks() {
              networkCount);
 }
 void scanNetworks() {
-  if (scanning && WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
+  static uint32_t lastScan = 0;
+  const uint32_t now = millis();
+  int ready = WiFi.scanComplete();
+  if (ready == WIFI_SCAN_RUNNING || (lastScan && now-lastScan < 10000 && ready >= 0)) {
+    scanning = ready == WIFI_SCAN_RUNNING;
+    if (!scanning) networkCount = ready;
     view = Networks;
     drawNetworks();
     return;
@@ -209,6 +214,7 @@ void scanNetworks() {
     wifiManagerSetEnabled(true);
   WiFi.enableSTA(true);
   WiFi.scanDelete();
+  lastScan = now;
   int n = WiFi.scanNetworks(true, true);
   scanning = n == WIFI_SCAN_RUNNING;
   networkCount = n >= 0 ? n : 0;

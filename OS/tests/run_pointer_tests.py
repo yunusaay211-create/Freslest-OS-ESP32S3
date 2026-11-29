@@ -14,6 +14,10 @@ pre=r'''
 #include "freslest_video.h"
 #include "vga_pixels.h"
 void gfxMirrorTick(){}
+static unsigned presentationCount=0;
+static bool tracked=false;
+static fl_damage_t damage{};
+bool presentTracked(const uint16_t*){return false;}
 static bool desktop=false;static uint16_t deskPixels[VGA_WIDTH*VGA_HEIGHT];
 bool desktopVisible(){return desktop;}bool desktopHasWindow(){return false;}
 bool desktopCompose(const uint16_t*,bool changed){return changed;}

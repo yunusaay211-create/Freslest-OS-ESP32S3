@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+struct freslest_hid_snapshot;
 struct UsbPointer {
   int x = 240, y = 160;
   bool visible = false, left = false, click = false, rightClick = false;
@@ -10,6 +11,7 @@ void usbInputBegin();
 void usbInputUpdate(uint32_t now);
 void usbInputViewport(int width, int height);
 bool usbInputAttached();
+void usbInputPeek(freslest_hid_snapshot &snapshot);
 uint8_t usbInputHeld();
 uint8_t usbInputPressed();
 uint32_t usbInputLastActivity();

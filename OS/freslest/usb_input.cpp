@@ -122,6 +122,7 @@ void usbInputViewport(int width, int height) {
   pointerWidth = width;
   pointerHeight = height;
 }
+void usbInputPeek(freslest_hid_snapshot_t &snapshot) { mergedInput(&snapshot,false); }
 bool usbInputAttached() { return usbAttached; }
 void usbInputBegin() {
   nvs_handle_t n;
