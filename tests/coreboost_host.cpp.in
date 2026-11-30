@@ -72,11 +72,20 @@ struct Preferences{
     bool begin(const char*,bool){return true;}void end(){}void clear(){nvs.clear();}
     uint8_t getUChar(const char*k,uint8_t d){return nvs.count(k)?nvs[k]:d;}
     size_t putUChar(const char*k,uint8_t v){if(saveFails)return 0;++writes;nvs[k]=v;return 1;}
-    bool getBool(const char*,bool d){return d;}int getInt(const char*,int d){return d;}
+    bool getBool(const char*k,bool d){return nvs.count(k)?bool(nvs[k]):d;}int getInt(const char*,int d){return d;}
     String getString(const char*,String d){return d;}
-    void putBool(const char*,bool){}void putInt(const char*,int){}void putString(const char*,const String&){}
+    void putBool(const char*k,bool value){nvs[k]=value;}void putInt(const char*,int){}void putString(const char*,const String&){}
 };
 struct {bool begin(bool){return true;}bool exists(const char*){return false;}void remove(const char*){}} LittleFS;
+struct {unsigned getFlashChipSize(){return 16u<<20;}} ESP;
+struct PartyVolume {uint64_t total,free;bool mounted;};
+PartyVolume fres3Volume(unsigned){return {100000,50000,true};}
+namespace party {struct Item{char name[35];struct{uint32_t version;}where;};
+unsigned volumePage(unsigned v,unsigned off,Item *out,unsigned cap){
+ unsigned n=0;while(off+n<7-v&&n<cap){snprintf(out[n].name,35,"Volume %u item %u",v,n+off);out[n].where.version=1;++n;}return n;
+}}
+const char* fres3Connection(){return "Not checked";}
+const char* fres3Activity(){return "Idle";}unsigned fres3Progress(){return 0;}
 // APP_IDS
 AppId app=APP_MENU;
 void enterApp(AppId id){app=id;}void backToMenu(){app=APP_MENU;}

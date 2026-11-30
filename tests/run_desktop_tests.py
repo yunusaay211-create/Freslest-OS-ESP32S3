@@ -18,6 +18,14 @@ platform = r'''
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <cmath>
+#include <string>
+#include "fmui_layout.h"
+using std::isfinite;
+bool darkMode=true;
+float temperatureRead(){return 40.0f;}
+unsigned frestoreInstalledPage(bool,unsigned off,char names[][35],char ids[][25],unsigned cap){unsigned n=0;while(n<cap && off+n<31){snprintf(names[n],35,"Card %u",off+n);snprintf(ids[n],25,"card-%u",off+n);++n;}return n;}
+std::string launched;bool frestoreOpenInstalled(const char* id){launched=id;return true;}
 #include <string>
 #include <vector>
 #include "usb_input.h"
@@ -25,13 +33,19 @@ platform = r'''
 #include "vga_pixels.h"
 #include "ui_layout.h"
 #include "desktop.h"
-struct Button { bool pressedEdge=false; bool pressed(){return pressedEdge;} } bUp,bDown,bLeft,bRight,bOk,bBack;
+struct Button { bool pressedEdge=false; bool pressed(){return pressedEdge;} } bUp,bDown,bLeft,bRight,bOk,bBack,bFire;
 ''' + app_ids + r'''
 UsbPointer usbPointer;
 AppId app=APP_MENU;
 unsigned loops=0;
 bool tab=false;
-void enterApp(AppId id){app=id;}
+int model=0;
+void enterApp(AppId id){app=id;model=0;}
+uint16_t *gfxCaptureClient(){return new uint16_t(model);}
+void gfxReleaseClient(uint16_t *p){delete p;}
+void gfxRestoreClient(uint16_t *p){model=*p;delete p;}
+void appWindowTransition(AppId next,bool,bool){enterApp(next);}
+
 void backToMenu(){app=APP_MENU;}
 void appLoop(uint32_t){
  ++loops;
@@ -41,6 +55,7 @@ void appLoop(uint32_t){
 bool textEntryActive(){return false;}
 bool usbInputTasks(){return tab;}
 bool usbInputAttached(){return false;}
+bool usbInputHit(int,int,int,int){return false;}
 void usbInputTextMode(bool){}
 int usbInputCharacter(){return -1;}
 bool rtcGetLocal(struct tm&){return false;}
@@ -79,7 +94,7 @@ struct LGFX_Sprite {
   void setColorDepth(int){}
   void setTextWrap(bool){}
   void setSwapBytes(bool){}
-  void *createSprite(int w,int h){assert(w==640&&h==480);sized=true;return pixels;}
+  void *createSprite(int w,int h){assert((w==640&&h==480)||(w==320&&h==240)||(w==480&&h==320));sized=true;return pixels;}
   void *getBuffer(){return sized?pixels:nullptr;}
   int width(){return sized?640:480;}
   int height(){return sized?480:320;}
@@ -94,6 +109,7 @@ struct LGFX_Sprite {
     print(text);
   }
   void fillScreen(int){words.clear();}
+  void drawLine(int,int,int,int,int){} void drawRect(int,int,int,int,int){} void drawRoundRect(int,int,int,int,int,int){} void drawCircle(int,int,int,int){}
   void fillCircle(int,int,int,int){}
   void fillTriangle(int,int,int,int,int,int,int){}
   void fillRect(int,int,int,int,int){}
@@ -113,60 +129,50 @@ bool printed(const lgfx::LGFX_Sprite& display,const char* text){
 void click(int x,int y,uint32_t now,bool hold=false){
  usbPointer={x,y,true,hold,true,false,0};desktopUpdate(now);usbPointer.click=false;
 }
-int main(){
- desktopBegin();assert(!desktopVisible());
- drawHeader("Files");drawFooter("Open","Back");
- assert(printed(tft,"FRESLEST")&&printed(tft,"FPS:")&&headerStatuses==2);
- output=FRESLEST_DISPLAY_VGA;desktopBegin();assert(desktopVisible());
- assert(!desktopHasWindow()&&desktopPixels());
- click(24,32,300);assert(app==APP_MENU);
- click(24,32,500);assert(app==APP_FILES&&desktopHasWindow());
+int main(int argc,char**argv){
+ output=argc>1&&std::string(argv[1])=="vga"?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;
+ desktopBegin();assert(desktopVisible()&&!desktopHasWindow());
+ assert(layout.width==(output==FRESLEST_DISPLAY_VGA?640:FRESLEST_LCD_WIDTH));
  static uint16_t pixels[480*320];
- assert(desktopCompose(pixels,false)&&canvas.appImages==1&&!desktopCompose(pixels,false));
- assert(printed(canvas,"Start")&&printed(canvas,"Files")&&printed(canvas,"---- -- SND ---  --:--"));
- fl_damage_t client{}, screen{};
- soundEnabled=false;
- updateStatus(590);
- assert(desktopPatch(pixels,client,screen)&&!screen.full&&screen.count==1&&canvas.appImages==1);
- assert(screen.rect[0].left==Width-157&&screen.rect[0].top==TaskY+10);
- screen={};
- assert(desktopPatch(pixels,client,screen)&&!screen.full&&!screen.count);
- fl_damage_add(&client,8,22,12,1);
- assert(desktopPatch(pixels,client,screen)&&!screen.full&&screen.count==1&&canvas.appImages==2);
- assert(screen.rect[0].left==windows[0].x+Frame+8&&screen.rect[0].top==windows[0].y+Title+22);
- tft.words.clear();drawHeader("My Computer");drawFooter("Open","Back");
- assert(printed(tft,"My Computer")&&printed(tft,"Back")&&!printed(tft,"FRESLEST")&&!printed(tft,"FPS:")&&headerStatuses==2);
- auto original=windows[0];
- click(original.x+20,original.y+8,600,true);
- assert(dragging);
- usbPointer.x=630;usbPointer.y=350;desktopUpdate(650);
- assert(windows[0].x==640-WinWidth&&windows[0].y==TaskY-WinHeight);
- usbPointer.left=false;desktopUpdate(660);assert(!dragging);
- auto moved=windows[0];
- click(moved.x+25,moved.y+Title+25,680);
- assert(loops==1&&usbPointer.x==moved.x+25);
- click(20,TaskY+6,700);assert(menu);
- click(30,MenuTop+4+22+5,710);assert(app==APP_SETTINGS&&count==2);
- tab=true;desktopUpdate(720);tab=false;assert(app==APP_FILES);
- auto front=windows[count-1];
- click(front.x+WinWidth-8,front.y+7,800);assert(app==APP_SETTINGS&&count==1);
- enterApp(APP_NES_PLAYER);assert(!desktopVisible());
- enterApp(APP_GAME_MENU);assert(desktopVisible());
- enterApp(APP_FILES);bBack.pressedEdge=true;desktopUpdate(900);bBack.pressedEdge=false;
- assert(app==APP_MENU&&!desktopHasWindow());
- click(20,TaskY+6,1000);
- click(30,MenuTop+9+14*22,1010);
- assert(app==APP_NETWORK_UPDATE&&!desktopVisible()&&!desktopHasWindow());
- assert(desktopCloseModal()&&app==APP_MENU&&desktopVisible()&&!count);
+ desktopUpdate(300);assert(desktopCompose(pixels,false));assert(printed(canvas,"Files")&&printed(canvas,"Fres3Party")&&printed(canvas,"Offline  Chip 40C  --:--"));
+ auto icon=layout.icon(0);click(icon.x+10,icon.y+6,350);assert(app==APP_FILES&&desktopHasWindow());
+ assert(desktopCompose(pixels,true));auto client=layout.client(windows[0].box);
+ click(client.x+client.w/2,client.y+client.h/2,370);assert(loops==1);
+ if(layout.vga()){
+   fl_damage_t damage{},screen{};fl_damage_add(&damage,3,8,9,1);
+   assert(desktopPatch(pixels,damage,screen));assert(screen.count==1&&screen.rect[0].left==client.x+3&&screen.rect[0].top==client.y+8);
+   auto r=windows[0].box;
+   click(r.x+30,r.y+4,380,true);usbPointer.x=400;desktopUpdate(390);usbPointer.left=false;desktopUpdate(400);
+   assert(windows[0].box.x!=r.x);
+ }
+ auto front=windows[0];click(front.box.x+front.box.w-31,front.box.y+6,500);
+ assert(count==1&&!desktopHasWindow()&&app==APP_FILES);
+ click(40,layout.task()+3,550);assert(desktopHasWindow()&&app==APP_FILES);
+ model=73;click(8,layout.task()+4,600);assert(!desktopHasWindow());
+ auto manager=layout.icon(2);click(manager.x+3,manager.y+5,650);assert(count==2&&app==APP_MANAGER);
+ click(40,layout.task()+3,700);assert(app==APP_FILES&&model==73);
+ auto r=windows[count-1].box;click(r.x+r.w-5,r.y+5,750);assert(count==1&&app==APP_MANAGER);
+ r=windows[0].box;click(r.x+r.w-4,r.y+4,780);assert(!count&&app==APP_MENU);
+ select(0);
+ for(int i=0;i<Count+25;++i){bRight.pressedEdge=true;desktopUpdate(800+i);bRight.pressedEdge=false;}
+ bOk.pressedEdge=true;desktopUpdate(1000);bOk.pressedEdge=false;
+ assert(app==APP_FRESTORE_APPS&&launched=="card-25");
+ enterApp(APP_NES_PLAYER);assert(!desktopVisible());enterApp(APP_GAME_MENU);assert(desktopVisible());
+ assert(desktopCloseModal()&&!count);
+ for(int i=0;i<50;++i){open(0);assert(desktopHasWindow());assert(desktopCloseModal());}
+ open(14);assert(app==APP_NETWORK_UPDATE&&!desktopVisible());assert(desktopCloseModal());
+
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "desktop.cpp"
     path.write_text(platform + chrome + src[src.index("namespace {"):] + test)
     exe = path.with_suffix("")
-    subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
-                    "-fno-pie", "-no-pie", "-I", root / "OS/freslest",
-                    "-I", root / "shared_components/freslest_video/include",
-                    "-I", root / "OS/freslest/src/freslest", path, "-o", exe], check=True)
-    subprocess.run([exe], check=True, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
-print("PASS: English VGA Desktop, app-only window chrome, pointer mapping, focus, close and fullscreen update handoff")
+    for width,height in ((320,240),(480,320)):
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                        "-fno-pie", "-no-pie", f"-DFRESLEST_LCD_WIDTH={width}", f"-DFRESLEST_LCD_HEIGHT={height}", "-I", root / "OS/freslest",
+                        "-I", root / "shared_components/freslest_video/include",
+                        "-I", root / "OS/freslest/src/freslest", path, "-o", exe], check=True)
+        for display in ("vga","lcd"):
+            subprocess.run([exe,display], check=True, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
+print("PASS: FMUI desktop VGA, both LCD models, client coordinates, installed routes, minimize, focus and close")

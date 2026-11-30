@@ -146,9 +146,12 @@ void drawFooter(const char* leftHint, const char* rightHint) {
 void clearBody(){int y=uiHeaderHeight(tft.width());tft.fillRect(0,y,tft.width(),tft.height()-y-24,TH().bg);}
 
 // ======================= BOOT =======================
-void bootScreen() {
-
-  delay(0);
+void bootScreen(){
+  tft.fillScreen(0x19c9);
+  tft.setTextColor(0xffff);
+  tft.setTextSize(2);tft.setCursor((tft.width()-120)/2,tft.height()/2-18);tft.print("Freslest OS");
+  tft.setTextSize(1);tft.setCursor((tft.width()-24)/2,tft.height()/2+9);tft.print("FMUI");
+  gfxPresent();
 }
 
 // ======================= MENU (partial redraw) =======================
@@ -209,7 +212,7 @@ static const char* appName(AppId a) {
     case APP_NES_LIBRARY: return "NES Lib";
     case APP_NES_PLAYER: return "NES";
     case APP_FRESLEST_UPDATE: return "Update";
-    case APP_FRESTORE: return "FreStore";
+    case APP_FRESTORE: return "Fres3Party";
     case APP_FRESTORE_APPS: return "Installed Apps";
     case APP_TERMINAL: return "Terminal";
     default: return "App";
@@ -364,7 +367,7 @@ void drawSysInfo() {
 
   int y = uiCompact(tft.width())?54:70;
   const int line=uiCompact(tft.width())?14:18;
-  tft.setCursor(20,y);tft.printf("Freslest OS: %s",esp_app_get_description()->version);y+=line;
+  tft.setCursor(20,y);tft.printf("Freslest OS %s / FMUI 1",esp_app_get_description()->version);y+=line;
   tft.setCursor(20, y); tft.printf("CPU: %u MHz", (unsigned)getCpuFrequencyMhz()); y += line;
   tft.setCursor(20, y); tft.printf("Flash: %u bytes", (unsigned)ESP.getFlashChipSize()); y += line;
   tft.setCursor(20, y); tft.printf("Heap Free: %u bytes", (unsigned)ESP.getFreeHeap()); y += line;
@@ -396,8 +399,14 @@ AppId menuToApp(int idx) {
   }
 }
 
+static bool suspendingWindow=false,restoringWindow=false;
+void appWindowTransition(AppId next,bool suspend,bool resume){
+  suspendingWindow=suspend;restoringWindow=resume;
+  enterApp(next);
+  suspendingWindow=restoringWindow=false;
+}
 static void prepareApp(AppId next) {
-  if(app==APP_MANAGER)managerExit();
+  if(app==APP_MANAGER&&!suspendingWindow)managerExit();
   if(app==APP_TEST_3D)test3dExit();
   const bool managed=next==APP_MANAGER||next==APP_TEST_3D||next==APP_TEST_BUTTONS;
   gfxTrackChanges(managed);
@@ -416,6 +425,7 @@ void enterApp(AppId next) {
   if (next == APP_GAME) next = APP_GAME_MENU;
 
   prepareApp(next);
+  if(!suspendingWindow){
   if(app==APP_NES_PLAYER && next!=APP_NES_PLAYER)nesPlayerExit();
   if((app==APP_USB_TRANSFER||app==APP_NES_LIBRARY)&&next!=APP_USB_TRANSFER&&next!=APP_NES_LIBRARY)nesUsbExit();
   if(app==APP_NOTE && next!=APP_NOTE)noteExit();
@@ -425,11 +435,13 @@ void enterApp(AppId next) {
   if(app==APP_SET_BT && next!=APP_SET_BT)setBtExit();
   if(app==APP_TERMINAL && next!=APP_TERMINAL)usbInputTextMode(false);
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
+  }else usbInputTextMode(false);
   gfxSetCompactUi(next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
   app = next;
   addTaskLocal(app==APP_TEST_3D||app==APP_TEST_BUTTONS?APP_MANAGER:app);
   footerDirty = true;
 
+  if(restoringWindow){usbInputTextMode(app==APP_TERMINAL || app==APP_NOTE);return;}
   switch (app) {
     case APP_APPS:        drawAppsMenuFull(); break;
     case APP_SETTINGS:    drawSettingsMenuFull(); break;
@@ -518,7 +530,7 @@ void appLoop(uint32_t now) {
   if(app==APP_MENU&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),MENU_COUNT*uiMenuRowHeight(tft.width(),39)))mouseRow=(usbPointer.y-uiMenuTop(tft.width()))/uiMenuRowHeight(tft.width(),39);
   if(app==APP_APPS&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),tft.height()-uiMenuTop(tft.width())-24))mouseRow=__appsMenuRowAt(usbPointer.y);
   if(app==APP_SETTINGS)mouseRow=__settingsMenuHit();
-  if(app==APP_GAME_MENU&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width(),50),tft.width()-2*uiMenuLeft(tft.width()),__gameCount()*uiMenuRowHeight(tft.width(),30)))mouseRow=(usbPointer.y-uiMenuTop(tft.width(),50))/uiMenuRowHeight(tft.width(),30);
+  if(app==APP_GAME_MENU){gamesRefresh(now);mouseRow=gameHit();}
   if(mouseRow>=0){
     if(app==APP_MENU)menuIndex=mouseRow;
     if(app==APP_APPS)__appsIndex()=mouseRow;
@@ -641,7 +653,7 @@ void appLoop(uint32_t now) {
       drawGameMenuSelectionOnly(old, idx);
     }
     if (bOk.pressed()) {
-      enterApp(__gameMenuToApp(idx));
+      launchSelectedGame();
     }
 
 

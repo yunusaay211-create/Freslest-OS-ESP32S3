@@ -17,6 +17,7 @@ pre=r'''
 #include <type_traits>
 #include "ui_layout.h"
 #include <cstdlib>
+#include <cmath>
 struct String {std::string s;String(const char*p=""):s(p){}String(std::string p):s(p){}String(char c):s(1,c){}String(int32_t n):s(std::to_string(n)){}
  size_t length()const{return s.size();}const char*c_str()const{return s.c_str();}char operator[](int i)const{return s[i];}
  void setCharAt(int i,char c){s[i]=c;}void remove(size_t at,size_t count=std::string::npos){s.erase(at,count);}
@@ -31,7 +32,7 @@ struct Screen{bool full=false;int imageX=-1,imageY=-1;int w=320,x=0,y=0,size=1;i
  void fillRoundRect(int x,int y,int w,int h,int,unsigned){bounds(x,y,w,h);}void drawRoundRect(int x,int y,int w,int h,int,unsigned){bounds(x,y,w,h);}
  void drawRect(int x,int y,int w,int h,unsigned){bounds(x,y,w,h);}
  void drawLine(int x,int y,int xx,int yy,unsigned){bounds(std::min(x,xx),std::min(y,yy),abs(xx-x)+1,abs(yy-y)+1);}
- void setTextSize(int n){size=n;}void setTextColor(unsigned,unsigned){}void setCursor(int a,int b){x=a;y=b;bounds(x,y,0,size*8);}
+ void setTextSize(int n){size=n;}void setTextColor(unsigned,unsigned=0){}void setCursor(int a,int b){x=a;y=b;bounds(x,y,0,size*8);}
  void print(const char*s){x+=strlen(s)*size*6;assert(x<=w);}void print(const String&s){print(s.c_str());}
  template<class T,std::enable_if_t<std::is_arithmetic_v<T>,int> =0>void print(T n){print(std::to_string(n).c_str());}
  template<class...T>void printf(const char*f,T...n){char b[180];snprintf(b,sizeof(b),f,n...);print(b);}
@@ -58,17 +59,22 @@ expr=entry[entry.index('gfxSetCompactUi(')+len('gfxSetCompactUi('):entry.index('
 h=(a/'apps.h').read_text();enum=h[h.index('enum AppId'):h.index('};')+2]
 pre+=enum+'\nstatic bool nativeApp(AppId next){return '+expr+';}\n#include "ui_canvas.h"\n'
 cases={}
-s=(a/'app_calc.cpp').read_text();cases['calc']=(s[s.index('static int32_t A'):],r'''
-int main(){assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)&&nativeApp(APP_PAINT)&&nativeApp(APP_CAMERA)&&nativeApp(APP_FILES)&&nativeApp(APP_BROWSER));for(int w:{320,480}){tft.w=w;A=B=R=op=field=0;calcEnter();A=INT32_MIN;B=INT32_MAX;compute();drawCalc();A=4;B=3;compute();
- field=0;bUp.edge=true;calcLoop(0);edges();assert(A==5);field=1;bOk.edge=true;calcLoop(1);edges();assert(op==1);
- if(w==320){usbPointer={270,80,true};calcLoop(2);assert(field==3);edges();}}
- puts("PASS: actual Calculator native/legacy boxes, large numbers, fields and pointer action");}
+s=(a/'app_calc.cpp').read_text();cases['calc']=(s[s.index('namespace {'):],r'''
+int main(){assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)&&nativeApp(APP_PAINT)&&nativeApp(APP_CAMERA)&&nativeApp(APP_FILES)&&nativeApp(APP_BROWSER));for(int w:{320,480}){
+ tft.full=true;tft.w=w;calcEnter();input(0);input(12);input(15);input(13);input(19);assert(!strcmp(number,"3"));
+ input(3);input(16);input(19);assert(!strcmp(error,"Cannot divide by zero"));input(0);input(17);input(13);assert(!strcmp(number,"0.2"));
+ selected=0;bRight.edge=true;calcLoop(0);edges();assert(selected==1);
+ usbPointer={6+2*keyWidth()+3,60+4*keyHeight()+3,true};calcLoop(0);edges();assert(selected==18);}
+ puts("PASS: calculator bounds, arithmetic, decimal input, zero division and both input methods");}
 ''')
-s=(a/'app_note.cpp').read_text();g=s[s.index('static String noteText'):s.index('static void loadNote(')];body=g+''.join(fn(s,n) for n in ['static void ensureCursor(','static char getCharAtCursor(','static void setCharAtCursor(','static void drawNote(','void noteEnter(','void noteLoop(','void noteExit(']);cases['note']=(body,r'''
-int main(){for(int w:{320,480}){tft.w=w;noteText=String(std::string(240,'N'));noteEnter();assert(cursor==240&&viewStart>0);drawNote();
+s=(a/'app_note.cpp').read_text();g=s[s.index('static String noteText'):s.index('static void loadNote(')];body=g+s[s.index('static bool continuation('):];cases['note']=(body,r'''
+int main(){for(int w:{320,480}){tft.w=w;noteText=String(std::string(240,'N'));noteEnter();assert(cursor==240);drawNote();
  bLeft.edge=true;noteLoop(0);edges();assert(cursor==239);bRight.edge=true;noteLoop(1);edges();assert(cursor==240);
- if(w==320){usbPointer={24,92,true};int top=viewStart;noteLoop(2);edges();assert(cursor==top);}
- noteExit();}puts("PASS: actual Note native/legacy text viewport, 240-char scrolling and pointer cursor");}
+ usbPointer={16,76,true};noteLoop(2);edges();assert(cursor==0);
+ noteText=String("AéB");cursor=3;bLeft.edge=true;noteLoop(3);edges();assert(cursor==1);bRight.edge=true;noteLoop(4);edges();assert(cursor==3);
+ replaceRange(1,3,"X");assert(!strcmp(noteText.c_str(),"AXB"));
+ readOnly=true;replaceRange(0,3,"Y");assert(!strcmp(noteText.c_str(),"AXB"));readOnly=false;noteChanged=false;noteExit();}
+ puts("PASS: Notepad 240-byte document, multiline hit mapping, UTF-8 cursor boundaries and read-only protection");}
 ''')
 s=(a/'app_clock.cpp').read_text();cases['clock']=(s[s.index('static uint32_t lastDraw'):],r'''
 int main(){for(int w:{320,480}){tft.w=w;clockEnter();bOk.edge=true;clockLoop(0);edges();assert(editing);drawClock();

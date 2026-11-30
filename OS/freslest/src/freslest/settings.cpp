@@ -3,7 +3,7 @@
 #include <LittleFS.h>
 #include <Preferences.h>
 
-Theme darkT  { 0x0000, 0x10A2, 0xFFFF, 0xA514, 0x07FF, 0x2104 };
+Theme darkT  { 0x08a4, 0x2167, 0xffff, 0x9d78, 0x7e9f, 0x32cd };
 Theme lightT { 0xFFFF, 0xCE59, 0x0000, 0x7BEF, 0x03EF, 0xE71C };
 
 bool darkMode = true;
@@ -27,6 +27,7 @@ Theme& TH() { return darkMode ? darkT : lightT; }
 void settingsLoad() {
   prefs.begin(PREF_NS, true);
   boost::setMode(boost::decode(prefs.getUChar("cb_mode",uint8_t(boost::Mode::Automatic))));
+  boost::enableProfile(prefs.getUChar("cb_on",1)!=0);
   darkMode     = prefs.getBool("dark", darkMode);
   brightnessUI = prefs.getInt("blui", brightnessUI);
   wifiEnabled  = prefs.getBool("wifi", wifiEnabled);
@@ -37,6 +38,14 @@ void settingsLoad() {
   wifiSSID     = prefs.getString("ssid", wifiSSID);
   wifiPASS     = prefs.getString("pass", wifiPASS);
   prefs.end();
+}
+
+bool settingsSetBoostEnabled(bool value){
+  if(value==boost::enabledProfile())return true;
+  if(!prefs.begin(PREF_NS,false))return false;
+  bool saved=prefs.putUChar("cb_on",value)==1;
+  prefs.end();if(saved)boost::enableProfile(value);
+  return saved;
 }
 
 bool settingsSetBoostMode(uint8_t raw) {
@@ -77,6 +86,7 @@ void settingsFactoryReset() {
   prefs.end();
 
   boost::setMode(boost::Mode::Automatic);
+  boost::enableProfile(true);
   // Reset runtime defaults
   darkMode = true;
   brightnessUI = 200;

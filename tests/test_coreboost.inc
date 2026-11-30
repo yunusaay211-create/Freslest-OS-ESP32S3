@@ -14,6 +14,7 @@ int main(){
     assert(policy.update(Mode::Game,Work::Game,70,24003,true)==Mode::Balanced);
     assert((boost::Pool{100,60,30,10}.fragmentation()==50));
     assert(boost::Pool{}.fragmentation()==-1);
+    darkMode=false;settingsSave();darkMode=true;settingsLoad();assert(!darkMode);
     nvs["other"]=123;
     nvs["cb_mode"]=255;settingsLoad();assert(boost::selected()==Mode::Automatic&&!writes);
     for(unsigned m=0;m<5;++m){
@@ -48,6 +49,18 @@ int main(){
         for(int n=0;n<30;++n){
             app=APP_MANAGER;managerEnter();int h=tft.height();
             auto click=[&](int x,int y){usbPointer={x,y*h/320,true,true,true,false,0};managerLoop(millis());usbPointer={};};
+            click(12,180);assert(!boost::enabledProfile()&&boost::effective()==Mode::Balanced);
+            click(12,180);assert(boost::enabledProfile());
+            click(width/2,220);assert(page==Page::RamTest&&allocations==1);
+            for(int i=0;i<32;++i)managerLoop(millis());
+            assert(allocations==0&&!strcmp(testResult,"All 8192 bytes verified"));
+            click(12,290);click(12,220);assert(page==Page::CpuTest);
+            managerLoop(millis());click(12,290);assert(page==Page::Dashboard);
+            click(width/2+20,255);assert(page==Page::Storage&&volumeCount==5);
+            click(width/2+20,290);assert(volumeOffset==4);
+            click(width-42,50);assert(volume==2&&volumeOffset==0);
+            click(12,290);assert(page==Page::Dashboard);
+            click(12,254);assert(page==Page::Overview);
             click(12,156);assert(boost::selected()==Mode::Eco);
             click(width/2+12,213);assert(page==Page::Memory);
             click(12,290);assert(page==Page::Overview);
@@ -56,7 +69,7 @@ int main(){
             click(width/2+12,290);assert(allocations==1);
             click(12,290);assert(allocations==0);
             click(12,290);assert(app==APP_TEST_3D);
-            managerEnter();click(width/2+12,290);assert(app==APP_TEST_BUTTONS);
+            managerEnter();click(12,254);click(width/2+12,290);assert(app==APP_TEST_BUTTONS);
             managerExit();assert(allocations==0&&boost::active());
         }
         failAlloc=true;assert(!boost::captureTasks()&&!allocations);failAlloc=false;

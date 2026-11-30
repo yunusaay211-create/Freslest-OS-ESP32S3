@@ -166,7 +166,7 @@ bool frameReady(uint32_t now)
 bool gfxHealthy(){return frame.getBuffer()&&freslest_video_healthy();}
 void gfxMirrorTick(){
  screenMirrorPoll();
- if(desktopVisible())screenMirrorFrame(desktopPixels(),VGA_WIDTH,VGA_HEIGHT,usbPointer.visible,usbPointer.x,usbPointer.y);
+ if(desktopVisible())screenMirrorFrame(desktopPixels(),desktopWidth(),desktopHeight(),usbPointer.visible,usbPointer.x,usbPointer.y);
  else if(frame.getBuffer())screenMirrorFrame((const uint16_t*)frame.getBuffer(),frame.width(),frame.height(),usbPointer.visible,usbPointer.x,usbPointer.y);
 }
 // Reuse the clipping/address walk for composition and restoration. Keep one
@@ -214,8 +214,7 @@ static bool presentTracked(const uint16_t *pixels) {
  }
  return true;
 }
-static __attribute__((noinline,noclone)) void gfxCursor(uint16_t* pixels,uint16_t* saved,bool restore){
- int w=frame.width(),h=frame.height();
+static __attribute__((noinline,noclone)) void gfxCursor(uint16_t* pixels,uint16_t* saved,bool restore,int w,int h){
  for(int y=0;y<FRESLEST_CURSOR_H;y++)for(int x=0;x<FRESLEST_CURSOR_W;x++){
   int px=usbPointer.x+x,py=usbPointer.y+y;
   if(px<0||py<0||px>=w||py>=h)continue;
@@ -226,6 +225,18 @@ static __attribute__((noinline,noclone)) void gfxCursor(uint16_t* pixels,uint16_
   unsigned color=freslest_cursor_pixel(x,y);
   if(color)pixel=color==1?0:color==2?0xffff:0x7f05; // raw swap565
  }
+}
+uint16_t* gfxCaptureClient(){
+ const size_t bytes=frame.width()*frame.height()*sizeof(uint16_t);
+ if(!bytes||!frame.getBuffer())return nullptr;
+ auto *saved=static_cast<uint16_t*>(heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ if(saved)memcpy(saved,frame.getBuffer(),bytes);
+ return saved;
+}
+void gfxReleaseClient(uint16_t *saved){heap_caps_free(saved);}
+void gfxRestoreClient(uint16_t *saved){
+ memcpy(frame.getBuffer(),saved,frame.width()*frame.height()*sizeof(uint16_t));
+ gfxReleaseClient(saved);firstPresent=true;damage.full=true;
 }
 void gfxInvalidate(){firstPresent=true;}
 void gfxPresent(){
@@ -249,11 +260,18 @@ void gfxPresent(){
   }
   return;
  }
+ const bool desktop=desktopVisible();
+ if(desktop!=oldDesktop){firstPresent=true;oldDesktop=desktop;}
+ const int width=desktop?desktopWidth():frame.width(),height=desktop?desktopHeight():frame.height(),rowBytes=width*2;
+ bool shellChanged=false;
+ if(desktop){
+  shellChanged=desktopCompose(pixels,firstPresent||(desktopHasWindow()&&(!tracked||damage.count||damage.full)));
+  pixels=const_cast<uint16_t*>(desktopPixels());
+ }
  gfxMirrorTick();
- const int width=frame.width(),height=frame.height(),rowBytes=width*2;
  bool dirty[320];
  bool moved=oldPointer!=usbPointer.visible||(usbPointer.visible&&(oldX!=usbPointer.x||oldY!=usbPointer.y));
- if(tracked && !firstPresent && !damage.full && !damage.count && !moved)return;
+ if((tracked||desktop) && !shellChanged && !firstPresent && !damage.full && !damage.count && !moved)return;
  bool sent=false;
  for(int y=0;y<height;y++){
   dirty[y]=firstPresent||!presented||memcmp(pixels+y*width,presented+y*width,rowBytes)!=0;
@@ -268,7 +286,7 @@ void gfxPresent(){
  // Compose before any SPI transfer. A new pointer is never exposed as a
  // background-only rectangle. Only this UI task owns the base framebuffer.
  uint16_t saved[FRESLEST_CURSOR_W*FRESLEST_CURSOR_H];
- if(usbPointer.visible)gfxCursor(pixels,saved,false);
+ if(usbPointer.visible)gfxCursor(pixels,saved,false,width,height);
  _tft.startWrite();
 #if FRESLEST_LCD_MODEL == 9341
  // Transfer one scaled row at a time; no second full physical framebuffer.
@@ -286,11 +304,11 @@ void gfxPresent(){
  for(int y=0;y<=320;y++){
   bool changed=y<320&&dirty[y];
   if(changed&&start<0)start=y;
-  if(!changed&&start>=0){_tft.setClipRect(0,start,480,y-start);frame.pushSprite(&_tft,0,0);_tft.clearClipRect();start=-1;}
+  if(!changed&&start>=0){_tft.pushImage(0,start,width,y-start,pixels+start*width);start=-1;}
  }
 #endif
  _tft.waitDMA();_tft.endWrite();
  // Restore the pristine base only after the last DMA consumer has finished.
- if(usbPointer.visible)gfxCursor(pixels,saved,true);
+ if(usbPointer.visible)gfxCursor(pixels,saved,true,width,height);
  firstPresent=false;oldPointer=usbPointer.visible;oldX=usbPointer.x;oldY=usbPointer.y;
 }

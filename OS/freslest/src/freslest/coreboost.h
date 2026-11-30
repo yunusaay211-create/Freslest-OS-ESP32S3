@@ -18,6 +18,8 @@ void setMode(Mode mode);
 Mode selected();
 Mode effective();
 bool active();
+bool enabledProfile();
+void enableProfile(bool enabled);
 bool healthy(uint32_t now);
 Sample sample();
 unsigned sensorInterval();

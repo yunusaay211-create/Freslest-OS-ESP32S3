@@ -53,6 +53,7 @@ void setup() {
   freslestSafetyStage(FreslestBootStage::Settings);
   settingsLoad();backlightSet((uint8_t)brightnessUI);
   if(recovery)freslestRecoveryRun();
+  if(gfxHealthy())bootScreen();
   // Recovery runs before the OTA trial timer, internal storage, USB and radios.
   if(!freslest_ota_boot_begin()){
     freslestRecoveryRun("OTA state unavailable. See Log before retrying.");
@@ -94,14 +95,14 @@ void loop() {
                       !usbInputAttached() && !usbInputDeviceMode() && !screenMirrorActive() &&
                       !wifiPortalActive() && !usbStorageInfo().present() && !frestoreBusy());
   const bool desktop=desktopVisible();
-  usbInputViewport(desktop?VGA_WIDTH:0,desktop?VGA_HEIGHT:0);
+  usbInputViewport(desktop?desktopWidth():0,desktop?desktopHeight():0);
   inputUpdate(now);
   bool gameActive=app==APP_NES_PLAYER||app==APP_DINO||app==APP_TETRIS||app==APP_SNAKE||app==APP_MINES||app==APP_2048;
   if(!gameActive)handleGlobalClick();
   fpsTick(now);
   if(desktop)desktopUpdate(now);
   else {taskSwitcherHandle(now);appLoop(now);}
-  if(desktop!=desktopVisible())usbInputViewport(desktopVisible()?VGA_WIDTH:0,desktopVisible()?VGA_HEIGHT:0);
+  if(desktop!=desktopVisible())usbInputViewport(desktopVisible()?desktopWidth():0,desktopVisible()?desktopHeight():0);
   bool essentialsReady=psramFound()&&storageReady&&tft.width()==gfxUiWidth()&&tft.height()==gfxUiHeight();
   bool startupReady=false;
   if(!essentialsReady||!freslest_video_starting())

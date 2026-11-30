@@ -79,6 +79,7 @@ void drawSysInfo();
 // ===== Navigation / Loop =====
 AppId menuToApp(int idx);
 void enterApp(AppId next);
+void appWindowTransition(AppId next,bool suspend,bool resume);
 void backToMenu();
 void appLoop(uint32_t now);
 
@@ -166,7 +167,9 @@ AppId __appsMenuToApp(int idx);
 
 int& __gameIndex();
 int  __gameCount();
-AppId __gameMenuToApp(int idx);
+int gameHit();
+void gamesRefresh(uint32_t now);
+void launchSelectedGame();
 
 // ===== Cleanup on exit =====
 void setWifiExit();
