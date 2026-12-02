@@ -579,8 +579,8 @@ CONFIG_FRESLEST_COREBOOST=y
 #
 # Fres3Party public distribution
 #
-CONFIG_FRES3PARTY_ORIGIN=""
-CONFIG_FRES3PARTY_PUBLIC_KEY=""
+CONFIG_FRES3PARTY_ORIGIN="https://fres3party.cladthrush8.chatgpt.site"
+CONFIG_FRES3PARTY_PUBLIC_KEY="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQBHDmuceMytFchUxoDaPiYv/icEruJsz23ZYC8SEXazkaHLClZ08enwdQ1tJeSNqOW9Duz+dBp3dZEK+Pm5k1g=="
 # end of Fres3Party public distribution
 
 #

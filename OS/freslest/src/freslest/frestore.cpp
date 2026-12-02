@@ -52,7 +52,7 @@ bool download(const char *route,size_t limit,size_t &received,bool asset=false){
     if(WiFi.status()!=WL_CONNECTED)return fail("Connect to Wi-Fi to browse the catalog.");
     struct tm clock{};if(!rtcGetLocal(clock))return fail("Waiting for the clock to sync for HTTPS.");
     char url[360];if(snprintf(url,sizeof(url),"%s%s",party::centralOrigin(),route)>=(int)sizeof(url))return fail("Catalog URL is too long.");
-    esp_http_client_config_t cfg{};cfg.url=url;cfg.crt_bundle_attach=esp_crt_bundle_attach;
+    esp_http_client_config_t cfg{};cfg.url=url;cfg.user_agent="Freslest-OS/1.5";cfg.crt_bundle_attach=esp_crt_bundle_attach;
     cfg.disable_auto_redirect=true;cfg.timeout_ms=5000;cfg.buffer_size=1024;
     auto h=esp_http_client_init(&cfg);if(!h)return fail("Not enough memory for HTTPS.");
     bool ok=false;workerMessage="HTTPS connection failed.";
