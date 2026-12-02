@@ -56,6 +56,9 @@ inline int xTaskCreatePinnedToCore(void (*fn)(void*),const char*,int,void* arg,i
 
 inline bool testSd=false;inline const char* sdRoot="/sd";inline unsigned long long testIdentity=42;
 inline const char* freslestSdRoot(){return sdRoot;}
+inline bool freslestSdAcquire(){return testSd;}
+inline void freslestSdRelease(){}
+inline bool freslestSdVerify(uint64_t id){return testSd && id==testIdentity;}
 struct PartyVolume{uint64_t total,free;bool mounted;};
 inline PartyVolume fres3Volume(unsigned){return {0,0,testSd};}
 namespace party{inline uint64_t mediaIdentity(unsigned,bool){return testIdentity;}}

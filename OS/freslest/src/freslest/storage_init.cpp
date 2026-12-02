@@ -7,7 +7,38 @@
 namespace {
 const char *status = "Not mounted";
 constexpr char sdRoot[] = "/sd";
-bool sdMounted = false;
+portMUX_TYPE sdGate = portMUX_INITIALIZER_UNLOCKED;
+uint64_t sdIdentity = 0;
+unsigned sdUsers = 0;
+bool probing = false, busReady = false, driverMounted = false;
+uint32_t lastProbe = 0;
+
+uint64_t physicalIdentity() {
+  uint8_t cid[16];
+  if (!SD.readCID(cid)) return 0;
+  uint64_t id = 14695981039346656037ULL;
+  for (uint8_t byte : cid) id = (id ^ byte) * 1099511628211ULL;
+  return id ? id : 1;
+}
+uint64_t mountCard() {
+  driverMounted = SD.begin(PIN_SD_CS, SPI, 4000000, sdRoot, 6, false, true);
+  return driverMounted ? physicalIdentity() : 0;
+}
+void probe(void *) {
+  uint64_t oldId = freslestSdIdentity(), newId = 0;
+  if (oldId) {
+    if (physicalIdentity() == oldId) newId = oldId;
+  } else {
+    // No leases can be granted while absent. Remount only after all file
+    // handles from the previous medium have closed.
+    if (driverMounted) SD.end();
+    newId = mountCard();
+  }
+  portENTER_CRITICAL(&sdGate);
+  sdIdentity = newId; probing = false;
+  portEXIT_CRITICAL(&sdGate);
+  vTaskDelete(nullptr);
+}
 bool blank(const esp_partition_t *p) {
   if (!p || p->address != 0xdb0000 || p->size != 0x50000)
     return false;
@@ -51,12 +82,44 @@ void freslestSdBegin() {
   // LovyanGFX later uses this same Arduino SPI bus and transaction mutex.
   pinMode(PIN_TFT_CS, OUTPUT);
   digitalWrite(PIN_TFT_CS, HIGH);
-  sdMounted = SPI.begin(PIN_TFT_SCK, PIN_SD_MISO, PIN_TFT_MOSI) &&
-              SD.begin(PIN_SD_CS, SPI, 4000000, sdRoot, 4, false, true);
-  if (!sdMounted)
-    SPI.end();
-  Serial.println(sdMounted ? "SD SPI: mounted /sd" : "SD SPI: USB fallback");
+  busReady = SPI.begin(PIN_TFT_SCK, PIN_SD_MISO, PIN_TFT_MOSI);
+  sdIdentity = busReady ? mountCard() : 0;
+  lastProbe = millis();
+  Serial.println(sdIdentity ? "SD SPI: mounted /sd" : "SD SPI: waiting for a card");
 }
 
-bool freslestSdMounted() { return sdMounted; }
+uint64_t freslestSdIdentity() {
+  portENTER_CRITICAL(&sdGate);
+  uint64_t id = sdIdentity;
+  portEXIT_CRITICAL(&sdGate);
+  return id;
+}
+bool freslestSdMounted() { return freslestSdIdentity() != 0; }
+bool freslestSdAcquire() {
+  portENTER_CRITICAL(&sdGate);
+  bool ok = sdIdentity != 0;
+  if (ok) ++sdUsers;
+  portEXIT_CRITICAL(&sdGate);
+  return ok;
+}
+void freslestSdRelease() {
+  portENTER_CRITICAL(&sdGate);
+  --sdUsers;
+  portEXIT_CRITICAL(&sdGate);
+}
+bool freslestSdVerify(uint64_t expected) {
+  return expected && expected == freslestSdIdentity() && expected == physicalIdentity();
+}
+void freslestSdPoll(uint32_t now) {
+  if (!busReady || now - lastProbe < (freslestSdMounted() ? 3000u : 9000u)) return;
+  portENTER_CRITICAL(&sdGate);
+  bool start = !probing && !sdUsers;
+  if (start) probing = true;
+  portEXIT_CRITICAL(&sdGate);
+  if (!start) return;
+  lastProbe = now;
+  if (xTaskCreate(probe, "sdProbe", 4096, nullptr, 1, nullptr) != pdPASS) {
+    portENTER_CRITICAL(&sdGate); probing = false; portEXIT_CRITICAL(&sdGate);
+  }
+}
 const char *freslestSdRoot() { return sdRoot; }

@@ -7,6 +7,7 @@
 #include "apps.h"
 #include "coreboost.h"
 #include "system_status.h"
+#include "storage_init.h"
 #include "text_entry.h"
 #include "usb_storage.h"
 #include <WiFi.h>
@@ -259,6 +260,7 @@ unsigned fres3Progress(){return partyLinkBusy()?partyLinkProgress():progress.loa
 void partyRefreshRegistry(){refreshRequested=true;}
 void partyStoreTick(uint32_t now){
     finishJob();
+    if(!frestoreBusy() && !filesBusy() && app!=APP_DOOM)freslestSdPoll(now);
     if(queuedId[0] && job==Job::Idle && !refreshRequested){char id[25];strcpy(id,queuedId);showLocal(id);}
     if(now-mediaAt>=3000 || !initialized){
         mediaAt=now;bool sd=fres3Volume(party::Sd).mounted;

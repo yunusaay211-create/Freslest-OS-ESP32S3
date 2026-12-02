@@ -44,10 +44,14 @@ size_t used = 0, total = 0;
 char preview[FileBrowser::TEXT_PAGE + 1], message[96];
 constexpr unsigned ROWS = 6;
 constexpr int SidebarX = 12, SidebarW = 128, DesktopListX = 156, ListRight = 464;
-struct UsbAccess {
-  bool held=false,ok=true;
-  explicit UsbAccess(bool needed){if(needed)ok=held=usbStorageLock();}
-  ~UsbAccess(){if(held)usbStorageUnlock();}
+struct StorageAccess {
+  bool usb,sd,ok;
+  StorageAccess(bool useUsb,bool useSd):usb(useUsb),sd(useSd),
+    ok(usb ? usbStorageLock() : !sd || freslestSdAcquire()) {}
+  ~StorageAccess(){
+    if(ok && usb)usbStorageUnlock();
+    if(ok && sd)freslestSdRelease();
+  }
 };
 enum class Op { Root, Refresh, Parent, Directory, Preview, Remove, NextBatch, PreviousBatch };
 struct FileRequest {
@@ -58,8 +62,8 @@ std::atomic<bool> finished{false};
 size_t resultUsed=0,resultTotal=0;
 void work(void *) {
   {
-    UsbAccess access(request.usb);
-    mountAvailable=access.ok && (request.usb ? usbStorageInfo().revision==request.revision : request.sd ? fres3Volume(1).mounted && party::mediaIdentity(1,false)==request.identity : freslestStorageEnsure());
+    StorageAccess access(request.usb,request.sd);
+    mountAvailable=access.ok && (request.usb ? usbStorageInfo().revision==request.revision : request.sd ? freslestSdVerify(request.identity) : freslestStorageEnsure());
     resultOk=mountAvailable;
     if(resultOk)switch(request.op){
     case Op::Root:

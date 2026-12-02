@@ -9,6 +9,8 @@
 #include "frestore_package.h"
 #include "freslest_update.h"
 #include "system_status.h"
+#include "text_entry.h"
+#include <nvs.h>
 #include <WiFi.h>
 #include <algorithm>
 #include <atomic>
@@ -29,10 +31,11 @@ constexpr const char *Profile = "ili9341";
 constexpr const char *Profile = "ili9488";
 #endif
 
-enum class Page { Ready, Checking, Available, Installing, Error };
+enum class Page { Ready, Checking, Available, Installing, Error, Source, FetchKey, ConfirmKey };
 enum class Transfer { Download, Cancelled, Flash };
 Page page = Page::Ready;
 FreStoreTrust trust;
+FreStoreTrust candidate;
 frestore::OsUpdate offer;
 char fingerprint[17], error[96];
 std::atomic<Transfer> transfer{Transfer::Download};
@@ -50,7 +53,9 @@ bool fail(const char *message) {
 bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &received, bool firmware) {
     received = 0;
     char url[240];
-    const int length = snprintf(url, sizeof(url), "%s/v1/os/%s/%s", trust.origin, Profile, suffix);
+    const int length = page == Page::FetchKey ?
+        snprintf(url, sizeof(url), "%s/v1/publisher.pub", candidate.origin) :
+        snprintf(url, sizeof(url), "%s/v1/os/%s/%s", trust.origin, Profile, suffix);
     if (length < 0 || length >= (int)sizeof(url)) return fail("Server address is too long.");
     esp_http_client_config_t config{};
     config.url = url;
@@ -131,7 +136,15 @@ bool install() {
 }
 
 void worker(void *installing) {
-    succeeded = installing ? install() : check();
+    if (page == Page::FetchKey) {
+        size_t length;
+        succeeded = download("", reinterpret_cast<uint8_t*>(candidate.key), sizeof(candidate.key)-1, length, false);
+        if (succeeded) {
+            while (length && isspace(static_cast<unsigned char>(candidate.key[length-1]))) --length;
+            candidate.key[length]=0;
+            if (!frestore::fingerprint(candidate.key,fingerprint)) succeeded=fail("Invalid publisher public key.");
+        }
+    } else succeeded = installing ? install() : check();
     finished.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
 }
@@ -145,7 +158,7 @@ void text(int y, const char *message) {
     }
 }
 
-bool active() { return page == Page::Checking || page == Page::Installing; }
+bool active() { return page == Page::Checking || page == Page::Installing || page == Page::FetchKey; }
 
 void draw() {
     tft.fillScreen(TH().bg);
@@ -158,7 +171,7 @@ void draw() {
     if (active()) {
         drawnPercent = percent.load();
         drawnTransfer = transfer.load();
-        text(94, page == Page::Checking ? "Checking for signed updates..." :
+        text(94, page == Page::FetchKey ? "Reading update publisher key..." : page == Page::Checking ? "Checking for signed updates..." :
                  drawnTransfer == Transfer::Flash ? "Verifying and installing. Keep power connected." :
                  drawnTransfer == Transfer::Cancelled ? "Cancelling download..." : "Downloading verified release...");
         const int width = tft.width() - 40;
@@ -167,23 +180,30 @@ void draw() {
         tft.setCursor(20, 150); tft.printf("%u%%", drawnPercent);
         return;
     }
-    if (page == Page::Available) {
+    if (page == Page::ConfirmKey) {
+        text(82,candidate.origin);
+        tft.setCursor(20,115);tft.printf("Publisher fingerprint: %s",fingerprint);
+        text(135,"Confirm the fingerprint with your OS update publisher.");
+    } else if (page == Page::Available) {
         tft.setCursor(20, 88); tft.printf("Freslest OS %s is available.", offer.version);
         tft.setCursor(20, 106); tft.printf("Publisher SHA-256: %s", fingerprint);
         text(122, trust.origin);
     } else if (page == Page::Error) text(88, error);
-    else text(88, "Check your trusted FreStore server for a signed OS release.");
+    else text(88, "Check your trusted OS publisher for a signed release.");
 
     const int y = tft.height() - 60;
     tft.fillRoundRect(20, y, 154, 27, 4, TH().selbg);
     tft.setTextColor(TH().text, TH().selbg);
     tft.setCursor(30, y + 9);
-    tft.print(page == Page::Available ? "Install and restart" : "Check for updates");
+    tft.print(page == Page::ConfirmKey ? "Trust publisher" : page == Page::Available ? "Install and restart" : "Check for updates");
+    if(page!=Page::ConfirmKey){
+        tft.setCursor(184,y+9);tft.setTextColor(TH().text,TH().bg);tft.print("FIRE: Publisher");
+    }
 }
 
-void start(bool installing) {
-    if (!frestoreReadTrust(trust) || !frestore::fingerprint(trust.key, fingerprint)) {
-        fail("Set a trusted server and publisher key in FreStore first.");
+void start(bool installing, bool pairing=false) {
+    if (!pairing && (!frestoreReadTrust(trust) || !frestore::fingerprint(trust.key, fingerprint))) {
+        fail("Select Publisher to set your OS update source.");
         page = Page::Error;
     } else if (WiFi.status() != WL_CONNECTED) {
         fail("Connect to Wi-Fi first.");
@@ -191,11 +211,11 @@ void start(bool installing) {
     } else if (struct tm clock{}; !rtcGetLocal(clock)) {
         fail("Wait for the clock to sync for HTTPS.");
         page = Page::Error;
-    } else if (!freslest_ota_inactive_os()) {
+    } else if (!pairing && !freslest_ota_inactive_os()) {
         fail("The OS must complete its startup check before updating.");
         page = Page::Error;
     } else {
-        page = installing ? Page::Installing : Page::Checking;
+        page = pairing ? Page::FetchKey : installing ? Page::Installing : Page::Checking;
         percent.store(0);
         transfer.store(Transfer::Download);
         finished.store(false);
@@ -215,6 +235,19 @@ void networkUpdateEnter() {
 }
 
 void networkUpdateLoop() {
+    if(page==Page::Source){
+        auto result=textEntryTakeResult(candidate.origin,sizeof(candidate.origin));
+        if(result==TextEntryResult::None)return;
+        page=Page::Ready;
+        if(result==TextEntryResult::Accepted){
+            bool valid=!strncmp(candidate.origin,"https://",8) && candidate.origin[8];
+            for(const char *p=candidate.origin+8;valid && *p;++p)
+                valid=isalnum(static_cast<unsigned char>(*p)) || *p=='.' || *p=='-' || *p==':';
+            if(valid){start(false,true);return;}
+            fail("Enter an HTTPS origin without a path.");page=Page::Error;
+        }
+        draw();return;
+    }
     if (active()) {
         if (!finished.load(std::memory_order_acquire)) {
             if (bBack.pressed()) {
@@ -233,13 +266,27 @@ void networkUpdateLoop() {
             ESP.restart();
             return;
         }
-        page = succeeded ? Page::Available : Page::Error;
+        page = succeeded ? (page==Page::FetchKey ? Page::ConfirmKey : Page::Available) : Page::Error;
         draw();
         return;
     }
     if (bBack.pressed()) {
+        if(page==Page::ConfirmKey){page=Page::Ready;draw();return;}
         if (!desktopCloseModal()) enterApp(APP_APPS);
+    } else if(page!=Page::ConfirmKey && (bFire.pressed() || usbInputHit(178,tft.height()-60,125,27))){
+        frestoreReadTrust(trust);candidate={};page=Page::Source;
+        textEntryBegin("OS update publisher",trust.origin[0]?trust.origin:"https://",sizeof(candidate.origin)-1);
     } else if (bOk.pressed() || usbInputHit(20, tft.height() - 60, 154, 27)) {
+        if(page==Page::ConfirmKey){
+            nvs_handle_t handle;bool saved=false;
+            if(nvs_open("fl_store",NVS_READWRITE,&handle)==ESP_OK){
+                saved=nvs_set_blob(handle,"trust_v1",&candidate,sizeof(candidate))==ESP_OK && nvs_commit(handle)==ESP_OK;
+                nvs_close(handle);
+            }
+            page=saved?Page::Ready:Page::Error;
+            if(!saved)fail("Could not save the update publisher.");
+            draw();return;
+        }
         start(page == Page::Available);
     }
 }

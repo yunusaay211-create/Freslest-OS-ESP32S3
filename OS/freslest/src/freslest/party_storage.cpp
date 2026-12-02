@@ -16,6 +16,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifndef FRESLEST_INTERNAL_ROOT
+#define FRESLEST_INTERNAL_ROOT "/littlefs"
+#endif
 
 namespace {
 using namespace party;
@@ -27,7 +30,7 @@ portMUX_TYPE registryLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint32_t> generation{0};
 std::atomic_flag installing = ATOMIC_FLAG_INIT;
 const char *root(unsigned v) {
-    return v == Internal ? "/littlefs" : v == Sd ? freslestSdRoot() : usbStorageRoot();
+    return v == Internal ? FRESLEST_INTERNAL_ROOT : v == Sd ? freslestSdRoot() : usbStorageRoot();
 }
 bool present(unsigned v) {
     return v == Internal || (v == Sd && freslestSdMounted()) ||
@@ -47,8 +50,12 @@ PartyVolume volumeUnlocked(unsigned v) {
 }
 struct Disk {
     unsigned v; bool ok;
-    explicit Disk(unsigned index):v(index),ok(present(index) && (index!=Usb || usbStorageLock())) {}
-    ~Disk(){if(v==Usb && ok) usbStorageUnlock();}
+    explicit Disk(unsigned index):v(index),ok(index==Sd ? freslestSdAcquire() :
+        present(index) && (index!=Usb || usbStorageLock())) {}
+    ~Disk(){
+        if(ok && v==Usb)usbStorageUnlock();
+        if(ok && v==Sd)freslestSdRelease();
+    }
 };
 bool makeDir(const char *p) { return mkdir(p,0777)==0 || errno==EEXIST; }
 bool eraseFile(const char *p) { return unlink(p)==0 || errno==ENOENT; }
@@ -117,6 +124,7 @@ bool scanDir(Scan &list, unsigned v,unsigned owner,bool legacy,char *buf) {
     closedir(d);return ok;
 }
 bool matchesMedia(const Location &item) {
+    if(item.volume==Sd)return freslestSdVerify(item.media);
     return present(item.volume) && (item.volume==Internal || mediaIdentity(item.volume,false)==item.media);
 }
 }
@@ -148,13 +156,15 @@ Plan currentPlan(uint32_t card,uint32_t asset,unsigned mask) {
 }
 uint64_t mediaIdentity(unsigned v,bool create) {
     if(v==Internal) return 1;
+    if(v==Sd) return freslestSdIdentity();
     char marker[80];snprintf(marker,sizeof(marker),"%s/FRESTORE/F3VOL.ID",root(v));
     uint64_t id=0;
     if(FILE *f=fopen(marker,"rb")) {
         bool ok=fread(&id,1,sizeof(id),f)==sizeof(id) && fgetc(f)==EOF && !ferror(f);
         fclose(f);return ok?id:0;
     }
-    if(!create || errno!=ENOENT) return 0;
+    if(errno!=ENOENT)return 0;
+    if(!create)return (uint64_t(usbStorageInfo().revision)<<32) | 1;
     int fd=open(marker,O_CREAT|O_EXCL|O_WRONLY,0600);
     if(fd<0) return 0;
     esp_fill_random(&id,sizeof(id));if(!id) id=2;
@@ -255,8 +265,10 @@ const char *Install::begin(unsigned volume,const char *envelope,size_t size,cons
     if(installing.test_and_set())return "Another installation is active.";
     staged=true;target=volume;
     if(volume==Usb && !(locked=usbStorageLock()))return fail("USB Storage is busy.");
+    if(volume==Sd && !(locked=freslestSdAcquire()))return fail("SD Card is unavailable.");
     char dir[70],base[70];directory(dir,volume,0);directory(base,volume,0,true);
-    if(!present(volume) || !makeDir(base) || !makeDir(dir) || !(media=mediaIdentity(volume,true)))
+    if(!present(volume) || (volume==Sd && !freslestSdVerify(freslestSdIdentity())) ||
+       !makeDir(base) || !makeDir(dir) || !(media=mediaIdentity(volume,true)))
         return fail("Cannot access the selected volume.");
     char *buf=static_cast<char*>(malloc(frestore::PackageBytes));
     if(!buf)return fail("Not enough memory.");
@@ -275,19 +287,20 @@ const char *Install::begin(unsigned volume,const char *envelope,size_t size,cons
     if(assetBytes){
         asset=fopen(pendingAsset,"wb");
         if(!asset)return fail("Cannot stage the application asset.");
+        setvbuf(asset,nullptr,_IONBF,0);
         mbedtls_sha256_init(&sha);hashReady=true;
         if(mbedtls_sha256_starts(&sha,0))return fail("Cannot initialize package verification.");
     }
     written=0;return nullptr;
 }
 const char *Install::append(const uint8_t *bytes,size_t n) {
-    if(!staged || !asset || !present(target) || n>card.assetSize-written ||
+    if(!staged || !asset || !present(target) || (target==Sd && !freslestSdVerify(media)) || n>card.assetSize-written ||
        fwrite(bytes,1,n,asset)!=n || mbedtls_sha256_update(&sha,bytes,n)!=0)
         return fail("Asset write failed or storage was removed.");
     written+=n;return nullptr;
 }
 const char *Install::commit(){
-    if(!staged || !present(target) || mediaIdentity(target,false)!=media || written!=card.assetSize)
+    if(!staged || !present(target) || (target==Sd && !freslestSdVerify(media)) || mediaIdentity(target,false)!=media || written!=card.assetSize)
         return fail("Transfer incomplete or storage changed.");
     if(asset) {
         uint8_t digest[32];
@@ -304,11 +317,14 @@ const char *Install::commit(){
 void Install::cancel() {
     if(asset){fclose(asset);asset=nullptr;}
     if(hashReady){mbedtls_sha256_free(&sha);hashReady=false;}
-    if(staged && media && present(target) && mediaIdentity(target,false)==media){
+    if(staged && media && present(target) && (target!=Sd || freslestSdVerify(media)) && mediaIdentity(target,false)==media){
         if(pending[0])eraseFile(pending);
         if(pendingAsset[0])eraseFile(pendingAsset);
     }
-    if(locked){usbStorageUnlock();locked=false;}
+    if(locked){
+        if(target==Sd)freslestSdRelease();else usbStorageUnlock();
+        locked=false;
+    }
     if(staged){staged=false;installing.clear();}
     pending[0]=pendingAsset[0]=0;media=0;written=0;
 }

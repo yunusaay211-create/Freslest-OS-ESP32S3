@@ -39,6 +39,7 @@ typedef enum {
   SEND_SWITCH_FUNC = 6,
   SEND_IF_COND = 8,
   SEND_CSD = 9,
+  READ_CID_SPI = 10,
   STOP_TRANSMISSION = 12,
   SEND_STATUS = 13,
   SET_BLOCKLEN = 16,
@@ -656,6 +657,16 @@ DRESULT ff_sd_ioctl(uint8_t pdrv, uint8_t cmd, void *buff) {
 
 bool sd_read_raw(uint8_t pdrv, uint8_t *buffer, DWORD sector) {
   return ff_sd_read(pdrv, buffer, sector, 1) == ESP_OK;
+}
+
+bool sd_read_cid(uint8_t pdrv, uint8_t (&cid)[16]) {
+  if (pdrv >= FF_VOLUMES || !s_cards[pdrv]) return false;
+  AcquireSPI lock(s_cards[pdrv]);
+  if (!sdSelectCard(pdrv)) return false;
+  bool ok = !sdCommand(pdrv, READ_CID_SPI, 0, NULL) &&
+            sdReadBytes(pdrv, reinterpret_cast<char *>(cid), sizeof(cid));
+  sdDeselectCard(pdrv);
+  return ok;
 }
 
 bool sd_write_raw(uint8_t pdrv, uint8_t *buffer, DWORD sector) {
