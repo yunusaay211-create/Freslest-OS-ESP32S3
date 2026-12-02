@@ -1,19 +1,20 @@
-# Freslest OS 1.5 — Manager & CoreBoost Update
+# Freslest OS 1.5 — FMUI and Fres3Party
 
-Freslest OS for **ESP32-S3 N16R8** includes a graphical OS, NES and Doom, a file manager, USB and BLE input, and three display profiles. VGA opens Freslest Desktop, and the SPI LCD profiles use the classic Freslest interface. All device menus are in English. [Türkçe README](README_TR.md)
+FMUI brings the windowed desktop to VGA (640×480), ILI9488 (480×320) and ILI9341 (320×240) on the ESP32-S3 N16R8. Open **Games** for Doom and NES, **Files** for storage, or **Manager** for CoreBoost and diagnostics. Device menus use English. [Türkçe README](README_TR.md)
 
+For a new board, extract the Windows x64 installer ZIP and run **Freslest Installer.exe**. Full installation writes the internal filesystem. For an existing A/B v2 device, the separate USB update ZIP includes an OS-only update for each screen. [Installation and profile guide](docs/FMUI_FRES3PARTY_1_5_TR.md)
 
 ## Manager & CoreBoost
 
-Open **Manager** from the VGA Desktop, Start menu or the classic main menu. CoreBoost 1.0 starts at boot. Automatic is the default profile. Manager shows per-core load, internal RAM, PSRAM and task diagnostics. The same window opens 3D Testing and Button Tester. [Release notes, build results and board tests (Türkçe)](docs/MANAGER_COREBOOST_TR.md)
+Open **Manager** from the desktop or Start menu. CoreBoost 1.0 starts at boot. Automatic is the default profile. Manager shows per-core load, internal RAM, PSRAM and task diagnostics. The same window opens 3D Testing and Button Tester. [Release notes, build results and board tests (Türkçe)](docs/MANAGER_COREBOOST_TR.md)
 
 ## What's new in 1.5
 
-- **Freslest Desktop.** A 640×480 XP-inspired shell with a Start menu, taskbar and draggable windows. Files uses an Explorer-style task pane and Settings opens as a Control Panel. Calculator, Notepad, Paint, Clock and Browser retain their existing tool layouts.
-- **FreStore.** Install signed cards and their data to internal flash, SD card or a USB drive. The built-in starter catalog works over HTTPS. Add a personal Raspberry Pi HTTPS server from **Server → Add HTTPS server**.
+- **FMUI.** The desktop, taskbar, window controls and application list adapt to the active screen. Installed games also appear in Games.
+- **Fres3Party.** Browse and publish signed application cards in the public store. Use Wi-Fi on the device, or open **Fres3Party → USB → Enable USB transfer** and choose **Connect device** on the website. The installer offers the compatible volumes with enough free space. [Public store](https://fres3party.cladthrush8.chatgpt.site/)
 - **Bluetooth.** BLE stores HID maps and bond-list buffers in PSRAM and checks the remaining internal RAM before pairing. It waits for 2,500 KiB of free PSRAM at startup and reconnects to remembered keyboards and mice.
 - **Doom saves.** The Doom launcher exports verified `.dsg` saves to an SD card, USB drive or a PC over native USB. The original saves stay available in Doom.
-- **Wi-Fi Update.** Check for a newer signed OS image from the configured Pi. An optional Pi on a second routed network can mirror the signed release with `mirror-os`. After confirmation, the device verifies the image and writes it to the inactive OS slot for a trial boot.
+- **Wi-Fi Update.** Open **Wi-Fi Update**, press **FIRE** and pair a trusted OS publisher to check for signed OS images. An optional Pi on a second routed network can mirror the signed release with `mirror-os`. After confirmation, the device verifies the image and writes it to the inactive OS slot for a trial boot.
 - **Display and input.** VGA frame submission handles delayed DMA without blocking the shell. USB Boot HID releases held keyboard and mouse input on disconnect.
 
 ## Earlier 1.5 downloads
@@ -34,7 +35,8 @@ The ESP32-S3 firmware sources are included directly in this repository:
 | [OS/components](OS/components) | Bundled and modified Arduino, LovyanGFX, TinyUSB, Nofrendo and other dependencies |
 | [Doom](Doom) | ESP-IDF Doom project, PrBoom engine and ESP32-S3 platform code |
 | [common](common) | Update package validation and flash writer |
-| [frestore-server](frestore-server) | Go HTTPS server, package signing and OS update mirroring |
+| [fres3party](fres3party) | Public catalog, publishing, web client, native USB transport and hosted service |
+| [frestore-server](frestore-server) | Optional personal OS publisher, legacy cards and OS update mirroring |
 | [shared_components](shared_components) | Shared HID, OTA, VGA video and USB host components |
 | [installer](installer) / [viewer](viewer) | Python sources for the separate Windows PC applications |
 

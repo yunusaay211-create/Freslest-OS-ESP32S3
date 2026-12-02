@@ -1,19 +1,20 @@
-# Freslest OS 1.5 — Manager & CoreBoost Update
+# Freslest OS 1.5 — FMUI ve Fres3Party
 
-**ESP32-S3 N16R8** için Freslest OS. ILI9488 ve ILI9341 ekranlarda klasik arayüz, VGA’da Freslest Desktop açılır. Tüm cihaz menüleri İngilizcedir. [English README](README.md)
+ESP32-S3 N16R8 için FMUI masaüstü VGA (640×480), ILI9488 (480×320) ve ILI9341 (320×240) ekranlarında açılır. **Games** üzerinden Doom ve NES’e, **Files** üzerinden dosyalarına, **Manager** üzerinden CoreBoost ve sistem bilgilerine ulaşabilirsin. Cihaz menüleri İngilizcedir. [English README](README.md)
 
+İlk kurulum için Windows x64 paketini çıkar ve **Freslest Installer.exe** dosyasını aç. Tam kurulum dahili dosya sistemini yeniden yazar. Kurulu A/B v2 sistemini güncellemek için ekranına uygun OS güncelleme ZIP’ini kullan. [Kurulum ve ekran profilleri](docs/FMUI_FRES3PARTY_1_5_TR.md)
 
 ## Manager ve CoreBoost
 
-VGA masaüstündeki **Manager** simgesinden, Start menüsünden veya LCD ana menüsünden açılır. CoreBoost 1.0 açılışta başlar. Varsayılan profil Automatic’tir. Manager iki çekirdeği, dahili RAM’i, PSRAM’i ve görevleri gösterir. Alt sıradan 3D Testing ve Button Tester açılır. [Sürüm notları, teknik rapor ve testler](docs/MANAGER_COREBOOST_TR.md)
+Masaüstündeki **Manager** simgesinden veya Start menüsünden açılır. CoreBoost 1.0 açılışta başlar. Varsayılan profil Automatic’tir. Manager iki çekirdeği, dahili RAM’i, PSRAM’i ve görevleri gösterir. Alt sıradan 3D Testing ve Button Tester açılır. [Sürüm notları, teknik rapor ve testler](docs/MANAGER_COREBOOST_TR.md)
 
 ## 1.5 yenilikleri
 
-- **Freslest Desktop.** 640×480 VGA’da XP tarzı Start menüsü, görev çubuğu ve sürüklenebilir pencereler. Files, Explorer tarzı görev paneliyle açılır. Settings, Control Panel düzenini kullanır. Calculator, Notepad, Paint, Clock ve Browser mevcut araç düzenini kullanır.
-- **FreStore.** İmzalı kartları ve ek verilerini **Internal flash**, **SD card** veya **USB drive** seçenekleriyle kurabilirsin. Kendi Raspberry Pi sunucunu **Server → Add HTTPS server** ile ekleyebilirsin.
+- **FMUI.** Masaüstü, görev çubuğu, pencereler ve uygulama listesi etkin ekranın boyutlarına göre yerleşir. Kurulu oyunları Games menüsünde de görebilirsin.
+- **Fres3Party.** Mağaza üzerinden imzalı uygulama kartları yayımlayabilir, Wi-Fi veya tarayıcı ve native USB üzerinden kurabilirsin. Cihaz, yeterli boş alanı olan uyumlu depolama birimlerini gösterir. [Mağazayı aç](https://fres3party.cladthrush8.chatgpt.site/)
 - **Bluetooth.** HID eşlemleri ve eşleşme listesi tamponları PSRAM kullanır. BLE açılışta 2.500 KiB boş PSRAM bekler, bağlantıdan önce dahili RAM’i kontrol eder ve kayıtlı cihazlara yeniden bağlanır.
 - **Doom kayıtları.** Başlatma menüsünde SD, USB bellek ve native USB üzerinden PC’ye `.dsg` kopyalama seçenekleri var.
-- **Wi-Fi Update.** İmzalı, daha yeni OS imajı erişilebilir Pi sunucusundan alınır. İkinci router arkasındaki Pi, `mirror-os` ile imzalı yayını kopyalayabilir. Kurulum onayla başlar ve A/B deneme açılışını kullanır.
+- **Wi-Fi Update.** Wi-Fi Update ekranında **FIRE** ile güvenilir OS yayıncısını eşleştirip daha yeni, imzalı OS imajlarını denetleyebilirsin. İkinci router arkasındaki Pi, `mirror-os` ile imzalı yayını kopyalayabilir. Kurulum onayla başlar ve A/B deneme açılışını kullanır.
 - **VGA ve USB.** Geciken VGA kareleri yeniden eşitlenir. USB klavye veya fare ayrılınca basılı girişler bırakılır. NES, Doom, ses ve Recovery yolları korunur.
 
 ## Önceki 1.5 sürümünü indir ve kur
@@ -34,13 +35,13 @@ Dış arşivi aç. Kurulu firmware profiline uygun iç ZIP’i **açmadan** FAT1
 
 ## Pi ve ağ güncellemesi
 
-Bu 1.5 derlemesini önce USB veya Installer ile yükle. FreStore’da Pi adresini ve güvenilir yayın anahtarını tanıt. Sonraki daha yeni OS sürümlerini **Start → Wi-Fi Update** ile denetle. LCD’de yol **Apps → Wi-Fi Update**. [Pi kurulumu, publish-os ve mirror-os komutları](docs/FRESLEST_1_5_TR.md)
+Kişisel OS yayıncını tanıtmak için **Wi-Fi Update** ekranında **FIRE** düğmesine bas, HTTPS adresini gir ve gösterilen anahtar parmak izini yayıncınla doğrula. Mağazanın kendi yayın anahtarı yazılıma dahildir. [Pi kurulumu, publish-os ve mirror-os komutları](docs/FRESLEST_1_5_TR.md)
 
 ## Ekran ve SD bağlantıları
 
 VGA hedefi 640×480, 59,94 Hz ve 25.175 MHz RGB332. [VGA pin ve direnç tablosu](VGA_DISPLAY_TR.md)
 
-FreStore ve Doom kayıt aktarımı için FAT16/FAT32 microSD’yi ESP32-S3’e güç vermeden önce tak. FreStore eski paketleri SD-SPI ve USB’den de okur.
+Fres3Party FAT16/FAT32 microSD kartı ve USB Host modunda bağlı depolamayı kullanabilir. Kart değiştirilirse cihaz takılan kartın kimliğini kontrol eder.
 
 | SD-SPI hattı | ESP32-S3 | Not |
 | --- | --- | --- |

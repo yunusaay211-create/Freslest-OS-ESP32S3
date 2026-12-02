@@ -16,6 +16,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from flask import Flask, abort, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 from PIL import Image, UnidentifiedImageError
 
 from packages import APP_ID, MAX_ZIP, InvalidPackage, load_key, prepare, signed, with_edits
@@ -31,6 +32,10 @@ def create_app(data_dir):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = MAX_ZIP + 262144
     app.config["MAX_FORM_PARTS"] = 20
+    @app.errorhandler(HTTPException)
+    def api_error(error):
+        return jsonify(error=error.description), error.code
+
     def connect():
         db = sqlite3.connect(root / "catalog.db", timeout=10)
         db.row_factory = sqlite3.Row
