@@ -15,7 +15,11 @@ void doom_rgb332_palette(const uint8_t *rgb){
 bool doom_rgb332_frame(uint16_t *dest,const uint8_t *src,bool cursor,int cx,int cy,unsigned fit){
  if(!dest||!src||!palette_ready)return false;
  vga_viewport_t view=vga_viewport(fit);
- for(int x=0;x<view.w;++x)columns[x]=x*320/view.w;
+ static int mapped_width;
+ if(mapped_width!=view.w){
+  for(int x=0;x<view.w;++x)columns[x]=x*320/view.w;
+  mapped_width=view.w;
+ }
  memset(dest,0,(size_t)view.y*VGA_WIDTH*sizeof(*dest));
  memset(dest+(size_t)(view.y+view.h)*VGA_WIDTH,0,(size_t)view.y*VGA_WIDTH*sizeof(*dest));
  for(int y=0;y<view.h;++y){
@@ -23,12 +27,14 @@ bool doom_rgb332_frame(uint16_t *dest,const uint8_t *src,bool cursor,int cx,int 
   memset(row,0,(size_t)view.x*sizeof(*row));
   memset(row+view.x+view.w,0,(size_t)view.x*sizeof(*row));
   uint16_t *out=row+view.x;
-  for(int x=0;x<view.w;++x){
-   int sx=columns[x];uint16_t word=palette_words[src[sy*320+sx]];
-   if(cursor&&sx>=cx&&sy>=cy&&sx<cx+FRESLEST_CURSOR_W&&sy<cy+FRESLEST_CURSOR_H){
-    unsigned pixel=freslest_cursor_pixel(sx-cx,sy-cy);if(pixel)word=pixel==1?0:pixel==2?255:0x17;
+  const uint8_t *indices=src+sy*320;
+  for(int x=0;x<view.w;++x)out[x]=palette_words[indices[columns[x]]];
+  if(cursor && sy>=cy && sy<cy+FRESLEST_CURSOR_H && cx<320 && cx> -FRESLEST_CURSOR_W){
+   int left=cx<0?0:cx, right=cx+FRESLEST_CURSOR_W>320?320:cx+FRESLEST_CURSOR_W;
+   for(int x=(left*view.w+319)/320;x<(right*view.w+319)/320;++x){
+    unsigned pixel=freslest_cursor_pixel(columns[x]-cx,sy-cy);
+    if(pixel)out[x]=pixel==1?0:pixel==2?255:0x17;
    }
-   out[x]=word;
   }
  }
  return true;

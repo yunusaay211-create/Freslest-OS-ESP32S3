@@ -1,4 +1,5 @@
 #include "frestore.h"
+#include "coreboost.h"
 #include "frestore_package.h"
 #include "frestore_starter.h"
 #include "../../gfx.h"
@@ -164,10 +165,11 @@ bool fetch(const char *origin, const char *path, size_t capacity, size_t &length
             mbedtls_sha256_context sha;
             mbedtls_sha256_init(&sha);
             bool wrote = !output || mbedtls_sha256_starts(&sha, 0) == 0;
+            const size_t block = boost::ioBlock();
             while (wrote && !cancelled.load() && length < (size_t)bytes &&
                    (output || esp_timer_get_time() < deadline)) {
                 char *chunk = output ? download : download + length;
-                int count = esp_http_client_read(client, chunk, std::min<size_t>(4096, bytes - length));
+                int count = esp_http_client_read(client, chunk, std::min<size_t>(block, bytes - length));
                 if (count <= 0) break;
                 if (output)
                     wrote = fwrite(chunk, 1, count, output) == (size_t)count &&
@@ -433,7 +435,7 @@ void start(Job next) {
     cancelled.store(false);
     percent.store(0);
     shownProgress = 101;
-    if (xTaskCreatePinnedToCore(worker, "frestore", 10240, nullptr, 2, nullptr, 0) != pdPASS) {
+    if (!boost::ioHeadroom(10240) || xTaskCreatePinnedToCore(worker, "frestore", 10240, nullptr, 2, nullptr, boost::ioCore()) != pdPASS) {
         working = false;
         message = "Not enough memory for FreStore.";
     }

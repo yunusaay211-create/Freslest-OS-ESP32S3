@@ -1,0 +1,92 @@
+int main(){
+    using boost::Mode;using boost::Work;
+    assert(boost::decode(5)==Mode::Automatic&&boost::busyPercent(250000,1000000)==75);
+    assert(boost::busyPercent(3000000,1000000)==-1);
+    boost::Policy policy;
+    assert(policy.update(Mode::Automatic,Work::Idle,15,0,false)==Mode::Balanced);
+    assert(policy.update(Mode::Automatic,Work::Idle,15,11999,false)==Mode::Balanced);
+    assert(policy.update(Mode::Automatic,Work::Idle,15,12000,false)==Mode::Eco);
+    assert(policy.update(Mode::Automatic,Work::Idle,30,13000,false)==Mode::Eco);
+    assert(policy.update(Mode::Automatic,Work::App,90,20000,false)==Mode::Eco);
+    assert(policy.update(Mode::Automatic,Work::App,90,24000,false)==Mode::Performance);
+    assert(policy.update(Mode::Automatic,Work::Game,5,24001,false)==Mode::Game);
+    assert(policy.update(Mode::Automatic,Work::Idle,5,24002,false)==Mode::Balanced);
+    assert(policy.update(Mode::Game,Work::Game,70,24003,true)==Mode::Balanced);
+    assert((boost::Pool{100,60,30,10}.fragmentation()==50));
+    assert(boost::Pool{}.fragmentation()==-1);
+    nvs["other"]=123;
+    nvs["cb_mode"]=255;settingsLoad();assert(boost::selected()==Mode::Automatic&&!writes);
+    for(unsigned m=0;m<5;++m){
+        assert(settingsSetBoostMode(m));unsigned before=writes;
+        assert(settingsSetBoostMode(m)&&writes==before);
+        boost::setMode(Mode::Balanced);settingsLoad();assert(unsigned(boost::selected())==m);
+    }
+    saveFails=true;assert(!settingsSetBoostMode(0)&&boost::selected()==Mode::Automatic&&nvs["other"]==123);saveFails=false;
+    failStart=true;boost::begin();assert(!boost::active()&&boost::effective()==Mode::Balanced);
+    failStart=false;boost::begin();assert(boost::active()&&entry);
+    boost::context(Work::Idle,true);unsigned step=0;
+    struct End{};
+    onWait=[&](unsigned ms){
+        auto s=boost::sample();
+        assert(s.stackFree==1736);
+        if(step==0){assert(s.cpu[0]==-1&&ms==1000);boost::setMode(Mode::Eco);}
+        if(step==1){
+            assert(s.cpu[0]==80&&s.cpu[1]==25&&s.serviceUs==90&&s.windowUs==1000000);
+            assert(boost::ioCore()==1&&boost::effective()==Mode::Eco);
+            boost::applyClock(true);assert(clockMhz==160);boost::applyClock(false);assert(clockMhz==240);
+            boost::context(Work::Game,false);boost::setMode(Mode::Automatic);
+        }
+        if(step==2){assert(ms==4000&&boost::effective()==Mode::Game);internalFree=1000;}
+        if(step==3){assert(s.critical&&boost::effective()==Mode::Balanced&&!boost::ioHeadroom(4096));throw End{};}
+        ++step;tickUs+=1000000;idleUs[0]+=200000;idleUs[1]+=750000;selfUs+=90;
+    };
+    try{entry(nullptr);}catch(End&){}
+    assert(step==3);
+    internalFree=140000;
+    for(int width : {320,480}){
+        tft.widthPx=width;window=width==480;
+        for(int n=0;n<30;++n){
+            app=APP_MANAGER;managerEnter();int h=tft.height();
+            auto click=[&](int x,int y){usbPointer={x,y*h/320,true,true,true,false,0};managerLoop(millis());usbPointer={};};
+            click(12,156);assert(boost::selected()==Mode::Eco);
+            click(width/2+12,213);assert(page==Page::Memory);
+            click(12,290);assert(page==Page::Overview);
+            click(width/2+12,232);assert(page==Page::Tasks&&allocations==1);
+            assert(boost::task(0).id==10&&boost::task(2).affinity==-1);
+            click(width/2+12,290);assert(allocations==1);
+            click(12,290);assert(allocations==0);
+            click(12,290);assert(app==APP_TEST_3D);
+            managerEnter();click(width/2+12,290);assert(app==APP_TEST_BUTTONS);
+            managerExit();assert(allocations==0&&boost::active());
+        }
+        failAlloc=true;assert(!boost::captureTasks()&&!allocations);failAlloc=false;
+        app=APP_TEST_BUTTONS;buttonTesterEnter();buttonTesterLoop(millis());
+        assert(previousInputs[4]==0&&previousInputs[11]==2&&previousInputs[15]==2);
+        physical=16;input.keyboards=input.mice=1;input.keys[0x29/8]=1u<<(0x29%8);input.mouse_buttons=2;
+        buttonTesterLoop(millis());assert(previousInputs[4]==1&&previousInputs[12]==1&&previousInputs[15]==1);
+        unsigned before=damageCalls;buttonTesterLoop(millis());assert(before==damageCalls);
+        input={};physical=0;bBack.held=true;buttonTesterLoop(10);buttonTesterLoop(709);assert(app==APP_TEST_BUTTONS);
+        buttonTesterLoop(710);assert(app==APP_MANAGER);bBack.held=false;
+    }
+    tft.widthPx=480;test3dEnter();
+    for(int i=0;i<6;++i){
+        test3dLoop(millis());tickUs+=20000;
+        test3dPresented(++presents);
+    }
+    assert(frames.average10()==500&&frames.shortest==20000&&frames.longest==20000);
+    const auto intervals=frames.intervals;test3dPresented(presents);assert(intervals==frames.intervals);
+    for(unsigned i=1;i<=4;++i){
+        bFire.edge=true;unsigned saved=triangles;
+        test3dLoop(millis());assert(level==i%4);
+        unsigned count[]={1,2,4,9};assert(triangles-saved==12*count[level]);
+        assert(!frames.intervals);
+    }
+    bFire.edge=false;bOk.held=true;test3dLoop(10000);bOk.held=false;test3dLoop(10700);assert(shape==SHAPE_PYRAMID);
+    bBack.edge=true;test3dLoop(10701);assert(test3dWantsExit());test3dExit();
+    boost::published.heap={100000,50000,25000,10000};
+    switchPage(Page::Memory);assert(!strcmp(lines[0],"INTERNAL RAM")&&lines[10][0]);
+    tickUs+=23000000;assert(!boost::healthy(millis())&&boost::effective()==Mode::Balanced);
+    memory();assert(!strcmp(lines[0],"Telemetry unavailable")&&!lines[10][0]);
+    unsigned before=damageCalls;memory();assert(damageCalls==before);
+    puts("PASS: service startup/failure, real interval arithmetic with deterministic counters, profiles/hysteresis, clock guards, NVS restart and write failure, task/heap pressure, 60 Manager open/close cycles, both layouts, HID release, all four 3D loads and accepted-frame timing.");
+}

@@ -1,4 +1,8 @@
 #include "test_3d.h"
+#include "coreboost.h"
+#include "../../usb_input.h"
+#include <esp_timer.h>
+#include <algorithm>
 #include "../../gfx.h"
 #include "../../input.h"
 #include "audio_manager.h"
@@ -46,93 +50,68 @@ static const Tri pyrT[6]={
 enum ShapeId{SHAPE_CUBE,SHAPE_PYRAMID,SHAPE_COUNT};
 static ShapeId shape=SHAPE_CUBE;
 
-// ===== State =====
-static bool active=false, wantExit=false, autoRot=true;
-static uint8_t ax=0, ay=0;
-static uint16_t fps=0, frames=0;
-static uint32_t fpsT0=0;
-static uint32_t okPressStart=0;
+static bool active, wantExit, autoRot=true, okHeld, drawn, repaint;
+static uint8_t ax,ay,level;
+static uint32_t okAt, lastHud, lastPresentation;
+static int16_t sx[8],sy[8],rz[8];
+static boost::Frames frames;
+static const char *const levels[]={"Low","Medium","High","Stress Test"};
 
-static int16_t *sx=nullptr,*sy=nullptr,*rz=nullptr;
-
-bool test3dWantsExit(){ return wantExit; }
-
-void test3dExit(){
-  audioStop();
-  if(sx) free(sx);
-  if(sy) free(sy);
-  if(rz) free(rz);
-  sx=sy=rz=nullptr;
-  active=false;
-  wantExit=false;
-}
-
+bool test3dWantsExit(){return wantExit;}
+void test3dExit(){active=false;drawn=false;audioStop();}
 void test3dEnter(){
-  initLUT();
-  audioStop();
-  wantExit=false;
-  active=true;
-
-  sx=(int16_t*)ps_malloc(sizeof(int16_t)*8);
-  sy=(int16_t*)ps_malloc(sizeof(int16_t)*8);
-  rz=(int16_t*)ps_malloc(sizeof(int16_t)*8);
-  if(!sx||!sy||!rz){ test3dExit(); return; }
-
-  fpsT0=millis();
-  frames=0; fps=0;
-  tft.fillScreen(TFT_BLACK);
+  initLUT();audioStop();active=true;wantExit=false;okHeld=false;drawn=false;repaint=true;
+  frames={};lastPresentation=gfxPresentationCount();lastHud=millis()-1000;
+  tft.fillScreen(TFT_BLACK);gfxDamage(0,0,tft.width(),tft.height());
 }
-
-// ===== Helpers =====
-static void drawTopBar(){
-  static uint32_t lastTopBar=0;
-  if(millis()-lastTopBar<200) return;
-  lastTopBar=millis();
-  tft.fillRect(0,0,tft.width(),12,TFT_DARKGREY);
-  tft.setTextSize(1);
-  tft.setTextColor(TFT_WHITE,TFT_DARKGREY);
-  tft.setCursor(4,2);
-  tft.printf("FPS:%u",fps);
-#if defined(ESP32)
-  tft.setCursor(70,2);
-  tft.printf("PSRAM:%uK",(unsigned)(ESP.getFreePsram()/1024));
-#endif
-  tft.setCursor(tft.width()-70,2);
-  if(shape==SHAPE_CUBE) tft.print("CUBE");
-  else tft.print("PYRAMID");
+void test3dPresented(uint32_t serial){
+  if(active && drawn && serial!=lastPresentation){
+    frames.present(esp_timer_get_time());
+    drawn=false;
+  }
+  lastPresentation=serial;
 }
-
-static void project(const V3* V,int vCount){
-  int cx=tft.width()/2;
-  int cy=tft.height()/2+6;
-  for(int i=0;i<vCount;i++){
-    int16_t x=V[i].x, y=V[i].y, z=V[i].z;
-    int16_t y1=(y*fcos(ax)-z*fsin(ax))>>7;
-    int16_t z1=(y*fsin(ax)+z*fcos(ax))>>7;
-    int16_t x2=(x*fcos(ay)+z1*fsin(ay))>>7;
-    int16_t z2=(-x*fsin(ay)+z1*fcos(ay))>>7;
-    rz[i]=z2;
-    sx[i]=cx+x2;
-    sy[i]=cy+y1;
+static void drawHud(uint32_t now){
+  if(now-lastHud<1000)return;
+  lastHud=now;
+  auto s=boost::sample();
+  tft.fillRect(0,0,tft.width(),46,TFT_BLACK);
+  tft.setTextSize(1);tft.setTextColor(TFT_WHITE,TFT_BLACK);tft.setCursor(4,2);
+  if(frames.last){
+    unsigned fps=10000000u/frames.last,avg=frames.average10();
+    tft.printf("FPS %u.%u  Avg %u.%u  Min %u  Max %u  Frame %u.%u ms",fps/10,fps%10,
+      avg/10,avg%10,unsigned(1000000u/frames.longest),unsigned(1000000u/frames.shortest),
+      unsigned(frames.last/1000),unsigned(frames.last/100%10));
+  }else tft.print("FPS / Avg / Min / Max / Frame time: sampling");
+  char cpu[2][16]={"N/A","N/A"};
+  for(int c=0;c<2;++c)if(boost::healthy(now)&&s.cpu[c]>=0)snprintf(cpu[c],sizeof(cpu[c]),"%d%%",s.cpu[c]);
+  tft.setCursor(4,16);tft.printf("Core 0 %s   Core 1 %s",cpu[0],cpu[1]);
+  if(boost::healthy(now)&&s.external.total)tft.printf("   RAM %d%%   PSRAM %d%%",s.internal.percent(),s.external.percent());
+  else tft.print("   Memory N/A");
+  tft.setCursor(4,30);tft.printf("%s | %s | %s | %s",shape==SHAPE_CUBE?"Cube":"Pyramid",levels[level],
+    boost::name(boost::effective()),autoRot?"Rotating":"Paused");
+  gfxDamage(0,0,tft.width(),46);
+}
+static void project(const V3* V,int vCount,int cx,int cy,int scale,uint8_t rx,uint8_t ry){
+  const int sinX=fsin(rx),cosX=fcos(rx),sinY=fsin(ry),cosY=fcos(ry);
+  for(int i=0;i<vCount;++i){
+    int x=V[i].x,y=V[i].y,z=V[i].z;
+    int y1=(y*cosX-z*sinX)>>7,z1=(y*sinX+z*cosX)>>7;
+    int x2=(x*cosY+z1*sinY)>>7;
+    rz[i]=(-x*sinY+z1*cosY)>>7;sx[i]=cx+x2*scale/64;sy[i]=cy+y1*scale/64;
   }
 }
 
 static void drawTris(const Tri* T,int tCount){
 
 // Depth-sort triangles (painter's algorithm) and fill with color, then draw white wireframe.
-static int idx[16]; // enough for cube(12) / pyramid(6)
-for (int k = 0; k < tCount; k++) idx[k] = k;
-
-// simple bubble sort (small N)
-for (int a = 0; a < tCount - 1; a++) {
-  for (int b = a + 1; b < tCount; b++) {
-    const Tri &ta = T[idx[a]];
-    const Tri &tb = T[idx[b]];
-    int za = (rz[ta.a] + rz[ta.b] + rz[ta.c]) / 3;
-    int zb = (rz[tb.a] + rz[tb.b] + rz[tb.c]) / 3;
-    // draw far first -> near last
-    if (za > zb) { int tmp = idx[a]; idx[a] = idx[b]; idx[b] = tmp; }
-  }
+uint8_t idx[12];
+int depth[12];
+for(int i=0;i<tCount;++i){
+  depth[i]=rz[T[i].a]+rz[T[i].b]+rz[T[i].c];
+  int j=i;
+  while(j && depth[idx[j-1]]>depth[i]){idx[j]=idx[j-1];--j;}
+  idx[j]=i;
 }
 
 // palette
@@ -181,46 +160,45 @@ if (d12 <= d23 && d12 <= d31) {
 }
 
 void test3dLoop(uint32_t now){
-  if(!active) return;
-
-  if(bBack.pressed()){ wantExit=true; return; }
-
-  // OK short/long
-  if(bOk.down()){
-    if(okPressStart==0) okPressStart=now;
-  } else {
-    if(okPressStart){
-      uint32_t held=now-okPressStart;
-      okPressStart=0;
-      if(held>600){
-        shape=(ShapeId)((shape+1)%SHAPE_COUNT);
-      } else {
-        autoRot=!autoRot;
-      }
+  if(!active)return;
+  const int width=tft.width(),height=tft.height();
+  if(bBack.pressed()||usbInputHit(width-65,height-23,65,23)){wantExit=true;return;}
+  uint8_t oldX=ax,oldY=ay;
+  if(bOk.down()&&!okHeld){okHeld=true;okAt=now;}
+  if(!bOk.down()&&okHeld){
+    okHeld=false;
+    if(now-okAt>600)shape=ShapeId((shape+1)%SHAPE_COUNT);
+    else {autoRot=!autoRot;if(autoRot)frames={};}
+    repaint=true;
+    lastHud=now-1000;
+  }
+  if(bFire.pressed()||usbInputHit(0,height-23,width-65,23)){
+    level=(level+1)%4;frames={};repaint=true;lastHud=now-1000;
+    tft.fillRect(0,46,width,height-69,TFT_BLACK);gfxDamage(0,46,width,height-69);
+  }
+  if(bUp.pressed())ax+=2;
+  if(bDown.pressed())ax-=2;
+  if(bLeft.pressed())ay-=2;
+  if(bRight.pressed())ay+=2;
+  if(autoRot){++ax;++ay;}
+  const int cols=level==0?1:level==3?3:2, rows=level<2?1:level==2?2:3;
+  const int cellHeight=(height-70)/rows;
+  const int radius=std::min({72,cellHeight/2-2,width/(2*cols)-2});
+  bool render=repaint||ax!=oldX||ay!=oldY;
+  if(render)for(int row=0;row<rows;++row)for(int col=0;col<cols;++col){
+    int x=(col*2+1)*width/(2*cols),y=46+(2*row+1)*cellHeight/2;
+    tft.fillRect(x-radius,y-radius,2*radius+1,2*radius+1,TFT_BLACK);
+    if(shape==SHAPE_CUBE){
+      project(cubeV,8,x,y,radius*64/72,ax+13*col,ay+17*row);drawTris(cubeT,12);
+    }else{
+      project(pyrV,5,x,y,radius*64/72,ax+13*col,ay+17*row);drawTris(pyrT,6);
     }
+    gfxDamage(x-radius,y-radius,2*radius+1,2*radius+1);
   }
-
-  if(bUp.pressed()) ax+=2;
-  if(bDown.pressed()) ax-=2;
-  if(bLeft.pressed()) ay-=2;
-  if(bRight.pressed()) ay+=2;
-  if(autoRot){ ax++; ay++; }
-
-  frames++;
-  if(now-fpsT0>=1000){
-    fps=frames;
-    frames=0;
-    fpsT0=now;
+  if(now-lastHud>=1000){
+    tft.setTextSize(1);tft.setTextColor(TFT_WHITE,TFT_BLACK);tft.setCursor(5,height-18);
+    tft.print("FIRE Load   OK Pause / Hold Shape");tft.setCursor(width-53,height-18);tft.print("< Back");
+    gfxDamage(0,height-22,width,22);
   }
-
-  tft.fillScreen(TFT_BLACK);
-  drawTopBar();
-
-  if(shape==SHAPE_CUBE){
-    project(cubeV,8);
-    drawTris(cubeT,12);
-  } else {
-    project(pyrV,5);
-    drawTris(pyrT,6);
-  }
+  drawHud(now);repaint=false;drawn|=render;
 }

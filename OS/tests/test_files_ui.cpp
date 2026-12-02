@@ -37,6 +37,13 @@ int main(){
  click(180,102);assert(view==LIST&&browser.count());
  click(27,98);assert(view==DISKS);
  click(180,102);click(182,92);assert(view==LIST&&!strcmp(browser.path(),"/games"));
+ // The UI can leave during a read. A replaced disk must never receive the old request.
+ filesEnter();hostUsb.state=UsbStorageState::Ready;++hostUsb.revision;filesLoop(20);
+ deferFileWork=true;click(180,172);assert(filesBusy()&&queuedFileWork&&!usbLocks);
+ filesEnter();assert(view==DISKS);hostUsbRoot=secondMount.c_str();++hostUsb.revision;
+ queuedFileWork(nullptr);filesLoop(21);assert(!filesBusy()&&view==DISKS&&!usbLocks&&!browser.count());
+ deferFileWork=false;fileHeadroom=false;click(180,102);assert(!filesBusy()&&view==ERROR_VIEW);
+ fileHeadroom=true;
  std::filesystem::remove_all(root);
  puts("PASS: actual Files UI C:/D: Disks, USB folders/text, hot removal during preview, replaced-drive root reset, USB-only confirmed delete, retry/eject/PC-role switch, internal ROM preservation and lock release; original actions/cancel/parent behavior");
 }

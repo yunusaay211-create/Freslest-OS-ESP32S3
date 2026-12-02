@@ -13,3 +13,9 @@ config FRESLEST_STORE_PUBLIC_KEY
         Use the public key printed by FreStore keygen.
         Never include the private key in firmware.
 endmenu
+
+config FRESLEST_COREBOOST
+    bool "Start Freslest CoreBoost"
+    default y
+    help
+        Disable for a matched on-board comparison with the standard scheduler policy.

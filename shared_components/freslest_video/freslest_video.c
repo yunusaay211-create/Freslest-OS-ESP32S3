@@ -214,6 +214,30 @@ static bool submit(const void *src,int w,int h,const uint32_t *pal,bool swap,boo
  return target&&vga_convert_fit(target,src,w,h,pal,swap,cursor,x,y,fit_percent)&&publish_frame(target);
 }
 bool freslest_video_rgb565(const uint16_t *s,int w,int h,bool swap,bool cursor,int x,int y){return submit(s,w,h,NULL,swap,cursor,x,y);}
+bool freslest_video_regions(const uint16_t *src,int w,int h,const fl_damage_t *damage,bool cursor,int x,int y){
+ static fl_damage_t previous;
+ static unsigned last,fit;
+ static int width,height;
+ if(!src||!damage||!vga_source_size(w,h))return false;
+ uint8_t *target=acquire_frame(false);
+ if(!target)return false;
+ // The writable buffer is one presentation behind the displayed buffer.
+ // Also invalidate both histories after diagnostics, fit changes or a different producer.
+ bool reset=!last||last!=presentations||fit!=fit_percent||width!=w||height!=h;
+ fl_damage_t update=*damage;
+ if(reset||previous.full)update.full=true;
+ else for(unsigned i=0;i<previous.count;++i){
+  fl_rect_t r=previous.rect[i];
+  fl_damage_add(&update,r.left,r.top,r.right-r.left,r.bottom-r.top);
+ }
+ if(update.full)vga_convert_fit(target,src,w,h,NULL,true,cursor,x,y,fit_percent);
+ else vga_convert_regions(target,src,w,h,&update,cursor,x,y,fit_percent);
+ if(!publish_frame(target))return false;
+ previous=*damage;
+ if(reset)previous.full=true;
+ fit=fit_percent;width=w;height=h;last=presentations;
+ return true;
+}
 void freslest_video_indexed(const uint8_t *s,int w,int h,const uint32_t *pal,bool cursor,int x,int y){if(pal)submit(s,w,h,pal,false,cursor,x,y);}
 void freslest_video_doom_palette(const uint8_t *rgb888){if(rgb888)vga_doom_palette(rgb888);}
 void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
