@@ -19,3 +19,7 @@ void desktopTerminalLoop();
 bool desktopPatch(const uint16_t *pixels, const fl_damage &client, fl_damage &screen);
 int desktopWidth();
 int desktopHeight();
+
+void desktopWindowHeader(const char *title);
+void desktopWindowHints(const char *left,const char *right);
+int desktopContentHeight(int original);

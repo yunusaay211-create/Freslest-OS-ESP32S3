@@ -1,3 +1,4 @@
+#include "desktop.h"
 #include "manager.h"
 #include "apps.h"
 #include "coreboost.h"
@@ -26,7 +27,7 @@ uint32_t refreshAt;
 bool saveError;
 char lines[14][70];
 uint16_t lineColors[14];
-int Y(int y) { return y*tft.height()/320; }
+int Y(int y) { return y*desktopContentHeight(tft.height())/320; }
 int half() { return tft.width()/2; }
 void box(int x,int y,int w,int h,uint16_t bg) {
     tft.fillRect(x,y,w,h,bg); gfxDamage(x,y,w,h);

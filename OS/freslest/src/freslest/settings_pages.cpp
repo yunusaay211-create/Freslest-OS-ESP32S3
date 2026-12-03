@@ -1,3 +1,4 @@
+#include "fmui_paint.h"
 #include "apps.h"
 #include "desktop.h"
 #include "ui_layout.h"
@@ -29,10 +30,11 @@ static void drawSettingsRow(int i,bool selected){
   int x=tileX(i),y=tileY(i),h=tileH();
   uint16_t bg=selected?TH().selbg:TH().panel;
   tft.fillRoundRect(x,y,tft.width()-2*x,h,4,bg);
-  tft.setTextSize(1);tft.setTextColor(TH().text,bg);
-  tft.setCursor(x+8,y+(h-8)/2);tft.print(SET_ITEMS[i]);
+  if(selected)tft.fillRoundRect(x+2,y+4,3,h-8,1,TH().accent);
+  fmui::text(tft,{x+12,y,tft.width()-2*x-108,h},SET_ITEMS[i],TH().text,bg);
   const char *value=i==1?(darkMode?"Dark":"Light"):i==2?(wifiEnabled?"On":"Off"):i==3?(btEnabled?"On":"Off"):i==4?(soundEnabled?"On":"Off"):i==6?(freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA":"Internal"):"Open";
-  tft.setCursor(tft.width()-x-8-6*strlen(value),y+(h-8)/2);tft.print(value);
+  const int right=tft.width()-x-9;
+  fmui::text(tft,{right-80,y,80,h},value,TH().accent,bg,fmui::Right);
   return;
  }
  int w=tft.width(),row=uiMenuRowHeight(w,34),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;

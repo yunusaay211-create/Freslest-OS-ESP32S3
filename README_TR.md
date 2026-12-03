@@ -2,7 +2,7 @@
 
 ESP32-S3 N16R8 için FMUI masaüstü VGA (640×480), ILI9488 (480×320) ve ILI9341 (320×240) ekranlarında açılır. **Games** üzerinden Doom ve NES’e, **Files** üzerinden dosyalarına, **Manager** üzerinden CoreBoost ve sistem bilgilerine ulaşabilirsin. Cihaz menüleri İngilizcedir. [English README](README.md)
 
-İlk kurulum için Windows x64 paketini çıkar ve **Freslest Installer.exe** dosyasını aç. Tam kurulum dahili dosya sistemini yeniden yazar. Kurulu A/B v2 sistemini güncellemek için ekranına uygun OS güncelleme ZIP’ini kullan. [Kurulum ve ekran profilleri](docs/FMUI_FRES3PARTY_1_5_TR.md)
+İlk kurulum için Windows x64 paketini çıkar ve **Freslest Installer.exe** dosyasını aç. Tam kurulum dahili dosya sistemini yeniden yazar. Kurulu A/B v2 sisteminde, USB paketinden kurulu profiline uygun OS ZIP’ini seç. ILI9488, ILI9341 ve VGA için ayrı Doom ZIP’leri de pakette. Üç ekranda da **Games → Doom → Start Doom** ile oyunu açabilirsin. [Kurulum ve ekran profilleri](docs/FMUI_FRES3PARTY_1_5_TR.md)
 
 ## Manager ve CoreBoost
 

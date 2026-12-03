@@ -21,6 +21,7 @@ prelude=r'''
 #include <vector>
 #include "task_hold.h"
 #include "ui_layout.h"
+#include "fmui_paint.h"
 #include "desktop.h"
 struct Button {bool state=false,edge=false,pressedEdge=false;bool down()const{return state;}bool pressed()const{return edge||pressedEdge;}};
 Button bOk,bUp,bDown,bLeft,bRight,bBack;
@@ -110,7 +111,7 @@ int main(){
   output=1;launchSelectedGame();assert(app==APP_DOOM);
   for(int i=0;i<13;++i){gameIndex=GAME_COUNT+i;drawGameMenuFull();launchSelectedGame();assert(app==APP_FRESTORE_APPS&&launched=="game"+std::to_string(i));}
   gameMedia=false;gameIndex=0;gamesRefresh(3000);drawGameMenuFull();assert(gameEnd==GAME_COUNT);gameMedia=true;}
- puts("PASS: Settings rows, Doom launch on VGA and both LCDs, Doom output guard, installed Games page/hot removal and launcher routes");
+ puts("PASS: Settings rows, Doom launch on VGA and both LCDs, installed Games page/hot removal and launcher routes");
 }
 '''
 code=prelude+enum+'\n'+globals+function(source,'static void removeTaskAt(')+'\n'+function(source,'void taskSwitcherHandle(')+'\n'+appitems+'\n'+function(menus,'int __appsMenuRowAt(')+'\n'+items+'\n'+settings_menu+'\n'+pointer+test

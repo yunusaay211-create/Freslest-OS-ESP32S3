@@ -1,3 +1,4 @@
+#include "fmui_paint.h"
 #include "test_3d.h"
 #include "manager.h"
 #include "coreboost.h"
@@ -107,10 +108,9 @@ void appInstallNoticeUpdate(uint32_t now,bool startupReady) {
 }
 void drawHeader(const char* title) {
   if (desktopHasWindow()) {
-    tft.fillRect(0,0,tft.width(),36,desktop_color::Panel);
-    tft.fillRect(0,35,tft.width(),1,desktop_color::Border);
-    tft.setTextColor(desktop_color::Ink,desktop_color::Panel);
-    tft.setTextSize(2);tft.setCursor(12,10);tft.print(title);
+    desktopWindowHeader(title);
+    tft.fillRect(0,0,tft.width(),uiHeaderHeight(tft.width()),TH().bg);
+    tft.setTextSize(1);
     return;
   }
   tft.fillRect(0,0,tft.width(),uiHeaderHeight(tft.width()),TH().panel);
@@ -124,11 +124,12 @@ void drawHeader(const char* title) {
 void drawFooter(const char* leftHint, const char* rightHint) {
   const int y=tft.height()-24,w=tft.width();
   if (desktopHasWindow()) {
-    tft.fillRect(0,y,w,24,desktop_color::Panel);
-    tft.fillRect(0,y,w,1,desktop_color::Border);
-    tft.setTextColor(desktop_color::Ink,desktop_color::Panel);
-    tft.setTextSize(1);tft.setCursor(10,y+8);tft.print(leftHint);
-    tft.setCursor(w-150,y+8);tft.printf("%.24s",rightHint);
+    desktopWindowHints(leftHint,rightHint);
+    tft.fillRect(0,y,w,24,TH().bg);
+    tft.setTextSize(1);
+    int right=std::min(w*2/5,fmui::textWidth(rightHint));
+    fmui::text(tft,{8,y,w-right-24,24},leftHint,TH().dim,TH().bg);
+    fmui::text(tft,{w-right-8,y,right,24},rightHint,TH().dim,TH().bg,fmui::Right);
     footerDirty=false;
     return;
   }

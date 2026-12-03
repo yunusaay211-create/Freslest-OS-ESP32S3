@@ -1,4 +1,5 @@
 #include "apps.h"
+#include "desktop.h"
 #include "../../gfx.h"
 #include "../../input.h"
 #include "../../usb_input.h"
@@ -13,7 +14,7 @@ char op=0;
 bool replace=true;
 int selected=0;
 int keyWidth(){return (tft.width()-12)/4;}
-int keyHeight(){return (tft.height()-92)/5;}
+int keyHeight(){return (desktopContentHeight(tft.height())-92)/5;}
 void display(double value){
     if(!std::isfinite(value)){strcpy(error,"Value out of range");return;}
     snprintf(number,sizeof(number),"%.12g",value);

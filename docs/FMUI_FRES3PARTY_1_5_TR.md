@@ -4,13 +4,15 @@
 
 Boş bir ESP32-S3 N16R8 için `Freslest_OS_1.5_Windows_Installer.zip` dosyasını bilgisayarda çıkar. Veri kablosunu programlama/UART portuna tak. **Freslest Installer.exe** içinde COM portunu ve ekran profilini seç. Tam kurulum dahili dosya sistemini ve Doom bölümünü de yazar. Koruyacağın dosyalar veya kayıtlar varsa önce dışarı aktar. İsteğe bağlı **Freslest USB Viewer.exe** aynı arşivdedir.
 
-Mevcut Freslest A/B v2 kurulumunu güncellemek için `Freslest_OS_1.5_USB_Updates.zip` dosyasını bilgisayarda çıkar. Aşağıdaki tabloda kurulu profiline karşılık gelen iç ZIP’i açmadan FAT16/FAT32 USB belleğin köküne kopyala. Cihazı UART portundan besle, belleği USB Host modundaki native USB/OTG portuna tak ve **Freslest Update → OS Update** ile kur. Güncelleme pasif OS yuvasına yazılır. Dahili kullanıcı dosyaları ve Doom kayıtları korunur. LCD profiliyle kurduğun cihazı ayarlardan VGA çıkışına aldıysan kurulu LCD profilini seç.
+Mevcut Freslest A/B v2 kurulumunda `Freslest_OS_1.5_USB_Updates.zip` dosyasını bilgisayarda çıkar. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala. Cihazı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. **Freslest Update → OS Update** ile güncelle ve normal açılışı bekle. Bu işlem pasif OS yuvasına yazar. Kartındaki Doom, WAD ve kayıtlar korunur.
 
-| Kurulu profil | Masaüstü | USB güncellemesi | Doğrulanan OS boyutu | OS yuvasında kalan |
-| --- | --- | --- | ---: | ---: |
-| ILI9488 | 480 × 320 | `OS88.ZIP` | 1.761.952 bayt | 7.520 bayt |
-| ILI9341 | 320 × 240 | `OS41.ZIP` | 1.762.304 bayt | 7.168 bayt |
-| VGA | 640 × 480 | `OSVGA.ZIP` | 1.762.544 bayt | 6.928 bayt |
+| Ekran | Masaüstü | OS Update | Doom Update |
+| --- | --- | --- | --- |
+| ILI9488 | 480 × 320 | `OS88.ZIP` | `DOOM88.ZIP` |
+| ILI9341 | 320 × 240 | `OS41.ZIP` | `DOOM41.ZIP` |
+| VGA | 640 × 480 | `OSVGA.ZIP` | `DOOMVGA.ZIP` |
+
+Doom’u her üç ekranda da **Games → Doom → Start Doom** yoluyla aç. Kartında başka bir ekrana ait Doom imajı yüklüyse, oyun için kullanacağın çıkışı Ayarlar’dan seç. Bu çıkışın Doom ZIP’ini belleğe kopyalayıp **Freslest Update → Doom Update** ile yükle. Bu işlem yalnızca Doom uygulama bölümüne yazar. Ayarlardan VGA’ya alınmış bir LCD kurulumunda OS için kurulu LCD profilinin ZIP’i, Doom için oyun çıkışının ZIP’i kullanılır.
 
 ## Uygulama kurma ve yayımlama
 
@@ -39,4 +41,4 @@ npm --prefix fres3party/hosted run build
 
 Herkese açık servisin kaynakları `fres3party/hosted`, arayüzü `fres3party/web` altındadır. Kendi dağıtımında üretilen Worker modülünü yayımla, katalog ve paket nesneleri için bir R2 bucket’ını **BUCKET** adıyla bağla. ECDSA P-256 özel imza anahtarını base64 PKCS#8 DER biçiminde **F3_SIGNING_KEY** secret’ında tut. Eşleşen açık anahtarı base64 SPKI DER olarak **F3_PUBLIC_KEY** ile ver. Cihaz derlemesinde HTTPS adresini ve bu açık anahtarı eşleştir. Varsayılan yayın alanı denetimi 1 GiB’dir ve **F3_QUOTA_BYTES** ile değiştirilebilir. Eşzamanlı yayınların toplamı bu ön denetimi aşabildiğinden barındırma hesabının kullanımını ayrıca izle.
 
-Bu dağıtımda üç OS imajı ESP-IDF ile derlendi. Her iç ZIP cihazın C güncelleme okuyucusunda açıldı. Windows paketinde üç profilin toplam 21 flash girdisi ve 112 SD ses dosyası kontrol edildi. Fiziksel ekrandaki görünüm, USB/SD çıkarıp takma, Windows'tan karta yazma ve gerçek cihazla mağazadan kurulum ayrıca donanım doğrulaması gerektirir.
+Üç OS ve üç Doom imajı ESP-IDF 5.4.4 ile derlendi. USB paketleri cihazın C güncelleme okuyucusuyla, Windows kurucusunun 21 flash girdisi ve 112 SD ses dosyası paket denetleyicisiyle kontrol edildi. Fiziksel TFT/VGA görüntüsü ve Windows’tan karta yazma için donanım testi gerekir.

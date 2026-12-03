@@ -20,7 +20,8 @@ platform = r'''
 #include <ctime>
 #include <cmath>
 #include <string>
-#include "fmui_layout.h"
+#include "fmui_paint.h"
+#include "ui_layout.h"
 using std::isfinite;
 bool darkMode=true;
 float temperatureRead(){return 40.0f;}
@@ -41,9 +42,9 @@ unsigned loops=0;
 bool tab=false;
 int model=0;
 void enterApp(AppId id){app=id;model=0;}
-uint16_t *gfxCaptureClient(){return new uint16_t(model);}
-void gfxReleaseClient(uint16_t *p){delete p;}
-void gfxRestoreClient(uint16_t *p){model=*p;delete p;}
+uint16_t *gfxCaptureClient(){return new uint16_t[480*320]{static_cast<uint16_t>(model)};}
+void gfxReleaseClient(uint16_t *p){delete[] p;}
+void gfxRestoreClient(uint16_t *p){model=*p;delete[] p;}
 void appWindowTransition(AppId next,bool,bool){enterApp(next);}
 
 void backToMenu(){app=APP_MENU;}
@@ -112,20 +113,26 @@ struct LGFX_Sprite {
   void drawLine(int,int,int,int,int){} void drawRect(int,int,int,int,int){} void drawRoundRect(int,int,int,int,int,int){} void drawCircle(int,int,int,int){}
   void fillCircle(int,int,int,int){}
   void fillTriangle(int,int,int,int,int,int,int){}
-  void fillRect(int,int,int,int,int){}
+  unsigned runs=0; void fillRect(int,int,int,int,int){++runs;}
   void fillRoundRect(int,int,int,int,int,int){}
   void pushImage(int x,int y,int w,int h,const uint16_t *p){assert(x>=0&&y>=0&&w<=480&&h<=320&&p);++appImages;}
 };
 uint16_t LGFX_Sprite::pixels[640*480];
+using LGFXBase = LGFX_Sprite;
 }
 lgfx::LGFX_Sprite tft;
 bool desktopHasWindow();
 bool desktopVisible();
 '''
 test = r'''
-bool printed(const lgfx::LGFX_Sprite& display,const char* text){
- return std::find(display.words.begin(),display.words.end(),text)!=display.words.end();
-}
+struct BoundedText {
+ fmui::Rect box;
+ int ink=0,edge=0;
+ void fillRect(int x,int y,int w,int h,int){
+   assert(w>0&&h>0&&box.contains(x,y)&&box.contains(x+w-1,y+h-1));
+   ++ink;edge=std::max(edge,x+w);
+ }
+};
 void click(int x,int y,uint32_t now,bool hold=false){
  usbPointer={x,y,true,hold,true,false,0};desktopUpdate(now);usbPointer.click=false;
 }
@@ -134,13 +141,24 @@ int main(int argc,char**argv){
  desktopBegin();assert(desktopVisible()&&!desktopHasWindow());
  assert(layout.width==(output==FRESLEST_DISPLAY_VGA?640:FRESLEST_LCD_WIDTH));
  static uint16_t pixels[480*320];
- desktopUpdate(300);assert(desktopCompose(pixels,false));assert(printed(canvas,"Files")&&printed(canvas,"Fres3Party")&&printed(canvas,"Offline  Chip 40C  --:--"));
+ desktopUpdate(300);assert(desktopCompose(pixels,false));assert(canvas.runs && !strcmp(statusLine,"Offline  Chip 40C  --:--"));
+ assert(!strcmp(shortcuts[0].name,"Files")&&!strcmp(shortcuts[1].name,"Fres3Party"));
+ BoundedText labels{{3,4,47,16}};
+ fmui::text(labels,labels.box,"Çalışma penceresi",0xffff,0);
+ assert(labels.ink>0 && labels.edge<=50);
+ const char *turkish="İı";assert(fmui::readGlyph(turkish)!=fmui::readGlyph(turkish));
+ BoundedText tiny{{0,0,2,16}};fmui::text(tiny,tiny.box,"File",0xffff,0);assert(!tiny.ink);
  auto icon=layout.icon(0);click(icon.x+10,icon.y+6,350);assert(app==APP_FILES&&desktopHasWindow());
  assert(desktopCompose(pixels,true));auto client=layout.client(windows[0].box);
  click(client.x+client.w/2,client.y+client.h/2,370);assert(loops==1);
  if(layout.vga()){
    fl_damage_t damage{},screen{};fl_damage_add(&damage,3,8,9,1);
    assert(desktopPatch(pixels,damage,screen));assert(screen.count==1&&screen.rect[0].left==client.x+3&&screen.rect[0].top==client.y+8);
+   drawHeader("Files");drawFooter("Up/Down select","Back");
+   assert(desktopCompose(pixels,true));auto body=layout.client(windows[0].box);int head=uiHeaderHeight(tft.width());
+   assert(body.h==tft.height()-head);
+   damage={};screen={};fl_damage_add(&damage,3,head-3,9,5);assert(desktopPatch(pixels,damage,screen));
+   assert(screen.count==1 && screen.rect[0].top==body.y && screen.rect[0].bottom==body.y+2);
    auto r=windows[0].box;
    click(r.x+30,r.y+4,380,true);usbPointer.x=400;desktopUpdate(390);usbPointer.left=false;desktopUpdate(400);
    assert(windows[0].box.x!=r.x);

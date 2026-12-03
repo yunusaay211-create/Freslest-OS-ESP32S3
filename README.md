@@ -2,7 +2,7 @@
 
 FMUI brings the windowed desktop to VGA (640×480), ILI9488 (480×320) and ILI9341 (320×240) on the ESP32-S3 N16R8. Open **Games** for Doom and NES, **Files** for storage, or **Manager** for CoreBoost and diagnostics. Device menus use English. [Türkçe README](README_TR.md)
 
-For a new board, extract the Windows x64 installer ZIP and run **Freslest Installer.exe**. Full installation writes the internal filesystem. For an existing A/B v2 device, the separate USB update ZIP includes an OS-only update for each screen. [Installation and profile guide](docs/FMUI_FRES3PARTY_1_5_TR.md)
+For a new board, extract the Windows x64 installer ZIP and run **Freslest Installer.exe**. Full installation writes the internal filesystem. For an existing A/B v2 device, the USB bundle includes separate OS and Doom updates for both internal displays and VGA. Open **Games → Doom → Start Doom** to play on the selected output. [Installation and profile guide](docs/FMUI_FRES3PARTY_1_5_TR.md)
 
 ## Manager & CoreBoost
 

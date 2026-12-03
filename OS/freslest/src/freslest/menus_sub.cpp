@@ -1,6 +1,6 @@
 #include "apps.h"
 #include "frestore.h"
-#include <freslest_video.h>
+#include "fmui_paint.h"
 #include "../../usb_input.h"
 #include "ui_layout.h"
 #include "../../gfx.h"
@@ -65,7 +65,14 @@ static constexpr int GAME_COUNT=sizeof(gameApps)/sizeof(*gameApps), PageSize=4;
 static int gameIndex=0,gameTop=0,gameEnd=GAME_COUNT;
 static char gameNames[PageSize][35],gameIds[PageSize][25];
 static uint32_t gameScanAt=0;
-static int gameRow(){return (tft.height()-86)/PageSize;}
+static fmui::Rect gameRow(int slot){
+    int top=uiHeaderHeight(tft.width())+4,end=tft.height()-28;
+    int first=gameTop==0?(end-top)*36/100:(end-top)/PageSize;
+    int x=tft.width()==320?8:12;
+    int begin=slot?top+first+(slot-1)*(end-top-first)/(PageSize-1):top;
+    int after=slot?top+first+slot*(end-top-first)/(PageSize-1):top+first;
+    return {x,begin,tft.width()-2*x,after-begin-3};
+}
 static void readGames(){
     gameTop=gameIndex/PageSize*PageSize;
     int start=std::max(0,gameTop-GAME_COUNT);
@@ -78,22 +85,28 @@ void drawGameMenuFull(){
     readGames();
     tft.fillScreen(TH().bg);drawHeader("Game Library");drawFooter("Up/Down select   OK launch","Back");
     for(int i=gameTop;i<gameTop+PageSize && i<gameEnd;++i){
-        int y=48+(i-gameTop)*gameRow(),slot=i-std::max(GAME_COUNT,gameTop);
+        auto r=gameRow(i-gameTop);int slot=i-std::max(GAME_COUNT,gameTop);
         if(i>=GAME_COUNT && (slot>=PageSize || !gameIds[slot][0]))continue;
-        bool doom=i==0;
-        uint16_t bg=i==gameIndex?TH().selbg:TH().panel;
-        tft.fillRoundRect(8,y,tft.width()-16,gameRow()-2,4,bg);
-        tft.setTextSize(1);tft.setTextColor(TH().text,bg);tft.setCursor(16,y+5);
-        tft.printf("%.*s",int((tft.width()-100)/6),i<GAME_COUNT?GAME_ITEMS[i]:gameNames[slot]);
-        tft.setTextColor(TH().dim,bg);tft.setCursor(16,y+16);
-        tft.print(doom?"PrBoom":i<GAME_COUNT?"Built-in":"Installed card");
-        tft.setCursor(tft.width()-76,y+8);tft.print("Launch");
+        bool doom=i==0,selected=i==gameIndex;
+        uint16_t bg=doom?(selected?fmui::rgb(0x50343b):fmui::rgb(0x382b34)):selected?TH().selbg:TH().panel;
+        uint16_t ink=doom?fmui::rgb(0xffe7bf):TH().text;
+        tft.fillRoundRect(r.x,r.y,r.w,r.h,6,bg);
+        if(selected)tft.fillRoundRect(r.x+2,r.y+5,3,r.h-10,1,doom?fmui::rgb(0xe7aa69):TH().accent);
+        const char *name=i<GAME_COUNT?GAME_ITEMS[i]:gameNames[slot];
+        int titleH=doom?r.h*3/5:r.h;
+        fmui::text(tft,{r.x+13,r.y+1,r.w-90,titleH},name,ink,bg,fmui::Left,doom?2:1);
+        if(doom)fmui::text(tft,{r.x+14,r.y+titleH-1,r.w-90,r.h-titleH},"PrBoom",fmui::rgb(0xe0c4af),bg);
+        int x=r.x+r.w-59,y=r.y+(r.h-21)/2;
+        uint16_t action=doom?fmui::rgb(0x75504c):bg;
+        if(doom)tft.fillRoundRect(x,y,48,21,8,action);
+        fmui::text(tft,{x,y,48,21},doom?"Play":"Open",ink,action,fmui::Center);
     }
 }
 void drawGameMenuSelectionOnly(int,int){drawGameMenuFull();}
 int gameHit(){
     for(int n=0;n<PageSize && n+gameTop<gameEnd;++n){
-        if(usbInputHit(8,48+n*gameRow(),tft.width()-16,gameRow()-2))return gameTop+n;
+        auto row=gameRow(n);
+        if(usbInputHit(row.x,row.y,row.w,row.h))return gameTop+n;
     }
     return -1;
 }

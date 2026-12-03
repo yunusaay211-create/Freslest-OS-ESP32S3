@@ -1,5 +1,6 @@
 #include "desktop.h"
-#include "fmui_layout.h"
+#include "fmui_paint.h"
+#include "ui_layout.h"
 #include "frestore.h"
 #include "../../gfx.h"
 #include "../../input.h"
@@ -21,17 +22,28 @@ using fmui::Rect;
 fmui::Layout layout{640,480};
 constexpr int MaxWindows=4, InstalledPage=12;
 constexpr uint16_t Dark=fmui::rgb(0x10151f), White=0xffff, Blue=fmui::rgb(0x34586b), Accent=fmui::rgb(0x79d3fa);
-struct Shortcut { const char *name; AppId app; uint16_t color; const char *symbol; };
+struct Shortcut { const char *name; AppId app; uint16_t color; fmui::Icon icon; };
 constexpr Shortcut shortcuts[]={
- {"Files",APP_FILES,0x44b9,"F"},{"Fres3Party",APP_FRESTORE,0x7337,"P"},{"Manager",APP_MANAGER,0x348c,"M"},
- {"Settings",APP_SETTINGS,0x63af,"*"},{"Games",APP_GAME_MENU,0x9a88,"G"},{"Calculator",APP_CALC,0x02ed,"="},
- {"Notepad",APP_NOTE,0x536d,"N"},{"Terminal",APP_TERMINAL,0x426a,">"},{"Paint",APP_PAINT,0x5c50,"P"},
- {"Clock",APP_CLOCK,0x9450,"C"},{"Browser",APP_BROWSER,0x3b16,"B"},{"Camera",APP_CAMERA,0x7310,"C"},
- {"Installed Apps",APP_FRESTORE_APPS,0x7337,"+"},{"USB Update",APP_FRESLEST_UPDATE,0x434a,"U"},
- {"Wi-Fi Update",APP_NETWORK_UPDATE,0x434a,"W"},{"System Info",APP_SYSINFO,0x52cc,"i"},{"Wi-Fi",APP_SET_WIFI,0x3c96,"W"}
+    {"Files", APP_FILES, fmui::rgb(0x368dd3), fmui::Files},
+    {"Fres3Party", APP_FRESTORE, fmui::rgb(0x8957ca), fmui::Party},
+    {"Manager", APP_MANAGER, fmui::rgb(0x259b90), fmui::Manager},
+    {"Settings", APP_SETTINGS, fmui::rgb(0x627a93), fmui::Settings},
+    {"Games", APP_GAME_MENU, fmui::rgb(0xc86b44), fmui::Games},
+    {"Calculator", APP_CALC, fmui::rgb(0x4182a4), fmui::Calculator},
+    {"Notepad", APP_NOTE, fmui::rgb(0x8d99a4), fmui::Note},
+    {"Terminal", APP_TERMINAL, fmui::rgb(0x536982), fmui::Terminal},
+    {"Paint", APP_PAINT, fmui::rgb(0x2d9a94), fmui::Paint},
+    {"Clock", APP_CLOCK, fmui::rgb(0xb47847), fmui::Clock},
+    {"Browser", APP_BROWSER, fmui::rgb(0x477fae), fmui::Browser},
+    {"Camera", APP_CAMERA, fmui::rgb(0x93678e), fmui::Camera},
+    {"Installed Apps", APP_FRESTORE_APPS, fmui::rgb(0x8265bc), fmui::Apps},
+    {"USB Update", APP_FRESLEST_UPDATE, fmui::rgb(0x537e86), fmui::Update},
+    {"Wi-Fi Update", APP_NETWORK_UPDATE, fmui::rgb(0x447d9a), fmui::Update},
+    {"System Info", APP_SYSINFO, fmui::rgb(0x657a9e), fmui::Info},
+    {"Wi-Fi", APP_SET_WIFI, fmui::rgb(0x3f88ad), fmui::Wifi},
 };
 constexpr int Count=sizeof(shortcuts)/sizeof(*shortcuts);
-struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved;};
+struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved; AppId headerPage{},footerPage{}; char heading[52]{},leftHint[86]{},rightHint[70]{};};
 Window windows[MaxWindows];
 int count=0,selection=0,taskSelection=-1,dragX=0,dragY=0;
 unsigned installedOffset=0, installedCount=0;
@@ -43,11 +55,8 @@ const char *noticeShown=nullptr;
 char statusLine[60]="";
 lgfx::LGFX_Sprite canvas;
 
-void label(int x, int y, const char *text, uint16_t color = White, int scale = 1) {
-    canvas.setTextColor(color);
-    canvas.setTextSize(scale);
-    canvas.setCursor(x, y);
-    canvas.print(text);
+void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui::Align align=fmui::Left,int scale=1){
+    fmui::text(static_cast<lgfx::LGFXBase&>(canvas),box,value,fg,bg,align,scale);
 }
 bool fullScreen(AppId page) {
     switch (page) {
@@ -184,7 +193,8 @@ bool handleShell(uint32_t now){
     if(textEntryActive())return false;
     if(click && usbPointer.y>=layout.task()){
         if(usbPointer.x<36){if(active())minimize();else select(selection+layout.capacity());}
-        else {int i=(usbPointer.x-36)/layout.taskWidth();if(i<count)focus(i);}
+        else {int i=(usbPointer.x-36)/layout.taskWidth();if(i<count)focus(i);
+            else if(!active() && usbPointer.x>=layout.width-82)select((selection/layout.capacity()+1)*layout.capacity());}
         return true;
     }
     if(active()){
@@ -219,7 +229,6 @@ bool handleShell(uint32_t now){
         if(bOk.pressed()){open(selection);return true;}
     }
     if(click){
-        if(usbPointer.y>=layout.task()-18 && usbPointer.y<layout.task()){select(base+cap);return true;}
         for(int i=0;i<cap && base+i<itemCount();++i)if(hit(layout.icon(i))){select(base+i);open(selection);return true;}
     }
     return !active()||click;
@@ -264,15 +273,47 @@ bool desktopCloseModal() {
 }
 const uint16_t *desktopPixels() { return static_cast<const uint16_t *>(canvas.getBuffer()); }
 
+void desktopWindowHeader(const char *title){
+    if(!desktopHasWindow())return;
+    Window &win=windows[count-1];
+    if(win.headerPage==app && !strcmp(win.heading,title))return;
+    win.headerPage=app;snprintf(win.heading,sizeof(win.heading),"%s",title);
+    if(layout.vga() && win.box.h==layout.window(0).h)win.box.h-=uiHeaderHeight(tft.width());
+    dirty=true;
+}
+void desktopWindowHints(const char *left,const char *right){
+    if(!desktopHasWindow())return;
+    Window &win=windows[count-1];
+    if(win.footerPage==app && !strcmp(win.leftHint,left) && !strcmp(win.rightHint,right))return;
+    win.footerPage=app;snprintf(win.leftHint,sizeof(win.leftHint),"%s",left);
+    snprintf(win.rightHint,sizeof(win.rightHint),"%s",right);dirty=true;
+}
+int desktopContentHeight(int original){
+    if(!layout.vga() && desktopHasWindow() && tft.width()==layout.width && (app==APP_MANAGER || app==APP_CALC))
+        return layout.client(windows[count-1].box).h;
+    return original;
+}
+static Rect clientSource(const Window &win){
+    int w=tft.width(),h=tft.height();
+    if(!textEntryActive()){
+        if(win.headerPage==app && layout.vga()){int top=uiHeaderHeight(w);return {0,top,w,h-top};}
+        if(!layout.vga() && w==layout.width){
+            if(win.headerPage==app && win.footerPage==app){int top=uiHeaderHeight(w);return {0,top,w,h-top-24};}
+            h=desktopContentHeight(h);
+        }
+    }
+    return {0,0,w,h};
+}
 void desktopUpdate(uint32_t now) {
     updateStatus(now);
     if (handleShell(now) || !desktopHasWindow()) return;
-    const auto w = windows[count - 1];
+    const auto &w = windows[count - 1];
     const UsbPointer saved = usbPointer;
     const Rect r=layout.client(w.box);
     usbPointer.visible &= hit(r);
-    usbPointer.x=(usbPointer.x-r.x)*tft.width()/r.w;
-    usbPointer.y=(usbPointer.y-r.y)*tft.height()/r.h;
+    const Rect src=clientSource(w);
+    usbPointer.x=src.x+(usbPointer.x-r.x)*src.w/r.w;
+    usbPointer.y=src.y+(usbPointer.y-r.y)*src.h/r.h;
     if (!usbPointer.visible) {
         usbPointer.left = usbPointer.click = usbPointer.rightClick = false;
         usbPointer.wheel = 0;
@@ -284,104 +325,177 @@ void desktopUpdate(uint32_t now) {
     else rememberPage();
 }
 
+namespace {
+const Shortcut &windowIcon(const Window &win){return shortcuts[win.shortcut<Count?win.shortcut:12];}
+void drawIcon(int x,int y,int size,const Shortcut &item){
+    const uint16_t top=fmui::mix(item.color,White,1,5),bottom=fmui::mix(item.color,Dark,1,3);
+    const int radius=std::max(4,size/4);
+    canvas.fillRoundRect(x,y+1,size,size,radius,fmui::mix(bottom,Dark,1,2));
+    for(int row=0;row<size-1;++row){
+        int edge=std::min(row,size-2-row),inset=0;
+        if(edge<radius){
+            int dy=radius-edge-1;
+            while((radius-inset)*(radius-inset)+dy*dy>radius*radius)++inset;
+        }
+        canvas.fillRect(x+inset,y+row,size-2*inset,1,fmui::mix(top,bottom,row,size-1));
+    }
+    int extent=std::max(10,(size*3+2)/5),left=x+(size-extent)/2,up=y+(size-extent)/2;
+    const uint8_t *glyph=fmui::icons+item.icon*fmui::GlyphSize*fmui::GlyphSize/4;
+    const uint16_t shades[]={0,fmui::mix(item.color,White,1,3),fmui::mix(item.color,White,2,3),White};
+    for(int j=0;j<extent;++j){
+        int start=0,last=0,srcY=j*fmui::GlyphSize/extent;
+        for(int i=0;i<=extent;++i){
+            int ix=srcY*fmui::GlyphSize+i*fmui::GlyphSize/extent;
+            int alpha=i==extent?0:(glyph[ix/4]>>(6-2*(ix%4)))&3;
+            if(alpha==last)continue;
+            if(last)canvas.fillRect(left+start,up+j,i-start,1,shades[last]);
+            last=alpha;start=i;
+        }
+    }
+}
+void wallpaper(){
+    int w=layout.width,top=layout.status(),h=layout.task()-top;
+    uint16_t a=darkMode?fmui::rgb(0x13263d):fmui::rgb(0xdcebf4);
+    uint16_t b=darkMode?fmui::rgb(0x25455c):fmui::rgb(0xa5c9dd);
+    uint16_t c=darkMode?fmui::rgb(0x396d80):fmui::rgb(0x8bb4cf);
+    for(int row=0;row<h;++row){
+        int bend=std::clamp(w+ w/5-row*w/h-row*row/(h*3),0,w);
+        int edge=std::min(w,bend+w/5+row/4);
+        uint16_t base=fmui::mix(a,b,row,h);
+        canvas.fillRect(0,top+row,bend,1,base);
+        if(edge>bend)canvas.fillRect(bend,top+row,edge-bend,1,fmui::mix(base,c,row,h*3));
+        if(w>edge)canvas.fillRect(edge,top+row,w-edge,1,fmui::mix(base,c,row,h));
+    }
+    if(layout.vga()){
+        caption({w/2-30,top+h/2-26,155,30},"FMUI",darkMode?fmui::rgb(0xbad5df):Dark,b,fmui::Center,2);
+        caption({w/2-30,top+h/2+4,155,18},"Freslest OS 1.5",darkMode?fmui::rgb(0x9bb8c7):Dark,b,fmui::Center);
+    }
+}
+void statusBar(){
+    int w=layout.width,h=layout.status(),y=(h-9)/2;
+    canvas.fillRect(0,0,w,h,Dark);
+    canvas.fillRoundRect(8,y,3,10,1,Accent);canvas.fillRoundRect(13,y,6,3,1,White);
+    canvas.fillRect(13,y+5,4,2,Accent);
+    caption({25,0,w/2-25,h},"Freslest OS");
+    caption({w/2,0,w-w/2-8,h},statusLine,fmui::rgb(0xc4d6e0),Dark,fmui::Right);
+}
+void copyClient(const uint16_t *pixels,int stride,Rect src,Rect dest){
+    if(src.w==dest.w && src.h==dest.h && src.w==stride){
+        canvas.pushImage(dest.x,dest.y,dest.w,dest.h,pixels+src.y*stride);return;
+    }
+    auto *out=static_cast<uint16_t*>(canvas.getBuffer());
+    for(int y=0;y<dest.h;++y){
+        auto *dst=out+(dest.y+y)*layout.width+dest.x;
+        const auto *row=pixels+(src.y+y*src.h/dest.h)*stride+src.x;
+        if(src.w==dest.w)memcpy(dst,row,2*dest.w);
+        else for(int x=0;x<dest.w;++x)dst[x]=row[x*src.w/dest.w];
+    }
+}
+void activeClient(const uint16_t *pixels){
+    const Window &win=windows[count-1];
+    copyClient(pixels,tft.width(),clientSource(win),layout.client(win.box));
+}
+void controls(const Window &win,bool focused){
+    Rect r=win.box;int h=layout.title(),right=r.x+r.w,cy=r.y+h/2;
+    uint16_t panel=darkMode?fmui::rgb(0x283a4e):fmui::rgb(0xd7e4ee);
+    if(!focused)panel=fmui::mix(panel,Dark,1,4);
+    uint16_t ink=darkMode?White:Dark;
+    if(layout.vga())canvas.fillRoundRect(r.x+3,r.y+4,r.w,r.h,7,Dark);
+    canvas.fillRoundRect(r.x,r.y,r.w,r.h,6,panel);
+    drawIcon(r.x+4,r.y+2,h-4,windowIcon(win));
+    int start=r.x+h+6,end=right-(layout.vga()?73:49);
+    caption({start,r.y,end-start,h},win.heading[0] && win.headerPage==(focused?app:win.page)?win.heading:win.name,ink,panel);
+    canvas.fillRect(right-40,cy+2,8,1,ink);
+    if(layout.vga())canvas.drawRoundRect(right-65,cy-4,9,8,2,ink);
+    canvas.fillRoundRect(right-21,cy-7,16,14,4,fmui::rgb(0xb75265));
+    canvas.drawLine(right-16,cy-3,right-10,cy+3,White);canvas.drawLine(right-10,cy-3,right-16,cy+3,White);
+}
+void taskbar(){
+    int w=layout.width,y=layout.task(),h=layout.height-y;
+    canvas.fillRect(0,y,w,h,Dark);canvas.fillRect(0,y,w,1,fmui::rgb(0x384958));
+    drawIcon(8,y+(h-18)/2,18,shortcuts[12]);
+    for(int i=0;i<count;++i){
+        int tw=layout.taskWidth(),x=36+i*tw;
+        bool front=i==count-1 && active();
+        uint16_t panel=front?Blue:fmui::rgb(0x243144);
+        canvas.fillRoundRect(x,y+2,tw-3,h-4,5,panel);
+        drawIcon(x+3,y+(h-17)/2,17,windowIcon(windows[i]));
+        if(layout.vga())caption({x+25,y,tw-30,h},windows[i].name,White,panel);
+        if(i==taskSelection)canvas.drawRoundRect(x,y+2,tw-3,h-4,5,Accent);
+        if(front)canvas.fillRect(x+4,y+h-3,tw-11,2,Accent);
+    }
+    if(!layout.vga() && active() && windows[count-1].footerPage==app){
+        const auto &win=windows[count-1];
+        int x=40+count*layout.taskWidth(),right=std::min(w/3,fmui::textWidth(win.rightHint));
+        caption({x,y,w-right-x-16,h},win.leftHint,fmui::rgb(0xc1d3df));
+        caption({w-7-right,y,right,h},win.rightHint,Accent,Dark,fmui::Right);
+    }else if(!active()){
+        char page[22];snprintf(page,sizeof(page),"Page %d  >",1+selection/layout.capacity());
+        caption({w-82,y,74,h},page,Accent,Dark,fmui::Right);
+    }
+}
+void drawNotice(const char *notice){
+    if(!notice && !windowLimit && !memoryLimit)return;
+    int y=layout.task()-18;
+    canvas.fillRect(0,y,layout.width,18,Dark);
+    caption({6,y,layout.width-12,18},notice?notice:memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first.");
+}
+}
 bool desktopPatch(const uint16_t *pixels,const fl_damage_t &damage,fl_damage_t &screen){
-    if(dirty || !desktopHasWindow() || installNoticeText()!=noticeShown)return false;
-    Rect r=layout.client(windows[count-1].box);
-    if(r.w!=tft.width() || r.h!=tft.height())return false;
-    if(statusDirty){canvas.fillRect(80,0,layout.width-80,layout.status(),Dark);
-        label(layout.width-6*strlen(statusLine)-8,5,statusLine);fl_damage_add(&screen,80,0,layout.width-80,layout.status());statusDirty=false;}
-    if(damage.full){canvas.pushImage(r.x,r.y,r.w,r.h,pixels);fl_damage_add(&screen,r.x,r.y,r.w,r.h);}
+    if(dirty || !desktopHasWindow() || installNoticeText()!=noticeShown || noticeShown || windowLimit || memoryLimit)return false;
+    const Window &win=windows[count-1];
+    Rect r=layout.client(win.box),src=clientSource(win);
+    if(!layout.vga() || r.w!=src.w || r.h!=src.h)return false;
+    if(statusDirty){statusBar();fl_damage_add(&screen,0,0,layout.width,layout.status());statusDirty=false;}
+    if(damage.full){activeClient(pixels);fl_damage_add(&screen,r.x,r.y,r.w,r.h);}
     else for(unsigned i=0;i<damage.count;++i){
-        auto d=damage.rect[i];for(int y=d.top;y<d.bottom;++y)canvas.pushImage(r.x+d.left,r.y+y,d.right-d.left,1,pixels+y*r.w+d.left);
-        fl_damage_add(&screen,r.x+d.left,r.y+d.top,d.right-d.left,d.bottom-d.top);
+        auto d=damage.rect[i];
+        int top=std::max<int>(d.top,src.y),end=std::min<int>(d.bottom,src.y+src.h);
+        for(int y=top;y<end;++y)canvas.pushImage(r.x+d.left,r.y+y-src.y,d.right-d.left,1,pixels+y*r.w+d.left);
+        fl_damage_add(&screen,r.x+d.left,r.y+top-src.y,d.right-d.left,end-top);
     }
     return true;
-}
-void drawIcon(int x,int y,int size,const Shortcut &s){
-    canvas.fillRoundRect(x,y,size,size,6,s.color);
-    int m=size/6,c=x+size/2,cy=y+size/2;
-    switch(s.app){
-    case APP_FILES:canvas.drawRect(x+m,cy-size/6,size-2*m,size/3,White);canvas.drawLine(x+m,cy-size/6-2,c,cy-size/6-2,White);break;
-    case APP_MANAGER:canvas.drawLine(x+m,cy,c-2,cy,White);canvas.drawLine(c-2,cy,c,cy-m,White);canvas.drawLine(c,cy-m,c+3,cy+m,White);canvas.drawLine(c+3,cy+m,x+size-m,cy-m,White);break;
-    case APP_GAME_MENU:canvas.drawRoundRect(x+m,cy-m,size-2*m,2*m+2,3,White);label(c-5,cy-3,"+");break;
-    case APP_SETTINGS:
-        canvas.drawCircle(c,cy,m+2,White);canvas.drawCircle(c,cy,2,White);
-        canvas.drawLine(c,cy-m-4,c,cy-m,White);canvas.drawLine(c,cy+m,c,cy+m+4,White);
-        canvas.drawLine(c-m-4,cy,c-m,cy,White);canvas.drawLine(c+m,cy,c+m+4,cy,White);break;
-    case APP_FRESTORE:case APP_FRESTORE_APPS:
-        canvas.drawRect(x+m,cy-2,size-2*m,size/3,White);canvas.drawCircle(c,cy-3,m/2,White);break;
-    case APP_CALC:
-        canvas.drawRoundRect(c-m-2,y+m,2*m+4,size-2*m,2,White);
-        canvas.drawLine(c-m,cy-2,c+m,cy-2,White);
-        for(int i=-1;i<=1;++i){canvas.drawLine(c+i*3,cy+1,c+i*3,cy+4,White);}
-        break;
-    case APP_NOTE:
-        canvas.drawRect(c-m,y+m,2*m,size-2*m,White);
-        for(int i=-1;i<2;++i){canvas.drawLine(c-m+2,cy+i*3,c+m-2,cy+i*3,White);}
-        break;
-    case APP_TERMINAL:
-        canvas.drawRoundRect(x+m,y+m,size-2*m,size-2*m,2,White);
-        canvas.drawLine(c-m+2,cy-3,c-m+5,cy,White);canvas.drawLine(c-m+5,cy,c-m+2,cy+3,White);canvas.drawLine(c,cy+3,c+4,cy+3,White);break;
-    case APP_SET_WIFI:
-        for(int i=1;i<=3;++i){
-            canvas.drawLine(c-i*3,cy+5-i*3,c,cy+3-i*3,White);
-            canvas.drawLine(c,cy+3-i*3,c+i*3,cy+5-i*3,White);
-        }break;
-    case APP_CLOCK:canvas.drawCircle(c,cy,m+2,White);canvas.drawLine(c,cy,c,cy-m,White);canvas.drawLine(c,cy,c+3,cy+2,White);break;
-    case APP_BROWSER:canvas.drawCircle(c,cy,m+2,White);canvas.drawLine(c-m,cy,c+m,cy,White);canvas.drawLine(c,cy-m,c,cy+m,White);break;
-    case APP_CAMERA:canvas.drawRect(x+m,cy-m,size-2*m,m*2,White);canvas.drawCircle(c,cy,m/2,White);break;
-    case APP_PAINT:canvas.drawLine(c-m,cy+m,c+m,cy-m,White);canvas.drawLine(c-m+1,cy+m,c+m+1,cy-m,White);break;
-    default:label(c-3,cy-4,s.symbol);break;
-    }
 }
 bool desktopCompose(const uint16_t *pixels,bool changed){
     const char *notice=installNoticeText();
-    if(!dirty&&!statusDirty&&!changed&&notice==noticeShown)return false;
-    dirty=statusDirty=false;noticeShown=notice;
-    int w=layout.width,h=layout.height,t=layout.task();
-    canvas.fillScreen(darkMode?fmui::rgb(0x18364c):fmui::rgb(0xaccbdd));
-    canvas.fillTriangle(0,t/2,w,t/3,w,t,darkMode?fmui::rgb(0x204059):fmui::rgb(0x9abdd3));
-    canvas.fillTriangle(0,t,w,t/2,w,t,darkMode?fmui::rgb(0x234966):fmui::rgb(0x92b7cf));
-    canvas.fillRect(0,0,w,layout.status(),Dark);label(7,5,"Freslest OS");label(w-strlen(statusLine)*6-8,5,statusLine);
-    int cap=layout.capacity(),base=selection/cap*cap;
-    for(int n=0;n<cap && base+n<itemCount();++n){
-        int i=base+n;Rect r=layout.icon(n);
-        const auto &s=i<Count?shortcuts[i]:shortcuts[12];
-        int ext=i-Count-int(installedOffset);
-        if(i>=Count && (ext<0||ext>=int(installedCount)))continue;
-        const char *name=i<Count?s.name:installedNames[ext];
-        int size=layout.vga()?38:layout.width==320?23:32, x=r.x+(r.w-size)/2,y=r.y+3;
-        if(i==selection&&!active())canvas.fillRoundRect(r.x+3,r.y+1,r.w-6,r.h-2,5,Blue);
-        drawIcon(x,y,size,s);char title[20];snprintf(title,sizeof(title),"%.*s",(r.w-4)/6,name);
-        label(r.x+(r.w-int(strlen(title))*1*6)/2,y+size+3,title,i==selection||darkMode?White:Dark);
+    if(!dirty && notice==noticeShown){
+        bool status=statusDirty;
+        if(status){statusBar();statusDirty=false;}
+        if(changed && desktopHasWindow()){activeClient(pixels);drawNotice(notice);return true;}
+        return status;
     }
-    label(8,t-14,"Next page >",darkMode?White:Dark);
-    for(int i=0;i<count&&active();++i){
-        auto &a=windows[i];if(a.minimized)continue;Rect r=a.box,c=layout.client(r);
-        canvas.fillRoundRect(r.x,r.y,r.w,r.h,4,TH().panel);
-        drawIcon(r.x+2,r.y+1,layout.vga()?19:16,a.shortcut<Count?shortcuts[a.shortcut]:shortcuts[12]);
-        label(r.x+23,r.y+5,a.name,TH().text);label(r.x+r.w-39,r.y+4,"_");
-        if(layout.vga())label(r.x+r.w-63,r.y+5,"[]");
-        canvas.fillRoundRect(r.x+r.w-22,r.y+2,19,c.y-r.y-4,3,fmui::rgb(0xb34d51));label(r.x+r.w-15,r.y+5,"x");
-        if(i!=count-1)continue;
-        if(c.w==tft.width() && c.h==tft.height())canvas.pushImage(c.x,c.y,c.w,c.h,pixels);
-        else{
-            auto *out=static_cast<uint16_t*>(canvas.getBuffer());
-            const int sw=tft.width(),sh=tft.height();
-            for(int y=0;y<c.h;++y){auto *dst=out+(c.y+y)*w+c.x;const auto *src=pixels+y*sh/c.h*sw;
-                if(sw==c.w)memcpy(dst,src,sw*2);else for(int x=0;x<c.w;++x)dst[x]=src[x*sw/c.w];}
+    dirty=statusDirty=false;noticeShown=notice;
+    if(!active() || layout.vga()){
+        wallpaper();
+        int cap=layout.capacity(),base=selection/cap*cap;
+        for(int n=0;n<cap && base+n<itemCount();++n){
+            int i=base+n,ext=i-Count-int(installedOffset);
+            if(i>=Count && (ext<0 || ext>=int(installedCount)))continue;
+            const auto &item=i<Count?shortcuts[i]:shortcuts[12];
+            const char *name=i<Count?item.name:installedNames[ext];
+            Rect r=layout.icon(n);
+            int size=std::min(layout.vga()?46:layout.width==320?31:42,r.h-18);
+            int x=r.x+(r.w-size)/2,y=r.y+std::max(2,(r.h-size-17)/2);
+            if(i==selection && !active()){
+                canvas.fillRoundRect(x-4,y-3,size+8,size+7,9,Blue);
+                canvas.drawRoundRect(x-4,y-3,size+8,size+7,9,Accent);
+            }
+            drawIcon(x,y,size,item);
+            uint16_t backdrop=darkMode?fmui::rgb(0x1e3c51):fmui::rgb(0xb2cede);
+            caption({r.x+3,y+size+3,r.w-6,15},name,darkMode?White:Dark,backdrop,fmui::Center);
         }
     }
-    canvas.fillRect(0,t,w,h-t,Dark);label(4,t+7,"Home");
-    for(int i=0;i<count;++i){int tw=layout.taskWidth(),x=36+i*tw;bool on=i==count-1&&active();
-        canvas.fillRoundRect(x+1,t+2,tw-3,h-t-4,4,on?Blue:TH().panel);char name[20];
-        drawIcon(x+3,t+3,16,windows[i].shortcut<Count?shortcuts[windows[i].shortcut]:shortcuts[12]);
-        snprintf(name,sizeof(name),"%.*s",(tw-25)/6,windows[i].name);label(x+21,t+7,name,on||darkMode?White:Dark);
-        if(i==taskSelection)canvas.drawRoundRect(x+1,t+2,tw-3,h-t-4,4,Accent);
-        if(on)canvas.fillRect(x+3,h-3,tw-7,2,Accent);
+    statusBar();
+    if(active())for(int i=layout.vga()?0:count-1;i<count;++i){
+        const Window &win=windows[i];if(win.minimized)continue;
+        controls(win,i==count-1);
+        if(i==count-1)activeClient(pixels);
+        else if(win.saved){
+            const int top=win.headerPage==win.page?uiHeaderHeight(480):0;
+            copyClient(win.saved,480,{0,top,480,320-top},layout.client(win.box));
+        }
     }
-    if(notice||windowLimit||memoryLimit){canvas.fillRect(0,t-15,w,15,Dark);label(5,t-12,notice?notice:memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first.");}
-    return true;
+    taskbar();drawNotice(notice);return true;
 }
 
 void desktopTerminalEnter() {

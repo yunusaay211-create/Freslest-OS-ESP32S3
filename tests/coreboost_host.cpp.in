@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+int desktopContentHeight(int h){return h;}
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

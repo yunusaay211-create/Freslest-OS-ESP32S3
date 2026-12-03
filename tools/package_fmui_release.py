@@ -1,4 +1,4 @@
-"""Create the Windows x64 installer and native OS-only A/B update bundles."""
+"""Build the Windows installer and profile-matched OS and Doom USB updates."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ import zipfile
 import zlib
 
 from check_windows_archive import check_archive
-from make_doom_update_zip import OS_PROJECT, OS_SLOT_SIZE, _manifest, _write_package, checked_image
+from make_doom_update_zip import DOOM_PROJECT, DOOM_SLOT_SIZE, OS_PROJECT, OS_SLOT_SIZE, _manifest, _write_package, checked_image
 from repack_doom_installer import Entry, read_archive, write_archive
 from repack_update_installer import PROFILES, _verify_payload
 
@@ -25,6 +25,7 @@ OFFICIAL = {
     VIEWER: "4b20e6a50dc26478b34997a2f0ccb9949f9dbcc91cfa8c8f48fae25dd31173c6",
 }
 UPDATE = {"ili9488": "OS88.ZIP", "ili9341": "OS41.ZIP", "vga": "OSVGA.ZIP"}
+DOOM_UPDATE = {"ili9488": "DOOM88.ZIP", "ili9341": "DOOM41.ZIP", "vga": "DOOMVGA.ZIP"}
 WINDOWS_GUIDE = """Freslest OS 1.5 · FMUI ve Fres3Party · Windows x64
 
 İlk kurulum
@@ -33,19 +34,21 @@ WINDOWS_GUIDE = """Freslest OS 1.5 · FMUI ve Fres3Party · Windows x64
 3. COM portunu ve ekran profilini seç: ILI9488 (480 × 320), ILI9341 (320 × 240) veya VGA (640 × 480).
 4. Kart ve profil bilgilerini kontrol et. Yazma işlemini başlat, kurulum bitene kadar güç ve kabloyu koru.
 
-Tam kurulum seçilen profilin yedi bölümünü yazar. Bunlara dahili dosya sistemi ve Doom imajı da dahildir. Mevcut A/B kurulumunda kişisel dosyalar ve uygulamalar için ayrı USB Updates paketini kullan. USB Viewer isteğe bağlıdır. SD Sound Install ayrı bir işlemdir.
+Games > Doom > Start Doom oyunu seçtiğin dahili ekran veya VGA çıkışında açar. Tam kurulum seçilen profilin yedi bölümünü yazar. Bunlara dahili dosya sistemi ve Doom imajı da dahildir. Mevcut A/B kurulumunda kişisel dosyalar ve uygulamalar için ayrı USB Updates paketini kullan. USB Viewer isteğe bağlıdır. SD Sound Install ayrı bir işlemdir.
 
 Fres3Party: https://fres3party.cladthrush8.chatgpt.site/
 Wi-Fi ile mağazayı doğrudan cihazda açabilirsin. PC'den mağaza bağlantısı için Fres3Party > USB > Enable USB transfer yolunu seç; kart yeniden başladıktan sonra native USB/OTG portunu ve sitedeki Connect device düğmesini kullan.
 """
 UPDATE_GUIDE = """Freslest OS 1.5 · USB üzerinden A/B güncellemesi
 
-Mevcut Freslest A/B v2 kurulumunu güncellemek için bu dış ZIP'i bilgisayarda aç. Yalnızca kullandığın profile ait iç ZIP'i, açmadan FAT16/FAT32 USB belleğin köküne kopyala.
-OS88.ZIP — ILI9488, 480 × 320
-OS41.ZIP — ILI9341, 320 × 240
-OSVGA.ZIP — VGA, ILI9341 tabanlı 640 × 480 profili
+Mevcut Freslest A/B v2 kurulumunu güncellemek için bu dış ZIP'i bilgisayarda aç. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala.
+ILI9488 (480 × 320)     OS88.ZIP ve DOOM88.ZIP
+ILI9341 (320 × 240)     OS41.ZIP ve DOOM41.ZIP
+VGA (640 × 480)         OSVGA.ZIP ve DOOMVGA.ZIP
 
-Kartı programlama/UART portundan besle. Native USB/OTG portunu USB Host modunda kullan. Freslest Update'i aç ve OS güncellemesini seç. Yazma bitene kadar gücü koru. Bu paket yalnızca diğer OS yuvasına yazar; mevcut dahili dosyalar, uygulamalar, ayarlar, Doom ve kayıtlar korunur. İlk kurulum için Windows Installer paketini kullan.
+Kartı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. Freslest Update > OS Update ile güncelle. Bu işlem pasif OS yuvasına yazar ve kartındaki Doom, WAD ve kayıtlara dokunmaz.
+
+Kartında farklı bir ekrana ait Doom imajı varsa OS açıldıktan sonra oyun için kullanacağın çıkışı ayarlardan seç. Bu çıkışın Doom ZIP’ini belleğe kopyala ve Freslest Update > Doom Update ile kur. Bu seçim yalnızca Doom uygulama bölümünü günceller. Ayarlardan VGA'ya alınmış LCD kurulumunda OS için kurulu LCD profilinin ZIP’ini kullan. İlk kurulum için Windows Installer paketini kullan.
 """
 
 def sha(data):
@@ -66,6 +69,8 @@ def pack(source, profiles, output):
     output.mkdir(parents=True, exist_ok=True)
     images = {p: checked_image(profiles / p / (OS_PROJECT + ".bin"), OS_PROJECT, OS_SLOT_SIZE, profile=p)
               for p in PROFILES}
+    doom = {p: checked_image(profiles / p / (DOOM_PROJECT + ".bin"), DOOM_PROJECT, DOOM_SLOT_SIZE, profile=p)
+            for p in PROFILES}
     for name, digest in OFFICIAL.items():
         require(sha((source / name).read_bytes()) == digest, "Unexpected base release: " + name)
     check_archive(source / INSTALLER, require_sd_audio=True)
@@ -77,8 +82,10 @@ def pack(source, profiles, output):
     replaced = {}
     for profile, image in images.items():
         parent = "firmware\\" + profile + "\\"
-        manifests[profile]["firmware/freslest_os_s3.bin"] = sha(image)
-        replaced[parent + "freslest_os_s3.bin"] = image
+        for project, binary in ((OS_PROJECT, image), (DOOM_PROJECT, doom[profile])):
+            name = project + ".bin"
+            manifests[profile]["firmware/" + name] = sha(binary)
+            replaced[parent + name] = binary
         replaced[parent + "SHA256.json"] = (json.dumps(manifests[profile], indent=2) + "\n").encode()
     entries = []
     for entry in before:
@@ -93,18 +100,22 @@ def pack(source, profiles, output):
         write_archive(windows, prefix, version, library, entries)
         update_members = []
         for profile, image in images.items():
-            path = _write_package(tmp / UPDATE[profile], [
-                ("freslest-update.json", _manifest("os", image, profile, explicit_display=True)),
-                ("firmware/freslest_os_s3.bin", image),
-            ])
-            update_members.append((path.name, path.read_bytes()))
+            for target, filename, project, binary, manifest_name in (
+                ("os", UPDATE[profile], OS_PROJECT, image, "freslest-update.json"),
+                ("doom", DOOM_UPDATE[profile], DOOM_PROJECT, doom[profile], "freslest-doom-update.json"),
+            ):
+                path = _write_package(tmp / filename, [
+                    (manifest_name, _manifest(target, binary, profile, explicit_display=True)),
+                    ("firmware/" + project + ".bin", binary),
+                ])
+                update_members.append((path.name, path.read_bytes()))
         updates = write_zip(tmp / "Freslest_OS_1.5_USB_Updates.zip", [
             *update_members, ("KURULUM.txt", text_bytes(UPDATE_GUIDE))])
         bundle = write_zip(tmp / "Freslest_OS_1.5_Windows_Installer.zip", [
             (INSTALLER, windows.read_bytes()), (VIEWER, (source / VIEWER).read_bytes()),
             ("KURULUM.txt", text_bytes(WINDOWS_GUIDE))])
         # Reopen the final ZIP, then the embedded executable. Verify even the
-        # compressed bytes of every entry outside the six targeted changes.
+        # compressed bytes of every entry outside the profile images and manifests.
         received = tmp / "received"
         received.mkdir()
         with zipfile.ZipFile(bundle) as archive:
@@ -129,6 +140,7 @@ def pack(source, profiles, output):
             verified = validated_payload(dest.parent, "en", profile, expected_version="1.5")
             require([a[0] for a in verified] == [i[0] for i in ITEMS], "Incorrect flash addresses")
             require((dest / "freslest_os_s3.bin").read_bytes() == image, "Incorrect OS image")
+            require((dest / (DOOM_PROJECT + ".bin")).read_bytes() == doom[profile], "Incorrect Doom image")
             print(profile, len(image), OS_SLOT_SIZE-len(image), sha(image), flush=True)
         for path in (bundle, updates):
             path.replace(output / path.name)

@@ -11,6 +11,7 @@ pre=r'''
 #include <cstring>
 #include <cstdio>
 #include <cstdint>
+int desktopContentHeight(int h){return h;}
 #include <ctime>
 #include <string>
 #include <algorithm>
