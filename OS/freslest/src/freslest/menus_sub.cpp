@@ -86,8 +86,8 @@ void drawGameMenuFull(){
         tft.setTextSize(1);tft.setTextColor(TH().text,bg);tft.setCursor(16,y+5);
         tft.printf("%.*s",int((tft.width()-100)/6),i<GAME_COUNT?GAME_ITEMS[i]:gameNames[slot]);
         tft.setTextColor(TH().dim,bg);tft.setCursor(16,y+16);
-        tft.print(doom?"VGA edition":i<GAME_COUNT?"Built-in":"Installed card");
-        tft.setCursor(tft.width()-76,y+8);tft.print(doom&&freslest_video_output()!=FRESLEST_DISPLAY_VGA?"Needs VGA":"Launch");
+        tft.print(doom?"PrBoom":i<GAME_COUNT?"Built-in":"Installed card");
+        tft.setCursor(tft.width()-76,y+8);tft.print("Launch");
     }
 }
 void drawGameMenuSelectionOnly(int,int){drawGameMenuFull();}
@@ -104,7 +104,7 @@ void gamesRefresh(uint32_t now){
     readGames();if(end!=gameEnd || idx!=gameIndex || memcmp(ids,gameIds,sizeof(ids)))drawGameMenuFull();
 }
 void launchSelectedGame(){
-    if(gameIndex<GAME_COUNT){if(gameIndex!=0||freslest_video_output()==FRESLEST_DISPLAY_VGA)enterApp(gameApps[gameIndex]);return;}
+    if(gameIndex<GAME_COUNT){enterApp(gameApps[gameIndex]);return;}
     int slot=gameIndex-std::max(GAME_COUNT,gameTop);
     if(slot>=0&&slot<PageSize&&gameIds[slot][0]){char id[25];strcpy(id,gameIds[slot]);enterApp(APP_FRESTORE_APPS);frestoreOpenInstalled(id);}
 }

@@ -106,11 +106,11 @@ int main(){
  usbPointer={275,tileY(1)+3,true};actualMenuPointer();assert(setIndex==1&&bOk.pressed());edges();
  usbPointer={3,tileY(1)+3,true};actualMenuPointer();assert(!bOk.pressed());
  for(int w:{320,480}){tft.w=w;tft.h=w==320?240:320;gameIndex=0;drawGameMenuFull();
-  output=0;app=APP_GAME_MENU;launchSelectedGame();assert(app==APP_GAME_MENU);
+  output=0;app=APP_GAME_MENU;launchSelectedGame();assert(app==APP_DOOM);
   output=1;launchSelectedGame();assert(app==APP_DOOM);
   for(int i=0;i<13;++i){gameIndex=GAME_COUNT+i;drawGameMenuFull();launchSelectedGame();assert(app==APP_FRESTORE_APPS&&launched=="game"+std::to_string(i));}
   gameMedia=false;gameIndex=0;gamesRefresh(3000);drawGameMenuFull();assert(gameEnd==GAME_COUNT);gameMedia=true;}
- puts("PASS: Settings rows, Doom output guard, installed Games page/hot removal and launcher routes");
+ puts("PASS: Settings rows, Doom launch on VGA and both LCDs, Doom output guard, installed Games page/hot removal and launcher routes");
 }
 '''
 code=prelude+enum+'\n'+globals+function(source,'static void removeTaskAt(')+'\n'+function(source,'void taskSwitcherHandle(')+'\n'+appitems+'\n'+function(menus,'int __appsMenuRowAt(')+'\n'+items+'\n'+settings_menu+'\n'+pointer+test
