@@ -1,3 +1,4 @@
+#include "fmui_paint.h"
 #include "apps.h"
 #include "desktop.h"
 #include "ui_layout.h"
@@ -21,20 +22,19 @@ static const char* SET_ITEMS[] = { "Brightness", "Theme", "WiFi", "Bluetooth", "
 static constexpr int SET_COUNT = sizeof(SET_ITEMS)/sizeof(SET_ITEMS[0]);
 static int setIndex = 0;
 
-static constexpr int TileW = 212, TileH = 48;
-static int tileX(int i) { return 20 + (i % 2) * 228; }
-static int tileY(int i) { return 54 + (i / 2) * 58; }
-
+static int tileX(int){return 10;}
+static int tileY(int i){return uiHeaderHeight(tft.width())+4+i*((tft.height()-uiHeaderHeight(tft.width())-30)/SET_COUNT);}
+static int tileH(){return (tft.height()-uiHeaderHeight(tft.width())-30)/SET_COUNT-2;}
 static void drawSettingsRow(int i,bool selected){
  if(desktopHasWindow()){
-  const int x=tileX(i),y=tileY(i);
-  const uint16_t bg=selected?desktop_color::Selected:desktop_color::Panel;
-  tft.fillRoundRect(x,y,TileW,TileH,5,bg);
-  tft.drawRoundRect(x,y,TileW,TileH,5,desktop_color::Border);
-  tft.fillRoundRect(x+9,y+10,24,27,4,desktop_color::Ink);
-  tft.setTextSize(2);tft.setTextColor(0xffff,desktop_color::Ink);
-  tft.setCursor(x+15,y+15);tft.printf("%c",SET_ITEMS[i][0]);
-  tft.setTextColor(desktop_color::Ink,bg);tft.setCursor(x+43,y+15);tft.print(SET_ITEMS[i]);
+  int x=tileX(i),y=tileY(i),h=tileH();
+  uint16_t bg=selected?TH().selbg:TH().panel;
+  tft.fillRoundRect(x,y,tft.width()-2*x,h,4,bg);
+  if(selected)tft.fillRoundRect(x+2,y+4,3,h-8,1,TH().accent);
+  fmui::text(tft,{x+12,y,tft.width()-2*x-108,h},SET_ITEMS[i],TH().text,bg);
+  const char *value=i==1?(darkMode?"Dark":"Light"):i==2?(wifiEnabled?"On":"Off"):i==3?(btEnabled?"On":"Off"):i==4?(soundEnabled?"On":"Off"):i==6?(freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA":"Internal"):"Open";
+  const int right=tft.width()-x-9;
+  fmui::text(tft,{right-80,y,80,h},value,TH().accent,bg,fmui::Right);
   return;
  }
  int w=tft.width(),row=uiMenuRowHeight(w,34),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
@@ -46,7 +46,7 @@ static void drawSettingsRow(int i,bool selected){
 
 void drawSettingsMenuFull() {
   tft.fillScreen(TH().bg);
-  drawHeader(desktopHasWindow()?"Control Panel":"Settings");
+  drawHeader(desktopHasWindow()?"System Settings":"Settings");
   drawFooter("UP/DOWN Move  OK Enter", "BACK Menu");
   clearBody();
   for (int i=0;i<SET_COUNT;i++) drawSettingsRow(i, i==setIndex);
@@ -61,7 +61,7 @@ void drawSettingsMenuSelectionOnly(int oldIdx, int newIdx) {
 int __settingsMenuHit() {
   if (desktopHasWindow()) {
     for (int i=0; i<SET_COUNT; ++i)
-      if (usbInputHit(tileX(i),tileY(i),TileW,TileH)) return i;
+      if (usbInputHit(tileX(i),tileY(i),tft.width()-2*tileX(i),tileH())) return i;
     return -1;
   }
   const int width=tft.width(),top=uiMenuTop(width),row=uiMenuRowHeight(width,34),x=uiMenuLeft(width);
@@ -103,7 +103,6 @@ void setBrightnessLoop(uint32_t now) {
   if (bLeft.pressed())  { brightnessUI = max(0, brightnessUI - 8); redraw=true; }
   if (bRight.pressed()) { brightnessUI = min(255, brightnessUI + 8); redraw=true; }
   if (redraw) {
-    settingsSave();
     backlightSet((uint8_t)brightnessUI);
     setBrightnessEnter();
     drawBrightnessBar();
@@ -136,6 +135,7 @@ void setThemeLoop(uint32_t now) {
   if(settingHit(40,100,360,70))bOk.pressedEdge=true;
   if (bOk.pressed()) {
     darkMode = !darkMode;
+    settingsSave();
     setThemeEnter();
   }
 }

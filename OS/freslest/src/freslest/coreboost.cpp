@@ -15,7 +15,7 @@ portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
 Sample published;
 std::atomic<Mode> choice{Mode::Automatic}, current{Mode::Balanced};
 std::atomic<Work> foreground{Work::Idle};
-std::atomic<bool> watching{false}, clockFault{false};
+std::atomic<bool> enabled{true}, watching{false}, clockFault{false};
 std::atomic<uint32_t> heartbeat{0};
 TaskStatus_t *taskList = nullptr;
 unsigned taskCount = 0;
@@ -95,7 +95,9 @@ void setMode(Mode mode) {
     if (choice.exchange(decode(unsigned(mode))) != mode) wake();
 }
 Mode selected() { return choice.load(); }
-bool active() { return worker != nullptr; }
+bool active() { return worker != nullptr && enabled.load(); }
+bool enabledProfile(){return enabled.load();}
+void enableProfile(bool value){enabled.store(value);applyClock(false);wake();}
 bool healthy(uint32_t now) { return active() && now - heartbeat.load() < 22000 && !clockFault.load(); }
 Mode effective() { return healthy(millis()) ? current.load() : Mode::Balanced; }
 Sample sample() {

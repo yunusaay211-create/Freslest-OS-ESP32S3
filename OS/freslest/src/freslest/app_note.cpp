@@ -8,156 +8,117 @@
 #include "../../usb_input.h"
 
 static String noteText;
-static bool noteActive=false;
-static int cursor = 0;
-static int viewStart = 0;
+static bool noteActive=false,noteChanged=false,readOnly=false;
+static const char *noteStatus="";
+static int cursor=0,viewStart=0;
+static constexpr unsigned NoteLimit=240;
+static const char* CHARSET=" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?-_/()@:+";
 
-static const char* CHARSET =
-  " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?-_/()@:+";
-
-static int charsetLen() {
-  return (int)strlen(CHARSET);
-}
-
-static void loadNote() {
-  noteText = "";
-  if (!freslestStorageEnsure()) return;
-  if (!LittleFS.exists("/note.txt")) return;
-  File f = LittleFS.open("/note.txt", "r");
-  if (!f) return;
-  noteText = f.readString();
-  f.close();
-  // keep it reasonable
-  if (noteText.length() > 240) noteText.remove(240);
-}
-
-static void saveNote() {
-  if (!freslestStorageEnsure()) return;
-  File f = LittleFS.open("/note.txt", "w");
-  if (!f) return;
-  f.print(noteText);
+static void loadNote(){
+  noteText="";readOnly=false;noteStatus="";
+  if(!freslestStorageEnsure()){readOnly=true;noteStatus="Storage unavailable";return;}
+  if(!LittleFS.exists("/note.txt"))return;
+  File f=LittleFS.open("/note.txt","r");
+  if(!f){readOnly=true;noteStatus="Cannot open note";return;}
+  size_t size=f.size();
+  readOnly=size>NoteLimit;
+  if(readOnly)noteStatus="Large file: read-only preview";
+  noteText.reserve(NoteLimit);
+  for(unsigned i=0;i<std::min(size,size_t(NoteLimit));++i){
+    int ch=f.read();if(ch<0){readOnly=true;noteStatus="Read failed";break;}
+    noteText+=(char)ch;
+  }
   f.close();
 }
-
-static void ensureCursor() {
-  if (cursor < 0) cursor = 0;
-  if (cursor > (int)noteText.length()) cursor = noteText.length();
-
-  // scroll horizontally by characters in the single-line editor area
-  const int maxVisible=uiCompact(tft.width())?21:28;
-  if (cursor < viewStart) viewStart = cursor;
-  if (cursor > viewStart + maxVisible) viewStart = cursor - maxVisible;
-  if (viewStart < 0) viewStart = 0;
+static void saveNote(){
+  if(readOnly||!noteChanged)return;
+  if(!freslestStorageEnsure()){noteStatus="Storage unavailable";return;}
+  // Never truncate the previous note when write/close on the new data fails.
+  const char *tmp="/littlefs/.fmui-note.tmp";
+  FILE *f=fopen(tmp,"wb");
+  if(!f){noteStatus="Cannot create temporary file";return;}
+  bool ok=fwrite(noteText.c_str(),1,noteText.length(),f)==noteText.length();
+  if(fclose(f)!=0 || !ok || rename(tmp,"/littlefs/note.txt")!=0){remove(tmp);noteStatus="Save failed; edit kept in memory";return;}
+  noteChanged=false;noteStatus="Saved";
 }
-
-static char getCharAtCursor() {
-  if (cursor >= (int)noteText.length()) return ' ';
-  return noteText[cursor];
+static bool continuation(char c){return (static_cast<unsigned char>(c)&0xc0)==0x80;}
+static int nextGlyph(int p){
+  if(p>=int(noteText.length()))return noteText.length();
+  do{++p;}while(p<int(noteText.length())&&continuation(noteText[p]));return p;
 }
-
-static void setCharAtCursor(char c) {
-  if (cursor >= (int)noteText.length()) {
-    // pad spaces
-    while ((int)noteText.length() < cursor) noteText += ' ';
-    noteText += c;
-  } else {
-    noteText.setCharAt(cursor, c);
+static int previousGlyph(int p){
+  if(!p)return 0;
+  do{--p;}while(p>0&&continuation(noteText[p]));return p;
+}
+static int columns(){return (tft.width()-32)/6;}
+static int rows(){return (tft.height()-130)/12;}
+static void locate(int position,int &line,int &col){
+  line=col=0;
+  for(int i=0;i<position;i=nextGlyph(i)){
+    if(noteText[i]=='\n'||++col==columns()){++line;col=0;}
   }
 }
-
-static void drawNote() {
-  tft.fillScreen(TH().bg);
-  drawHeader("Apps: Note");
-  drawFooter("L/R Move  U/D Char", "OK Insert  BACK Save");
-  clearBody();
-
-  tft.setTextColor(TH().text, TH().bg);
-  tft.setTextSize(1);
-  bool compact=uiCompact(tft.width());
-  tft.setCursor(compact?12:20,compact?48:60);
-  tft.print(compact?"USB keyboard: type / arrows: edit":"USB keyboard: type | physical keys: edit character");
-
-  // editor box
-  int boxX=compact?12:18,boxY=compact?74:90,boxW=compact?296:444,boxH=compact?52:60;
-  const int columns=compact?22:32;
-  tft.fillRoundRect(boxX, boxY, boxW, boxH, 10, TH().panel);
-  tft.drawRoundRect(boxX, boxY, boxW, boxH, 10, TH().dim);
-
-  ensureCursor();
-  String view = noteText.substring(viewStart, std::min((int)noteText.length(), viewStart + columns));
-  // pad to show cursor at end
-  while (view.length() < (unsigned)columns) view += ' ';
-
-  tft.setTextSize(2);
-  tft.setTextColor(TH().text, TH().panel);
-  tft.setCursor(boxX + 12, boxY + 20);
-  tft.print(view);
-
-  // cursor indicator
-  int curPos = cursor - viewStart;
-  if (curPos < 0) curPos = 0;
-  if(curPos>=columns)curPos=columns-1;
-  int cx = boxX + 12 + curPos * 12; // approx for size2
-  tft.drawLine(cx, boxY + (compact?42:48), cx + 10, boxY + (compact?42:48), TH().accent);
-
-  // help + info
-  tft.setTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  tft.setCursor(compact?12:20,compact?148:165);
-  tft.print(compact?"OK: insert space / U/D: change char":"Tip: OK inserts space at cursor. U/D changes current char.");
-  tft.setCursor(compact?12:20,compact?168:185);
-  tft.print("Length: ");
-  tft.print(noteText.length());
-  tft.print("  Cursor: ");
-  tft.print(cursor);
+static int positionAt(int row,int col){
+  int y=0,x=0;
+  for(int p=0;p<int(noteText.length());p=nextGlyph(p)){
+    if(y==row && (x>=col || noteText[p]=='\n'))return p;
+    if(noteText[p]=='\n'||++x==columns()){++y;x=0;}
+  }
+  return noteText.length();
 }
-
-void noteEnter() {
+static void drawNote(){
+  tft.fillScreen(TH().bg);drawHeader("Notepad");drawFooter("Arrows edit   OK space","Back saves");
+  int line,col;locate(cursor,line,col);
+  if(line<viewStart)viewStart=line;
+  if(line>=viewStart+rows())viewStart=line-rows()+1;
+  tft.setTextSize(1);tft.setTextColor(TH().text,TH().bg);tft.setCursor(12,49);tft.print("note.txt");
+  tft.fillRoundRect(tft.width()-64,44,54,19,4,TH().panel);tft.setTextColor(TH().text,TH().panel);
+  tft.setCursor(tft.width()-49,50);tft.print("Save");
+  int boxHeight=rows()*12+12;
+  tft.fillRoundRect(8,70,tft.width()-16,boxHeight,4,TH().panel);
+  int p=positionAt(viewStart,0);
+  for(int row=0;row<rows()&&p<int(noteText.length());++row){
+    int start=p,n=0;
+    while(p<int(noteText.length())&&noteText[p]!='\n'&&n<columns()){p=nextGlyph(p);++n;}
+    tft.setCursor(16,76+row*12);tft.print(noteText.substring(start,p));
+    if(n<columns()&&p<int(noteText.length())&&noteText[p]=='\n')++p;
+  }
+  int cx=16+col*6,cy=85+(line-viewStart)*12;
+  tft.drawLine(cx,cy,cx+4,cy,TH().accent);
+  tft.setTextColor(TH().dim,TH().bg);tft.setCursor(10,tft.height()-39);
+  tft.printf("%u bytes  UTF-8  %.28s",unsigned(noteText.length()),noteStatus);
+}
+void noteEnter(){
   usbInputTextMode(true);noteActive=true;
-  loadNote();
-  cursor = (int)noteText.length();
-  viewStart = 0;
+  if(!noteChanged){loadNote();cursor=noteText.length();viewStart=0;}
   drawNote();
 }
-
-void noteLoop(uint32_t now) {
-  (void)now;
-  bool redraw = false;
-  bool compact=uiCompact(tft.width());
-  if(usbInputHit(compact?12:18,compact?74:90,compact?296:444,compact?52:60)){cursor=constrain(viewStart+std::max(0,(usbPointer.x-(compact?24:30))/12),0,(int)noteText.length());redraw=true;}
-  int ch;
-  while((ch=usbInputCharacter())>=0){
-    ensureCursor();
-    if(ch==8&&cursor>0){noteText.remove(--cursor,1);redraw=true;}
-    else if(ch==127&&cursor<(int)noteText.length()){noteText.remove(cursor,1);redraw=true;}
-    else if(ch>=32&&ch<127&&noteText.length()<240){noteText=noteText.substring(0,cursor)+String((char)ch)+noteText.substring(cursor);++cursor;redraw=true;}
-  }
-
-
-  if (bLeft.pressed())  { cursor--; redraw = true; }
-  if (bRight.pressed()) { cursor++; redraw = true; }
-
-  if (bUp.pressed() || bDown.pressed()) {
-    char cur = getCharAtCursor();
-    int idx = 0;
-    for (int i = 0; i < charsetLen(); i++) { if (CHARSET[i] == cur) { idx = i; break; } }
-    idx += bUp.pressed() ? 1 : -1;
-    if (idx < 0) idx = charsetLen() - 1;
-    if (idx >= charsetLen()) idx = 0;
-    setCharAtCursor(CHARSET[idx]);
-    redraw = true;
-  }
-
-  if (bOk.pressed()) {
-    // insert a space at cursor
-    if (noteText.length() < 240) {
-      noteText = noteText.substring(0, cursor) + " " + noteText.substring(cursor);
-      cursor++;
-      redraw = true;
-    }
-  }
-
-  if (redraw) drawNote();
+static void replaceRange(int first,int last,const char *text){
+  if(readOnly || noteText.length()-(last-first)+strlen(text)>NoteLimit)return;
+  noteText=noteText.substring(0,first)+text+noteText.substring(last);
+  cursor=first+strlen(text);noteChanged=true;noteStatus="Edited";
 }
-
+void noteLoop(uint32_t){
+  bool redraw=false;
+  if(usbInputHit(tft.width()-64,44,54,19)){saveNote();drawNote();return;}
+  if(usbInputHit(8,70,tft.width()-16,rows()*12+12)){
+    cursor=positionAt(viewStart+std::max(0,(usbPointer.y-76)/12),std::max(0,(usbPointer.x-16)/6));redraw=true;
+  }
+  for(int ch;(ch=usbInputCharacter())>=0;){
+    if(ch==8 && cursor)replaceRange(previousGlyph(cursor),cursor,"");
+    else if(ch==127)replaceRange(cursor,nextGlyph(cursor),"");
+    else if((ch>=32&&ch<127)||ch==10||ch==13){char v[]={char(ch==13?10:ch),0};replaceRange(cursor,cursor,v);}
+    redraw=true;
+  }
+  if(bLeft.pressed()){cursor=previousGlyph(cursor);redraw=true;}
+  if(bRight.pressed()){cursor=nextGlyph(cursor);redraw=true;}
+  if(bUp.pressed()||bDown.pressed()){
+    const char *found=cursor<int(noteText.length())?strchr(CHARSET,noteText[cursor]):nullptr;
+    int n=strlen(CHARSET),i=found?int(found-CHARSET):0;
+    char v[]={CHARSET[(i+(bUp.pressed()?1:n-1))%n],0};int keep=cursor;
+    replaceRange(cursor,nextGlyph(cursor),v);cursor=keep;redraw=true;
+  }
+  if(bOk.pressed()){replaceRange(cursor,cursor," ");redraw=true;}
+  if(redraw)drawNote();
+}
 void noteExit(){if(noteActive)saveNote();noteActive=false;usbInputTextMode(false);}

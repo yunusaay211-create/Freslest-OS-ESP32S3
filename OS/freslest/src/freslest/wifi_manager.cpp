@@ -131,18 +131,19 @@ void beginConnect(uint32_t now) {
 void drawMain() {
   gfxSetCompactUi(true);
   tft.fillScreen(TH().bg);
-  drawHeader("Settings: WiFi");
+  drawHeader("Wi-Fi");
   clearBody();
   drawFooter("UP/DOWN Select OK Open", "BACK Settings");
   settingTextSize(1);
-  tft.setTextColor(TH().text, TH().bg);
-  settingCursor(20, 52);
-  if (WiFi.status() == WL_CONNECTED)
-    tft.printf(settingCompact()?"Connected: %.16s  %s":"Connected: %.32s  IP: %s", wifiSSID.c_str(),
-               WiFi.localIP().toString().c_str());
-  else
-    tft.print(wifiEnabled ? "Not connected" : "Station Wi-Fi is OFF");
-  const char *names[] = {"WiFi:", "Scan and choose a network",
+  bool connected=WiFi.status()==WL_CONNECTED;
+  uint16_t badge=connected?0x22e8:TH().panel;
+  settingFillRoundRect(18,47,444,27,5,badge);
+  tft.setTextColor(connected?0xffff:TH().text,badge);settingCursor(27,52);
+  if(connected){
+    tft.printf(settingCompact()?"%.13s   %s   %ld dBm":"%.30s   %s   %ld dBm",
+               WiFi.SSID().c_str(),WiFi.localIP().toString().c_str(),long(WiFi.RSSI()));
+  }else tft.print(wifiEnabled?"Wi-Fi on   No connection":"Wi-Fi off");
+  const char *names[] = {"Wi-Fi:", "Available networks",
                          "Connect saved network", "Add network manually",
                          "Phone setup portal:"};
   for (int i = 0; i < 5; i++) {
@@ -166,7 +167,7 @@ void drawMain() {
 void drawNetworks() {
   gfxSetCompactUi(true);
   tft.fillScreen(TH().bg);
-  drawHeader("WiFi: Networks");
+  drawHeader("Available networks");
   clearBody();
   drawFooter("UP/DOWN Select OK Join", "FIRE Scan BACK Exit");
   settingTextSize(1);

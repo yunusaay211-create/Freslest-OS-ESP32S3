@@ -126,6 +126,7 @@ uint64_t SDFS::usedBytes() {
 bool SDFS::readRAW(uint8_t *buffer, uint32_t sector) {
   return sd_read_raw(_pdrv, buffer, sector);
 }
+bool SDFS::readCID(uint8_t (&cid)[16]) { return sd_read_cid(_pdrv,cid); }
 
 bool SDFS::writeRAW(uint8_t *buffer, uint32_t sector) {
   return sd_write_raw(_pdrv, buffer, sector);

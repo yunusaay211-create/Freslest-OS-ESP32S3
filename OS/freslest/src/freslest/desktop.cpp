@@ -1,4 +1,7 @@
 #include "desktop.h"
+#include "fmui_paint.h"
+#include "ui_layout.h"
+#include "frestore.h"
 #include "../../gfx.h"
 #include "../../input.h"
 #include "../../usb_input.h"
@@ -15,46 +18,45 @@
 #include <vga_pixels.h>
 
 namespace {
-constexpr int Width = VGA_WIDTH, Height = VGA_HEIGHT;
-constexpr int TaskY = Height - 28, Title = 22, Frame = 2;
-constexpr int AppWidth = 480, AppHeight = 320;
-constexpr int WinWidth = AppWidth + Frame * 2, WinHeight = AppHeight + Title + Frame;
-constexpr int MaxWindows = 4, DesktopIcons = 7;
-constexpr uint16_t Blue = 0x125d, Dark = 0x08cd, White = 0xffff, Light = 0xd6df;
-struct Shortcut { const char *name; AppId app; uint16_t color; };
-constexpr Shortcut shortcuts[] = {
-    {"Files", APP_FILES, 0xff03}, {"Settings", APP_SETTINGS, 0x9e5f},
-    {"FreStore", APP_FRESTORE, 0x1dff}, {"Terminal", APP_TERMINAL, 0x52aa},
-    {"Games", APP_GAME_MENU, 0x5766}, {"My Apps", APP_FRESTORE_APPS, 0x8d9f},
-    {"Manager", APP_MANAGER, 0x36b2}, {"Calculator", APP_CALC, 0xe58f}, {"Notepad", APP_NOTE, 0xd6df},
-    {"Paint", APP_PAINT, 0xf565}, {"Clock", APP_CLOCK, 0xffc9},
-    {"Browser", APP_BROWSER, 0x4dff}, {"Camera", APP_CAMERA, 0x8d9f},
-    {"USB Update", APP_FRESLEST_UPDATE, 0x764c}, {"Wi-Fi Update", APP_NETWORK_UPDATE, 0x5e9d},
-    {"System Info", APP_SYSINFO, 0xd6df}
+using fmui::Rect;
+fmui::Layout layout{640,480};
+constexpr int MaxWindows=4, InstalledPage=12;
+constexpr uint16_t Dark=fmui::rgb(0x10151f), White=0xffff, Blue=fmui::rgb(0x34586b), Accent=fmui::rgb(0x79d3fa);
+struct Shortcut { const char *name; AppId app; uint16_t color; fmui::Icon icon; };
+constexpr Shortcut shortcuts[]={
+    {"Files", APP_FILES, fmui::rgb(0x368dd3), fmui::Files},
+    {"Fres3Party", APP_FRESTORE, fmui::rgb(0x8957ca), fmui::Party},
+    {"Manager", APP_MANAGER, fmui::rgb(0x259b90), fmui::Manager},
+    {"Settings", APP_SETTINGS, fmui::rgb(0x627a93), fmui::Settings},
+    {"Games", APP_GAME_MENU, fmui::rgb(0xc86b44), fmui::Games},
+    {"Calculator", APP_CALC, fmui::rgb(0x4182a4), fmui::Calculator},
+    {"Notepad", APP_NOTE, fmui::rgb(0x8d99a4), fmui::Note},
+    {"Terminal", APP_TERMINAL, fmui::rgb(0x536982), fmui::Terminal},
+    {"Paint", APP_PAINT, fmui::rgb(0x2d9a94), fmui::Paint},
+    {"Clock", APP_CLOCK, fmui::rgb(0xb47847), fmui::Clock},
+    {"Browser", APP_BROWSER, fmui::rgb(0x477fae), fmui::Browser},
+    {"Camera", APP_CAMERA, fmui::rgb(0x93678e), fmui::Camera},
+    {"Installed Apps", APP_FRESTORE_APPS, fmui::rgb(0x8265bc), fmui::Apps},
+    {"USB Update", APP_FRESLEST_UPDATE, fmui::rgb(0x537e86), fmui::Update},
+    {"Wi-Fi Update", APP_NETWORK_UPDATE, fmui::rgb(0x447d9a), fmui::Update},
+    {"System Info", APP_SYSINFO, fmui::rgb(0x657a9e), fmui::Info},
+    {"Wi-Fi", APP_SET_WIFI, fmui::rgb(0x3f88ad), fmui::Wifi},
 };
-constexpr int Count = sizeof(shortcuts) / sizeof(*shortcuts);
-constexpr int MenuTop = TaskY - Count * 22 - 8;
-
-struct Window { int shortcut, x, y; AppId page; };
+constexpr int Count=sizeof(shortcuts)/sizeof(*shortcuts);
+struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved; AppId headerPage{},footerPage{}; char heading[52]{},leftHint[86]{},rightHint[70]{};};
 Window windows[MaxWindows];
-int count = 0, selection = 0, lastIcon = -1;
-int dragX = 0, dragY = 0;
-uint32_t iconAt = 0, statusAt = 0;
-bool dirty = true, menu = false, dragging = false, ready = false, windowLimit = false;
-bool statusDirty = true;
-const char *noticeShown = nullptr;
-char statusLine[32] = "";
+int count=0,selection=0,taskSelection=-1,dragX=0,dragY=0;
+unsigned installedOffset=0, installedCount=0;
+char installedNames[InstalledPage][35]{}, installedIds[InstalledPage][25]{};
+uint32_t statusAt=0, catalogAt=0;
+bool memoryLimit=false;
+bool dirty=true, dragging=false, resizing=false, ready=false, windowLimit=false, statusDirty=true;
+const char *noticeShown=nullptr;
+char statusLine[60]="";
 lgfx::LGFX_Sprite canvas;
 
-bool contains(int x, int y, int w, int h) {
-    return usbPointer.x >= x && usbPointer.x < x + w &&
-           usbPointer.y >= y && usbPointer.y < y + h;
-}
-void label(int x, int y, const char *text, uint16_t color = White, int scale = 1) {
-    canvas.setTextColor(color);
-    canvas.setTextSize(scale);
-    canvas.setCursor(x, y);
-    canvas.print(text);
+void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui::Align align=fmui::Left){
+    fmui::text(static_cast<lgfx::LGFXBase&>(canvas),box,value,fg,bg,align);
 }
 bool fullScreen(AppId page) {
     switch (page) {
@@ -64,152 +66,206 @@ bool fullScreen(AppId page) {
     default: return false;
     }
 }
-void rememberPage() {
-    if (count && app != APP_MENU) windows[count - 1].page = app;
-}
-void focus(int index) {
-    if (index == count - 1) return;
-    rememberPage();
-    const Window chosen = windows[index];
-    for (int i = index; i < count - 1; ++i) windows[i] = windows[i + 1];
-    windows[count - 1] = chosen;
-    enterApp(chosen.page);
-    dirty = true;
-}
-void closeTop() {
-    if (count) --count;
-    enterApp(count ? windows[count - 1].page : APP_MENU);
-    dragging = false;
-    windowLimit = false;
-    dirty = true;
-}
-void open(int shortcut) {
-    menu = false;
-    dirty = true;
-    lastIcon = -1;
-    for (int i = 0; i < count; ++i) {
-        if (windows[i].shortcut == shortcut) {
-            focus(i);
-            return;
-        }
+bool active(){return count && !windows[count-1].minimized;}
+void rememberPage(){if(active() && app!=APP_MENU)windows[count-1].page=app;}
+// Only independent app models can remain resident. The shared signed-card
+// reader and exclusive hardware clients re-enter through their own launchers.
+bool canSuspend(AppId page){
+    switch(page){
+    case APP_NOTE:case APP_PAINT:case APP_CLOCK:case APP_CALC:case APP_TERMINAL:
+    case APP_MANAGER:case APP_TEST_BUTTONS:case APP_GAME_MENU:case APP_FILES:
+    case APP_SETTINGS:case APP_SET_THEME:case APP_SET_BRIGHTNESS:case APP_SET_SOUND:
+    case APP_SET_WIFI:case APP_BROWSER:case APP_SYSINFO:return true;
+    default:return false;
     }
-    if (count == MaxWindows) {
-        windowLimit = true;
+}
+bool saveResident(){
+    if(!count || app==APP_MENU || !canSuspend(app))return true;
+    Window &w=windows[count-1];
+    if(w.saved)return true;
+    w.page=app;w.saved=gfxCaptureClient();
+    memoryLimit=!w.saved;dirty=true;return w.saved!=nullptr;
+}
+void restore(Window &w,bool suspend){
+    bool resume=w.saved!=nullptr;
+    appWindowTransition(w.page,suspend,resume);
+    if(resume){gfxRestoreClient(w.saved);w.saved=nullptr;}
+    if(w.id[0] && w.page==APP_FRESTORE_APPS)frestoreOpenInstalled(w.id);
+}
+void focus(int i){
+    taskSelection=-1;
+    if(i==count-1){
+        if(!active()){
+            windows[i].minimized=false;
+            if(app!=windows[i].page || windows[i].saved)restore(windows[i],false);
+            dirty=true;
+        }
         return;
     }
     rememberPage();
-    const int offset = count * 16;
-    const auto id = shortcuts[shortcut].app;
-    windows[count++] = {shortcut, 74 + offset, 34 + offset, id};
-    enterApp(id);
+    if(!saveResident())return;
+    bool suspend=windows[count-1].saved!=nullptr;
+    Window w=windows[i];
+    for(int j=i;j<count-1;++j)windows[j]=windows[j+1];
+    w.minimized=false;
+    windows[count-1]=w;
+    restore(windows[count-1],suspend);
+    dirty=true;
 }
-void updateStatus(uint32_t now) {
-    if (now - statusAt < 250) return;
-    statusAt = now;
-    struct tm clock{};
-    char time[6] = "--:--";
-    if (rtcGetLocal(clock)) strftime(time, sizeof(time), "%H:%M", &clock);
-    char line[sizeof(statusLine)];
-    snprintf(line, sizeof(line), "%s %s %s %s  %s",
-             WiFi.status() == WL_CONNECTED ? "WiFi" : "----",
-             freslestBleInfo().connected ? "BT" : "--",
-             soundEnabled ? "SND" : "---",
-             usbInputAttached() || usbStorageInfo().present() ? "USB" : "---", time);
-    if (strcmp(statusLine, line)) {
-        strcpy(statusLine, line);
-        statusDirty = true;
-    }
+void minimize(){
+    rememberPage();
+    if(active())windows[count-1].minimized=true;
+    dragging=resizing=false;
+    dirty=true;
 }
-bool handleShell(uint32_t now) {
-    if (dragging) {
-        if (!usbPointer.left || !usbPointer.visible) dragging = false;
-        else {
-            auto &w = windows[count - 1];
-            const int x = constrain(usbPointer.x - dragX, 0, Width - WinWidth);
-            const int y = constrain(usbPointer.y - dragY, 0, TaskY - WinHeight);
-            if (w.x != x || w.y != y) { w.x = x; w.y = y; dirty = true; }
+void closeTop(){
+    taskSelection=-1;
+    if(count){gfxReleaseClient(windows[count-1].saved);--count;}
+    if(active())restore(windows[count-1],false);else appWindowTransition(APP_MENU,false,false);
+    memoryLimit=false;
+    dragging=resizing=windowLimit=false;dirty=true;
+}
+void refreshInstalled(){
+    int start=selection/layout.capacity()*layout.capacity();
+    unsigned offset=start>Count?unsigned(start-Count):0;
+    char names[InstalledPage][35]{},ids[InstalledPage][25]{};
+    unsigned n=frestoreInstalledPage(false,offset,names,ids,InstalledPage);
+    if(n!=installedCount || offset!=installedOffset || memcmp(ids,installedIds,sizeof(ids)) || memcmp(names,installedNames,sizeof(names)))dirty=true;
+    installedOffset=offset;installedCount=n;
+    memcpy(installedNames,names,sizeof(names));memcpy(installedIds,ids,sizeof(ids));
+}
+int itemCount(){return Count+installedOffset+installedCount;}
+void select(int index){
+    if(index<0)index=itemCount()-1;
+    if(index>=Count && index/layout.capacity()!=selection/layout.capacity()){
+        int old=selection;selection=index;refreshInstalled();
+        if(index>=itemCount()){selection=old;refreshInstalled();index=0;}
+    }
+    selection=index>=itemCount()?0:index;
+    if(selection<Count && installedOffset)refreshInstalled();
+    dirty=true;
+}
+void open(int i){
+    taskSelection=-1;
+    const bool external=i>=Count;
+    int slot=i-Count-installedOffset;
+    if(external && (slot<0 || slot>=int(installedCount)))return;
+    const char *id=external?installedIds[slot]:"";
+    for(int n=0;n<count;++n)if(windows[n].shortcut==(external?Count:i) && !strcmp(windows[n].id,id)){focus(n);return;}
+    if(count==MaxWindows){windowLimit=dirty=true;return;}
+    rememberPage();if(!saveResident())return;
+    bool suspend=count && windows[count-1].saved;
+    AppId target=external?APP_FRESTORE_APPS:shortcuts[i].app;
+    Window &w=windows[count];w={external?Count:i,layout.window(count),target,false,{},{},nullptr};
+    snprintf(w.name,sizeof(w.name),"%s",external?installedNames[slot]:shortcuts[i].name);
+    snprintf(w.id,sizeof(w.id),"%s",id);++count;
+    appWindowTransition(target,suspend,false);if(external)frestoreOpenInstalled(id);
+    dirty=true;
+}
+void updateStatus(uint32_t now){
+    if(now-statusAt<2000 && statusAt)return;
+    statusAt=now;
+    struct tm clock{};char time[6]="--:--",temp[16]="Chip N/A",line[60];
+    if(rtcGetLocal(clock))strftime(time,sizeof(time),"%H:%M",&clock);
+    float c=temperatureRead();if(isfinite(c) && c>-40 && c<126)snprintf(temp,sizeof(temp),"Chip %.0fC",c);
+    snprintf(line,sizeof(line),"%s  %s  %s",WiFi.status()==WL_CONNECTED?"Wi-Fi":"Offline",temp,time);
+    if(strcmp(line,statusLine)){strcpy(statusLine,line);statusDirty=true;}
+}
+bool hit(Rect r){return r.contains(usbPointer.x,usbPointer.y);}
+bool handleShell(uint32_t now){
+    bool click=usbPointer.visible && usbPointer.click;
+    if(!active() && (now-catalogAt>=1500 || !catalogAt)){catalogAt=now;refreshInstalled();if(selection>=itemCount())select(0);}
+    if(dragging||resizing){
+        if(!active()||!usbPointer.left||!usbPointer.visible)dragging=resizing=false;
+        else{
+            Rect &r=windows[count-1].box;
+            if(dragging){r.x=constrain(usbPointer.x-dragX,0,layout.width-r.w);r.y=constrain(usbPointer.y-dragY,layout.status(),layout.task()-r.h);}
+            else {r.w=constrain(usbPointer.x-r.x+1,320,layout.width-r.x);r.h=constrain(usbPointer.y-r.y+1,220,layout.task()-r.y);}
+            dirty=true;
         }
         return true;
     }
-    if (usbPointer.visible && usbPointer.click && contains(0, TaskY, 86, 28)) {
-        menu = !menu; dirty = true; return true;
+    if(!textEntryActive() && app!=APP_TEST_BUTTONS && usbInputTasks()){
+        if(active()){minimize();taskSelection=count-1;}
+        else if(count){taskSelection=(taskSelection+1)%count;dirty=true;}
+        return true;
     }
-    if (menu || !count) {
-        const int length = menu ? Count : DesktopIcons;
-        int move = bDown.pressed() || bRight.pressed() ? 1 :
-                   bUp.pressed() || bLeft.pressed() ? -1 : 0;
-        if (menu && usbPointer.wheel) move = usbPointer.wheel > 0 ? -1 : 1;
-        if (move) {
-            selection = (selection + move + length) % length;
-            dirty = true;
+    if(textEntryActive())return false;
+    if(click && usbPointer.y>=layout.task()){
+        if(usbPointer.x<36){if(active())minimize();else select(selection+layout.capacity());}
+        else {int i=(usbPointer.x-36)/layout.taskWidth();if(i<count)focus(i);
+            else if(!active() && usbPointer.x>=layout.width-82)select((selection/layout.capacity()+1)*layout.capacity());}
+        return true;
+    }
+    if(active()){
+        auto &r=windows[count-1].box;
+        if(click && hit(r)){
+            int ly=usbPointer.y-r.y,rx=r.x+r.w-usbPointer.x;
+            if(ly<layout.client(r).y-r.y){
+                if(rx<=24)closeTop();
+                else if(rx<=48)minimize();
+                else if(layout.vga() && rx<=72){r=r.w==layout.width?layout.window(count-1):Rect{0,layout.status(),layout.width,layout.task()-layout.status()};dirty=true;}
+                else if(layout.vga()){dragX=usbPointer.x-r.x;dragY=ly;dragging=true;}
+                return true;
+            }
+            if(layout.vga() && rx<=10 && r.y+r.h-usbPointer.y<=10){resizing=true;return true;}
+            return false;
         }
-        if (bOk.pressed()) { open(selection % length); return true; }
-        if (menu && bBack.pressed()) { menu = false; dirty = true; return true; }
+        if(!click)return false;
+        for(int i=count-2;i>=0;--i)if(!windows[i].minimized&&hit(windows[i].box)){focus(i);return true;}
     }
-    if (!textEntryActive() && app != APP_TEST_BUTTONS && usbInputTasks()) {
-        if (count > 1 && !menu) focus(0);
-        else { menu = !menu; dirty = true; }
-        return true;
-    }
-    if (!usbPointer.visible || !usbPointer.click) return menu || !count;
-    if (menu) {
-        if (contains(0, MenuTop + 4, 170, Count * 22))
-            open((usbPointer.y - MenuTop - 4) / 22);
-        else { menu = false; dirty = true; }
-        return true;
-    }
-    if (contains(86, TaskY, count * 86, 28)) {
-        focus((usbPointer.x - 86) / 86);
-        return true;
-    }
-    for (int i = count - 1; i >= 0; --i) {
-        const auto w = windows[i];
-        if (!contains(w.x, w.y, WinWidth, WinHeight)) continue;
-        const bool wasFocused = i == count - 1;
-        focus(i);
-        if (contains(w.x + WinWidth - 23, w.y, 23, Title)) { closeTop(); return true; }
-        if (contains(w.x, w.y, WinWidth, Title)) {
-            dragX = usbPointer.x - w.x; dragY = usbPointer.y - w.y;
-            dragging = usbPointer.left;
-            return true;
+    int cap=layout.capacity(),base=selection/cap*cap;
+    if(!active()){
+        if(count && (bFire.pressed() || (taskSelection<0 && bBack.pressed()))){taskSelection=0;dirty=true;return true;}
+        if(taskSelection>=0){
+            if(bBack.pressed()){taskSelection=-1;dirty=true;return true;}
+            if(bRight.pressed()||bDown.pressed())taskSelection=(taskSelection+1)%count;
+            if(bLeft.pressed()||bUp.pressed())taskSelection=(taskSelection+count-1)%count;
+            if(bOk.pressed())focus(taskSelection);
+            dirty=true;return true;
         }
-        return !wasFocused;
+        int d=bDown.pressed()?layout.columns():bUp.pressed()?-layout.columns():bRight.pressed()?1:bLeft.pressed()?-1:usbPointer.wheel<0?1:usbPointer.wheel>0?-1:0;
+        if(d)select(selection+d);
+        if(bOk.pressed()){open(selection);return true;}
     }
-    for (int i = 0; i < DesktopIcons; ++i) {
-        if (!contains(10, 14 + i * 62, 60, 58)) continue;
-        if (lastIcon == i && now - iconAt <= 400) open(i);
-        else { selection = lastIcon = i; iconAt = now; dirty = true; }
-        return true;
+    if(click){
+        for(int i=0;i<cap && base+i<itemCount();++i)if(hit(layout.icon(i))){select(base+i);open(selection);return true;}
     }
-    lastIcon = -1;
-    return true;
+    return !active()||click;
 }
 
-char terminalLine[32], terminalReply[76];
-unsigned terminalLength = 0;
-void drawTerminal() {
-    tft.fillScreen(0x0843);
-    drawHeader("Command Prompt");
-    drawFooter("ENTER Run command", "BACK Close");
-    tft.setTextSize(1);
-    tft.setTextColor(0xbff8);
-    tft.setCursor(18, 65); tft.print(terminalReply);
-    tft.setCursor(18, 92); tft.printf("> %s_", terminalLine);
+char terminalLine[32],terminalReply[76],terminalHistory[6][76];
+unsigned terminalLength=0,terminalRows=0;
+void appendTerminal(const char *text){
+    if(terminalRows==6){memmove(terminalHistory,terminalHistory+1,5*sizeof(terminalHistory[0]));--terminalRows;}
+    snprintf(terminalHistory[terminalRows++],76,"%.75s",text);
+}
+void drawTerminal(){
+    tft.fillScreen(0x0842);drawHeader("Terminal");
+    int w=tft.width(),h=tft.height();
+    tft.setTextSize(1);tft.setTextColor(0xbff8);
+    for(unsigned i=0;i<terminalRows;++i){tft.setCursor(10,54+i*18);tft.printf("%.*s",(w-20)/6,terminalHistory[i]);}
+    tft.fillRoundRect(8,h-61,w-82,26,4,0x1084);
+    tft.setCursor(13,h-51);tft.printf("> %s_",terminalLine);
+    tft.fillRoundRect(w-68,h-61,60,26,4,Blue);tft.setCursor(w-55,h-51);tft.print("Enter");
+    drawFooter("Type help for commands","Back");
 }
 } // namespace
 
 void desktopBegin() {
-    if (freslest_video_output() != FRESLEST_DISPLAY_VGA) return;
+    if(freslest_video_output()!=FRESLEST_DISPLAY_VGA)layout={FRESLEST_LCD_WIDTH,FRESLEST_LCD_HEIGHT};
     canvas.setPsram(true);
     canvas.setColorDepth(16);
-    ready = canvas.createSprite(Width, Height) != nullptr;
+    ready = fmui::prepareAtlas() && canvas.createSprite(layout.width, layout.height) != nullptr;
     if (ready) {
         canvas.setTextWrap(false);
         canvas.setSwapBytes(false);
-    } else Serial.println("Desktop framebuffer unavailable; VGA legacy menu active.");
+    } else Serial.println("FMUI framebuffer unavailable; using the recovery menu.");
 }
+int desktopWidth(){return layout.width;}
+int desktopHeight(){return layout.height;}
 bool desktopVisible() { return ready && !fullScreen(app) && (app == APP_MENU || count); }
-bool desktopHasWindow() { return ready && count && app != APP_MENU && !fullScreen(app); }
+bool desktopHasWindow() { return ready && active() && app != APP_MENU && !fullScreen(app); }
 bool desktopCloseModal() {
     if (!ready || !count) return false;
     closeTop();
@@ -217,14 +273,47 @@ bool desktopCloseModal() {
 }
 const uint16_t *desktopPixels() { return static_cast<const uint16_t *>(canvas.getBuffer()); }
 
+void desktopWindowHeader(const char *title){
+    if(!desktopHasWindow())return;
+    Window &win=windows[count-1];
+    if(win.headerPage==app && !strcmp(win.heading,title))return;
+    win.headerPage=app;snprintf(win.heading,sizeof(win.heading),"%s",title);
+    if(layout.vga() && win.box.h==layout.window(0).h)win.box.h-=uiHeaderHeight(tft.width());
+    dirty=true;
+}
+void desktopWindowHints(const char *left,const char *right){
+    if(!desktopHasWindow())return;
+    Window &win=windows[count-1];
+    if(win.footerPage==app && !strcmp(win.leftHint,left) && !strcmp(win.rightHint,right))return;
+    win.footerPage=app;snprintf(win.leftHint,sizeof(win.leftHint),"%s",left);
+    snprintf(win.rightHint,sizeof(win.rightHint),"%s",right);dirty=true;
+}
+int desktopContentHeight(int original){
+    if(!layout.vga() && desktopHasWindow() && tft.width()==layout.width && (app==APP_MANAGER || app==APP_CALC))
+        return layout.client(windows[count-1].box).h;
+    return original;
+}
+static Rect clientSource(const Window &win){
+    int w=tft.width(),h=tft.height();
+    if(!textEntryActive()){
+        if(win.headerPage==app && layout.vga()){int top=uiHeaderHeight(w);return {0,top,w,h-top};}
+        if(!layout.vga() && w==layout.width){
+            if(win.headerPage==app && win.footerPage==app){int top=uiHeaderHeight(w);return {0,top,w,h-top-24};}
+            h=desktopContentHeight(h);
+        }
+    }
+    return {0,0,w,h};
+}
 void desktopUpdate(uint32_t now) {
     updateStatus(now);
     if (handleShell(now) || !desktopHasWindow()) return;
-    const auto w = windows[count - 1];
+    const auto &w = windows[count - 1];
     const UsbPointer saved = usbPointer;
-    usbPointer.visible &= contains(w.x + Frame, w.y + Title, AppWidth, AppHeight);
-    usbPointer.x -= w.x + Frame;
-    usbPointer.y -= w.y + Title;
+    const Rect r=layout.client(w.box);
+    usbPointer.visible &= hit(r);
+    const Rect src=clientSource(w);
+    usbPointer.x=src.x+(usbPointer.x-r.x)*src.w/r.w;
+    usbPointer.y=src.y+(usbPointer.y-r.y)*src.h/r.h;
     if (!usbPointer.visible) {
         usbPointer.left = usbPointer.click = usbPointer.rightClick = false;
         usbPointer.wheel = 0;
@@ -236,94 +325,212 @@ void desktopUpdate(uint32_t now) {
     else rememberPage();
 }
 
-bool desktopPatch(const uint16_t *pixels, const fl_damage_t &client, fl_damage_t &screen) {
-    if (dirty || menu || !desktopHasWindow() || installNoticeText() != noticeShown) return false;
-    if (statusDirty) {
-        const int sx = Width - 157, sy = TaskY + 10;
-        canvas.fillRect(sx, sy, Width - sx, 9, Blue);
-        label(sx, sy, statusLine);
-        fl_damage_add(&screen, sx, sy, Width - sx, 9);
-        statusDirty = false;
+namespace {
+const Shortcut &windowIcon(const Window &win){return shortcuts[win.shortcut<Count?win.shortcut:12];}
+// The sprite stores RGB565 in display byte order. Drawing in place preserves
+// the real wallpaper underneath translucent corner and letter edges.
+uint16_t *scanline(int y){
+    return static_cast<uint16_t *>(canvas.getBuffer())+layout.width*y;
+}
+uint16_t backgroundAt(int x,int y){
+    return __builtin_bswap16(scanline(y)[x]);
+}
+int iconCoverage(const uint8_t *mask,int fx,int fy){
+    int index=(fy>>4)*fmui::GlyphSize+(fx>>4);
+    int tx=fx&15,ty=fy&15;
+    auto sampleRow=[&](int i){
+        return (16-tx)*fmui::coverage(mask,i)+tx*fmui::coverage(mask,i+1);
+    };
+    return ((16-ty)*sampleRow(index)+ty*sampleRow(index+fmui::GlyphSize)+128)>>8;
+}
+void drawIcon(int x,int y,int size,const Shortcut &item){
+    const uint16_t top=fmui::mix(item.color,White,1,4),bottom=fmui::mix(item.color,Dark,2,5);
+    const int radius=std::max(4,size/4);
+    const int extent=std::max(10,(size*3+2)/5),origin=(size-extent)/2;
+    const uint8_t *glyph=fmui::masks+item.icon*fmui::GlyphSize*fmui::GlyphSize/2;
+    // All shell tiles are at most 46 px (28 px of glyph ink).
+    uint16_t axis[28];
+    for(int i=0;i<extent;++i)
+        axis[i]=std::clamp((2*i+1)*fmui::GlyphSize*8/extent-8,0,(fmui::GlyphSize-1)*16-1);
+    for(int row=0;row<size;++row){
+        uint16_t base=fmui::mix(top,bottom,row,size-1);
+        uint16_t rim=fmui::mix(base,row<size/2?White:Dark,1,5);
+        uint16_t shades[8];fmui::palette(shades,base,White);
+        int edgeY=std::min(row,size-1-row),dy=std::max(0,radius-edgeY);
+        uint16_t *out=scanline(y+row)+x;
+        for(int col=0;col<size;++col){
+            int edgeX=std::min(col,size-1-col),dx=std::max(0,radius-edgeX);
+            int distance=dx*dx+dy*dy,edge=radius*radius+radius-distance;
+            if(edge<=0)continue;
+            uint16_t color=base;
+            if(edgeX==0 || edgeY==0 || distance>(radius-1)*(radius-1)){
+                color=edge>=2*radius?rim:fmui::mix(__builtin_bswap16(out[col]),rim,edge,2*radius);
+            }else if(row>=origin && row<origin+extent && col>=origin && col<origin+extent){
+                color=shades[iconCoverage(glyph,axis[col-origin],axis[row-origin])];
+            }
+            out[col]=__builtin_bswap16(color);
+        }
     }
-    const auto &w = windows[count - 1];
-    const int x = w.x + Frame, y = w.y + Title;
-    if (client.full) {
-        canvas.pushImage(x, y, AppWidth, AppHeight, pixels);
-        fl_damage_add(&screen, x, y, AppWidth, AppHeight);
-    } else for (unsigned i = 0; i < client.count; ++i) {
-        const auto r = client.rect[i];
-        for (int row = r.top; row < r.bottom; ++row)
-            canvas.pushImage(x + r.left, y + row, r.right - r.left, 1, pixels + row * AppWidth + r.left);
-        fl_damage_add(&screen, x + r.left, y + r.top, r.right - r.left, r.bottom - r.top);
+}
+void wallpaper(){
+    int w=layout.width,top=layout.status(),h=layout.task()-top;
+    uint16_t low=darkMode?fmui::rgb(0x11253d):fmui::rgb(0xe2eff6);
+    uint16_t high=darkMode?fmui::rgb(0x508698):fmui::rgb(0x80aec9);
+    uint16_t tones[64];
+    for(int i=0;i<64;++i)tones[i]=__builtin_bswap16(fmui::mix(low,high,i,63));
+    const int step=65536/w;
+    for(int row=0;row<h;++row){
+        int level=row*24/h;
+        int ridge=w+w/6-row*w/(2*h)-(row*row/h)*w/h;
+        int phase=-ridge*step;
+        uint16_t *out=scanline(top+row);
+        for(int col=0;col<w;++col,phase+=step){
+            int t=phase>>8;
+            // Light gathers on the near lip of a curved fold, then fades
+            // into a second blue plane on its far side.
+            int fold=t<0?std::max(0,28+(t>>1)):std::min(35,6+(t>>2));
+            out[col]=tones[level+fold];
+        }
+    }
+    if(layout.vga()){
+        int x=w/2+47,y=top+h/2;
+        uint16_t bg=backgroundAt(x,y);
+        fmui::wordmark(static_cast<lgfx::LGFXBase&>(canvas),{x-77,y-26,155,30},fmui::FMUIMark,
+                       darkMode?fmui::rgb(0xd1e7ef):Dark,bg,fmui::Center);
+        char version[48];snprintf(version,sizeof(version),"Freslest OS %s",esp_app_get_description()->version);
+        caption({x-77,y+4,155,18},version,darkMode?fmui::rgb(0xb2cdd8):Dark,bg,fmui::Center);
+    }
+}
+void statusBar(){
+    int w=layout.width,h=layout.status(),y=(h-9)/2;
+    canvas.fillRect(0,0,w,h,Dark);
+    canvas.fillRoundRect(8,y,3,10,1,Accent);canvas.fillRoundRect(13,y,6,3,1,White);
+    canvas.fillRect(13,y+5,4,2,Accent);
+    caption({25,0,w/2-25,h},"Freslest OS");
+    caption({w/2,0,w-w/2-8,h},statusLine,fmui::rgb(0xc4d6e0),Dark,fmui::Right);
+}
+void copyClient(const uint16_t *pixels,int stride,Rect src,Rect dest){
+    if(src.w==dest.w && src.h==dest.h && src.w==stride){
+        canvas.pushImage(dest.x,dest.y,dest.w,dest.h,pixels+src.y*stride);return;
+    }
+    auto *out=static_cast<uint16_t*>(canvas.getBuffer());
+    for(int y=0;y<dest.h;++y){
+        auto *dst=out+(dest.y+y)*layout.width+dest.x;
+        const auto *row=pixels+(src.y+y*src.h/dest.h)*stride+src.x;
+        if(src.w==dest.w)memcpy(dst,row,2*dest.w);
+        else for(int x=0;x<dest.w;++x)dst[x]=row[x*src.w/dest.w];
+    }
+}
+void activeClient(const uint16_t *pixels){
+    const Window &win=windows[count-1];
+    copyClient(pixels,tft.width(),clientSource(win),layout.client(win.box));
+}
+void controls(const Window &win,bool focused){
+    Rect r=win.box;int h=layout.title(),right=r.x+r.w,cy=r.y+h/2;
+    uint16_t panel=darkMode?fmui::rgb(0x283a4e):fmui::rgb(0xd7e4ee);
+    if(!focused)panel=fmui::mix(panel,Dark,1,4);
+    uint16_t ink=darkMode?White:Dark;
+    if(layout.vga())canvas.fillRoundRect(r.x+3,r.y+4,r.w,r.h,7,Dark);
+    canvas.fillRoundRect(r.x,r.y,r.w,r.h,6,panel);
+    drawIcon(r.x+4,r.y+2,h-4,windowIcon(win));
+    int start=r.x+h+6,end=right-(layout.vga()?73:49);
+    caption({start,r.y,end-start,h},win.heading[0] && win.headerPage==(focused?app:win.page)?win.heading:win.name,ink,panel);
+    canvas.fillRect(right-40,cy+2,8,1,ink);
+    if(layout.vga())canvas.drawRoundRect(right-65,cy-4,9,8,2,ink);
+    canvas.fillRoundRect(right-21,cy-7,16,14,4,fmui::rgb(0xb75265));
+    canvas.drawLine(right-16,cy-3,right-10,cy+3,White);canvas.drawLine(right-10,cy-3,right-16,cy+3,White);
+}
+void taskbar(){
+    int w=layout.width,y=layout.task(),h=layout.height-y;
+    canvas.fillRect(0,y,w,h,Dark);canvas.fillRect(0,y,w,1,fmui::rgb(0x384958));
+    drawIcon(8,y+(h-18)/2,18,shortcuts[12]);
+    for(int i=0;i<count;++i){
+        int tw=layout.taskWidth(),x=36+i*tw;
+        bool front=i==count-1 && active();
+        uint16_t panel=front?Blue:fmui::rgb(0x243144);
+        canvas.fillRoundRect(x,y+2,tw-3,h-4,5,panel);
+        drawIcon(x+3,y+(h-17)/2,17,windowIcon(windows[i]));
+        if(layout.vga())caption({x+25,y,tw-30,h},windows[i].name,White,panel);
+        if(i==taskSelection)canvas.drawRoundRect(x,y+2,tw-3,h-4,5,Accent);
+        if(front)canvas.fillRect(x+4,y+h-3,tw-11,2,Accent);
+    }
+    if(!layout.vga() && active() && windows[count-1].footerPage==app){
+        const auto &win=windows[count-1];
+        int x=40+count*layout.taskWidth(),right=std::min(w/3,fmui::textWidth(win.rightHint));
+        caption({x,y,w-right-x-16,h},win.leftHint,fmui::rgb(0xc1d3df));
+        caption({w-7-right,y,right,h},win.rightHint,Accent,Dark,fmui::Right);
+    }else if(!active()){
+        char page[22];snprintf(page,sizeof(page),"Page %d  >",1+selection/layout.capacity());
+        caption({w-82,y,74,h},page,Accent,Dark,fmui::Right);
+    }
+}
+void drawNotice(const char *notice){
+    if(!notice && !windowLimit && !memoryLimit)return;
+    int y=layout.task()-18;
+    canvas.fillRect(0,y,layout.width,18,Dark);
+    caption({6,y,layout.width-12,18},notice?notice:memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first.");
+}
+}
+bool desktopPatch(const uint16_t *pixels,const fl_damage_t &damage,fl_damage_t &screen){
+    if(dirty || !desktopHasWindow() || installNoticeText()!=noticeShown || noticeShown || windowLimit || memoryLimit)return false;
+    const Window &win=windows[count-1];
+    Rect r=layout.client(win.box),src=clientSource(win);
+    if(!layout.vga() || r.w!=src.w || r.h!=src.h)return false;
+    if(statusDirty){statusBar();fl_damage_add(&screen,0,0,layout.width,layout.status());statusDirty=false;}
+    if(damage.full){activeClient(pixels);fl_damage_add(&screen,r.x,r.y,r.w,r.h);}
+    else for(unsigned i=0;i<damage.count;++i){
+        auto d=damage.rect[i];
+        int top=std::max<int>(d.top,src.y),end=std::min<int>(d.bottom,src.y+src.h);
+        for(int y=top;y<end;++y)canvas.pushImage(r.x+d.left,r.y+y-src.y,d.right-d.left,1,pixels+y*r.w+d.left);
+        fl_damage_add(&screen,r.x+d.left,r.y+top-src.y,d.right-d.left,end-top);
     }
     return true;
 }
-
-bool desktopCompose(const uint16_t *appPixels, bool appChanged) {
-    const char *notice = installNoticeText();
-    if (!dirty && !statusDirty && !appChanged && notice == noticeShown) return false;
-    noticeShown = notice;
-    statusDirty = false;
-    dirty = false;
-    canvas.fillScreen(0x24be);
-    canvas.fillCircle(536, 87, 38, 0xffc9);
-    canvas.fillTriangle(0, 355, 385, 213, 640, 418, 0x3d83);
-    canvas.fillTriangle(0, 406, 590, 270, 640, 451, 0x2505);
-    canvas.fillRect(0, 416, Width, TaskY - 416, 0x2505);
-    label(440, 24, "FRESLEST DESKTOP", White, 2);
-    for (int i = 0; i < DesktopIcons; ++i) {
-        const int y = 14 + i * 62;
-        if (selection == i) canvas.fillRoundRect(10, y, 60, 58, 4, Blue);
-        canvas.fillRoundRect(23, y + 5, 32, 28, 4, shortcuts[i].color);
-        if (shortcuts[i].app == APP_MANAGER) {
-            for (int bar = 0; bar < 3; ++bar)
-                canvas.fillRect(29 + 7 * bar, y + 21 - bar * 4, 4, 6 + bar * 4, Dark);
-        } else label(32, y + 10, i == 3 ? ">" : "+", Dark, 2);
-        label(12, y + 41, shortcuts[i].name);
+bool desktopCompose(const uint16_t *pixels,bool changed){
+    const char *notice=installNoticeText();
+    if(!dirty && notice==noticeShown){
+        bool status=statusDirty;
+        if(status){statusBar();statusDirty=false;}
+        if(changed && desktopHasWindow()){activeClient(pixels);drawNotice(notice);return true;}
+        return status;
     }
-    for (int i = 0; i < count; ++i) {
-        const auto &w = windows[i];
-        const bool active = i == count - 1 && app != APP_MENU;
-        canvas.fillRect(w.x, w.y, WinWidth, WinHeight, active ? Blue : Dark);
-        canvas.fillRect(w.x + Frame, w.y + Frame, WinWidth - 2 * Frame, 5,
-                        active ? 0x459f : 0x4cfa);
-        canvas.fillRect(w.x + Frame, w.y + 7, WinWidth - 2 * Frame, 10,
-                        active ? 0x24ff : 0x3317);
-        canvas.fillRect(w.x + Frame, w.y + Title, AppWidth, AppHeight, Light);
-        if (active) canvas.pushImage(w.x + Frame, w.y + Title, AppWidth, AppHeight, appPixels);
-        else label(w.x + 18, w.y + Title + 16, "Click to focus", Dark);
-        label(w.x + 8, w.y + 7, shortcuts[w.shortcut].name);
-        canvas.fillRoundRect(w.x + WinWidth - 21, w.y + 3, 17, 16, 3, 0xd185);
-        label(w.x + WinWidth - 16, w.y + 7, "X");
-    }
-    canvas.fillRect(0, TaskY, Width, Height - TaskY, Blue);
-    canvas.fillRect(0, TaskY, Width, 2, 0x459f);
-    canvas.fillRoundRect(2, TaskY + 2, 80, 24, 4, 0x3585);
-    canvas.fillRect(6, TaskY + 4, 72, 4, 0x564b);
-    label(15, TaskY + 10, "Start");
-    for (int i = 0; i < count; ++i) {
-        const int x = 86 + i * 86;
-        canvas.fillRoundRect(x + 2, TaskY + 3, 82, 22, 3, i == count - 1 ? Dark : 0x249f);
-        label(x + 6, TaskY + 10, shortcuts[windows[i].shortcut].name);
-    }
-    label(Width - 157, TaskY + 10, statusLine);
-    if (notice) label(440, 45, notice);
-    else if (windowLimit) label(440, 45, "Close a window first.");
-    if (menu) {
-        canvas.fillRect(0, MenuTop, 170, TaskY - MenuTop, Dark);
-        for (int i = 0; i < Count; ++i) {
-            const int y = MenuTop + 4 + i * 22;
-            if (i == selection) canvas.fillRect(4, y, 162, 22, Blue);
-            canvas.fillRect(10, y + 5, 11, 11, shortcuts[i].color);
-            label(29, y + 7, shortcuts[i].name);
+    dirty=statusDirty=false;noticeShown=notice;
+    if(!active() || layout.vga()){
+        wallpaper();
+        int cap=layout.capacity(),base=selection/cap*cap;
+        for(int n=0;n<cap && base+n<itemCount();++n){
+            int i=base+n,ext=i-Count-int(installedOffset);
+            if(i>=Count && (ext<0 || ext>=int(installedCount)))continue;
+            const auto &item=i<Count?shortcuts[i]:shortcuts[12];
+            const char *name=i<Count?item.name:installedNames[ext];
+            Rect r=layout.icon(n);
+            int size=std::min(layout.vga()?46:layout.width==320?31:42,r.h-18);
+            int x=r.x+(r.w-size)/2,y=r.y+std::max(2,(r.h-size-17)/2);
+            if(i==selection && !active()){
+                canvas.fillRoundRect(x-4,y-3,size+8,size+7,9,Blue);
+                canvas.drawRoundRect(x-4,y-3,size+8,size+7,9,Accent);
+            }
+            drawIcon(x,y,size,item);
+            uint16_t backdrop=backgroundAt(r.x+r.w/2,y+size+10);
+            caption({r.x+3,y+size+3,r.w-6,15},name,darkMode?White:Dark,backdrop,fmui::Center);
         }
     }
-    return true;
+    statusBar();
+    if(active())for(int i=layout.vga()?0:count-1;i<count;++i){
+        const Window &win=windows[i];if(win.minimized)continue;
+        controls(win,i==count-1);
+        if(i==count-1)activeClient(pixels);
+        else if(win.saved){
+            const int top=win.headerPage==win.page?uiHeaderHeight(480):0;
+            copyClient(win.saved,480,{0,top,480,320-top},layout.client(win.box));
+        }
+    }
+    taskbar();drawNotice(notice);return true;
 }
 
 void desktopTerminalEnter() {
     terminalLength = 0; terminalLine[0] = 0;
-    strcpy(terminalReply, "Freslest Terminal. Type help.");
+    terminalRows=0;appendTerminal("Freslest OS");appendTerminal("Type help for commands.");
     usbInputTextMode(true);
     drawTerminal();
 }
@@ -337,7 +544,8 @@ void desktopTerminalLoop() {
         terminalLine[terminalLength] = 0;
         changed = true;
     }
-    if (bOk.pressed()) {
+    if (bOk.pressed() || usbInputHit(tft.width()-68,tft.height()-61,60,26)) {
+        snprintf(terminalReply,sizeof(terminalReply),"> %.31s",terminalLine);appendTerminal(terminalReply);
         if (!strcmp(terminalLine, "help")) strcpy(terminalReply, "help  info  usb  vga");
         else if (!strcmp(terminalLine, "info"))
             snprintf(terminalReply, sizeof(terminalReply), "Freslest OS %s / ESP32-S3", esp_app_get_description()->version);
@@ -345,7 +553,7 @@ void desktopTerminalLoop() {
         else if (!strcmp(terminalLine, "vga")) {
             freslest_video_diagnostics(); strcpy(terminalReply, "VGA diagnostics sent to the serial port.");
         } else strcpy(terminalReply, "Unknown command. Type help.");
-        terminalLength = 0; terminalLine[0] = 0; changed = true;
+        appendTerminal(terminalReply);terminalLength = 0; terminalLine[0] = 0; changed = true;
     }
     if (changed) drawTerminal();
 }

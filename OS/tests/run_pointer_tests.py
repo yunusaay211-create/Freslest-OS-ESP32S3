@@ -6,6 +6,7 @@ while depth:depth+=(s[end]=='{')-(s[end]=='}');end+=1
 pre=r'''
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <algorithm>
@@ -23,6 +24,11 @@ bool desktopVisible(){return desktop;}bool desktopHasWindow(){return false;}
 bool desktopCompose(const uint16_t*,bool changed){return changed;}
 const uint16_t *desktopPixels(){return deskPixels;}
 static bool composite;static unsigned compositePresents;
+int desktopWidth(){return composite?640:480;}
+int desktopHeight(){return composite?480:320;}
+constexpr unsigned MALLOC_CAP_SPIRAM=1, MALLOC_CAP_8BIT=2;
+void *heap_caps_malloc(size_t bytes,unsigned){return std::malloc(bytes);}
+void heap_caps_free(void *p){std::free(p);}
 freslest_display_t freslest_video_output(){return composite?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;}
 bool freslest_video_rgb565(const uint16_t* p,int w,int h,bool swapped,bool cursor,int x,int y){assert(p&&w==480&&h==320);(void)swapped;(void)cursor;(void)x;(void)y;compositePresents++;return true;}
 struct Pointer{int x=240,y=160;bool visible=false;}usbPointer;
@@ -30,6 +36,7 @@ static uint16_t buffer[480*320],shadow[480*320],lcd[480*320];static uint16_t* pr
 static bool firstPresent=true,oldPointer=false,oldDesktop=false;static int oldX=0,oldY=0;
 struct Device{
  void fillRect(int x,int y,int w,int h,unsigned c){for(int yy=std::max(y,0);yy<std::min(y+h,320);yy++)for(int xx=std::max(x,0);xx<std::min(x+w,480);xx++)lcd[yy*480+xx]=c;}
+ void pushImage(int x,int y,int w,int h,const uint16_t *pixels){assert(x==0&&w==480&&pixels==buffer+y*w);pending.push_back({y,h});rows+=h;}
  std::vector<std::pair<int,int>> pending;
  int top=0,height=320;unsigned rows=0;void startWrite(){}void endWrite(){assert(pending.empty());}
  void waitDMA(){for(auto [y,h]:pending){

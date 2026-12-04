@@ -33,17 +33,26 @@ int main(){
  hostUsb.state=UsbStorageState::Error;hostUsb.revision++;filesLoop(9);bOk.pressedEdge=true;filesLoop(10);clear();assert(retries==2&&view==DISKS);
  hostPC=true;hostUsb.state=UsbStorageState::Disabled;hostUsb.revision++;filesLoop(11);bFire.pressedEdge=true;filesLoop(12);clear();assert(!hostPC&&modeSwitches==1);
  tft.w=480;desktopClient=true;filesEnter();
- assert(std::find(tft.words.begin(),tft.words.end(),"My Computer")!=tft.words.end());
- click(180,102);assert(view==LIST&&browser.count());
- click(27,98);assert(view==DISKS);
- click(180,102);click(182,92);assert(view==LIST&&!strcmp(browser.path(),"/games"));
+ assert(std::find(tft.words.begin(),tft.words.end(),"Internal")!=tft.words.end());
+ click(18,55);assert(view==LIST&&browser.count());
+ click(27,88);assert(view==DISKS);
+ click(18,55);click(25,125);assert(view==LIST&&!strcmp(browser.path(),"/games"));
  // The UI can leave during a read. A replaced disk must never receive the old request.
  filesEnter();hostUsb.state=UsbStorageState::Ready;++hostUsb.revision;filesLoop(20);
- deferFileWork=true;click(180,172);assert(filesBusy()&&queuedFileWork&&!usbLocks);
+ deferFileWork=true;click(210,58);assert(filesBusy()&&queuedFileWork&&!usbLocks);
  filesEnter();assert(view==DISKS);hostUsbRoot=secondMount.c_str();++hostUsb.revision;
  queuedFileWork(nullptr);filesLoop(21);assert(!filesBusy()&&view==DISKS&&!usbLocks&&!browser.count());
- deferFileWork=false;fileHeadroom=false;click(180,102);assert(!filesBusy()&&view==ERROR_VIEW);
+ deferFileWork=false;fileHeadroom=false;click(18,55);assert(!filesBusy()&&view==ERROR_VIEW);
  fileHeadroom=true;
+ testSd=true;sdRoot=secondMount.c_str();filesEnter();click(115,54);assert(onSd&&!onUsb&&view==LIST&&browser.count()==1);
+ click(25,125);assert(view==TEXT&&!strcmp(preview,"Second drive"));
+ testSd=false;filesLoop(2000);assert(view==DISKS&&!onSd&&disk==0);
+ tft.w=320;filesEnter();click(18,55);assert(view==LIST);click(25,125);assert(view==LIST);
+
+ auto big=root/"large";std::filesystem::create_directory(big);for(int i=0;i<311;++i)std::ofstream(big/("file"+std::to_string(i)))<<i;
+ std::string path=big.string();FileBrowser batch(path.c_str());assert(batch.refresh());
+ unsigned seen=batch.count();while(batch.hasNextBatch()){assert(batch.changeBatch(true));seen+=batch.count();}
+ assert(seen==311&&batch.offset()==256);assert(batch.changeBatch(false)&&batch.offset()==128);
  std::filesystem::remove_all(root);
  puts("PASS: actual Files UI C:/D: Disks, USB folders/text, hot removal during preview, replaced-drive root reset, USB-only confirmed delete, retry/eject/PC-role switch, internal ROM preservation and lock release; original actions/cancel/parent behavior");
 }

@@ -4,6 +4,7 @@
 #include "screen_host_platform.h"
 #else
 #include "usb_input.h"
+#include "src/freslest/party_link.h"
 #include <Arduino.h>
 #include <USB.h>
 #include <tusb.h>
@@ -25,7 +26,13 @@ bool active=false,wanted=false,stopping=false,nativeStarted=false;
 unsigned remote=0;
 uint32_t lastRequest=0,lastControl=0,sequence=0;
 unsigned divisor=1,diagnostics=0,owner=0,width=480,height=320;
-char command[2][96];unsigned used[2]{};bool overflow[2]{};
+#ifdef FRESLEST_SCREEN_HOST_TEST
+char command[2][96];
+#else
+char command[2][480], partyReply[512];
+size_t replyAt=0,replySize=0;
+#endif
+unsigned used[2]{};bool overflow[2]{};
 #ifndef FRESLEST_SCREEN_HOST_TEST
 uint16_t descriptor(uint8_t*dst,uint8_t*itf){
  uint8_t str=tinyusb_add_string_descriptor("Freslest PC Viewer");
@@ -69,6 +76,13 @@ int hexDigit(char c){
 }
 void handle(unsigned port){
  char*s=command[port];
+#ifndef FRESLEST_SCREEN_HOST_TEST
+ if(port && !active && !strncmp(s,"F3 ",3)){
+   partyLinkCommand(s,partyReply,sizeof(partyReply));
+   replySize=strlen(partyReply);replyAt=0;return;
+ }
+ if(port && partyLinkBusy())return;
+#endif
  if(!strcmp(s,"FS?")){
   if(active&&port==owner)return;
   char reply[64];snprintf(reply,sizeof(reply),"FSHELLO 2 %s %u %u\n",port?"NATIVE":"UART",width,height);sendText(port,reply);return;
@@ -110,7 +124,11 @@ void consume(unsigned port){
    else if(!port&&c=='i')diagnostics|=2;
    continue;
   }
-  if(c=='\n'){if(!overflow[port]){command[port][used[port]]=0;handle(port);}used[port]=0;overflow[port]=false;}
+  if(c=='\n'){if(!overflow[port]){command[port][used[port]]=0;handle(port);}used[port]=0;overflow[port]=false;
+#ifndef FRESLEST_SCREEN_HOST_TEST
+  if(port && replySize)return;
+#endif
+  }
   else if(c!='\r'){if(used[port]<sizeof(command[port])-1)command[port][used[port]++]=c;else overflow[port]=true;}
  }
 }
@@ -125,7 +143,20 @@ bool screenMirrorNativeBegin(){
  nativeStarted=true;return true;
 }
 void screenMirrorPoll(){
- consume(0);if(nativeStarted)consume(1);
+ consume(0);
+#ifndef FRESLEST_SCREEN_HOST_TEST
+ partyStoreTick(millis());
+ if(nativeStarted){
+   bool attached=tud_cdc_connected();
+   partyLinkPoll(attached);
+   if(!attached){replyAt=replySize=used[1]=0;overflow[1]=false;}
+   else if(replyAt<replySize){size_t sent=tud_cdc_write(partyReply+replyAt,replySize-replyAt);
+     replyAt+=sent;tud_cdc_write_flush();if(replyAt==replySize)replyAt=replySize=0;}
+   else consume(1);
+ }
+#else
+ if(nativeStarted)consume(1);
+#endif
  if(remote&&(uint32_t)(millis()-lastControl)>900u)releaseRemote();
  if(active&&((uint32_t)(millis()-lastRequest)>5000u||!connected(owner)))stopping=true;
  if(stopping&&!busy.load(std::memory_order_acquire)){

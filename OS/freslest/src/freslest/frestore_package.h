@@ -11,7 +11,8 @@ constexpr unsigned MaxLines = 20, LineBytes = 45;
 struct App {
     char id[25], name[35], developer[30], description[97];
     uint32_t version, size, assetSize;
-    uint8_t category, digest[32];
+    uint8_t category, digest[32], targetMask;
+    char minimumOs[20];
 };
 struct Card {
     char id[25], name[35];
@@ -19,6 +20,8 @@ struct Card {
     uint32_t assetSize;
     uint8_t assetDigest[32];
     unsigned count;
+    uint8_t category, targetMask;
+    char minimumOs[20];
     char lines[MaxLines][LineBytes + 1];
 };
 struct OsUpdate {
@@ -26,9 +29,9 @@ struct OsUpdate {
     uint32_t size;
     uint8_t digest[32];
 };
-enum Category : uint8_t { Tools, Education, Media, CategoryCount };
+enum Category : uint8_t { Tools, Education, Media, Games, CategoryCount };
 
-bool parseCatalog(const char *data, size_t size, const char *key, App (&apps)[MaxApps], unsigned &count);
+bool parseCatalog(const char *data, size_t size, const char *key, App (&apps)[MaxApps], unsigned &count, unsigned *page = nullptr, unsigned *pages = nullptr);
 bool parseCard(const char *data, size_t size, const char *key, Card &card);
 bool matches(const char *data, size_t size, const App &app);
 bool validId(const char *id);
