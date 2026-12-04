@@ -1,7 +1,9 @@
-"""Build the Windows installer and profile-matched OS and Doom USB updates."""
+"""Build the Windows and USB releases with the same CPython 3.11 as the installer."""
 import argparse
 import hashlib
+import importlib.util
 import json
+import marshal
 from pathlib import Path
 import struct
 import sys
@@ -12,11 +14,12 @@ import zlib
 from check_windows_archive import check_archive
 from make_doom_update_zip import DOOM_PROJECT, DOOM_SLOT_SIZE, OS_PROJECT, OS_SLOT_SIZE, _manifest, _write_package, checked_image
 from repack_doom_installer import Entry, read_archive, write_archive
-from repack_update_installer import PROFILES, _verify_payload
+from repack_update_installer import PROFILES, REPORT, _verify_payload
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
 from payload import ITEMS, validated_payload
+from release_version import OS_VERSION
 
 INSTALLER = "Freslest Installer.exe"
 VIEWER = "Freslest USB Viewer.exe"
@@ -24,9 +27,11 @@ OFFICIAL = {
     INSTALLER: "ea734ab826fae14b17ab359d082fa1f4994de035d79dfa03632d87dd3b859df7",
     VIEWER: "4b20e6a50dc26478b34997a2f0ccb9949f9dbcc91cfa8c8f48fae25dd31173c6",
 }
+# The immediately prior FMUI package and its original Windows base share one runtime.
+FMUI_INSTALLER_SHA = "34fb6c4d44dbba7607e49578a1094cd1054c264cbe6ed36b45b22bc28115342d"
 UPDATE = {"ili9488": "OS88.ZIP", "ili9341": "OS41.ZIP", "vga": "OSVGA.ZIP"}
 DOOM_UPDATE = {"ili9488": "DOOM88.ZIP", "ili9341": "DOOM41.ZIP", "vga": "DOOMVGA.ZIP"}
-WINDOWS_GUIDE = """Freslest OS 1.5 · FMUI ve Fres3Party · Windows x64
+WINDOWS_GUIDE = f"""Freslest OS {OS_VERSION} · FMUI ve Fres3Party · Windows x64
 
 İlk kurulum
 1. ZIP'i çıkar ve Freslest Installer.exe dosyasını aç.
@@ -36,10 +41,11 @@ WINDOWS_GUIDE = """Freslest OS 1.5 · FMUI ve Fres3Party · Windows x64
 
 Games > Doom > Start Doom oyunu seçtiğin dahili ekran veya VGA çıkışında açar. Tam kurulum seçilen profilin yedi bölümünü yazar. Bunlara dahili dosya sistemi ve Doom imajı da dahildir. Mevcut A/B kurulumunda kişisel dosyalar ve uygulamalar için ayrı USB Updates paketini kullan. USB Viewer isteğe bağlıdır. SD Sound Install ayrı bir işlemdir.
 
+Wi-Fi ile OS güncelleme sayfası: https://freslest-updates.cladthrush8.chatgpt.site/
 Fres3Party: https://fres3party.cladthrush8.chatgpt.site/
 Wi-Fi ile mağazayı doğrudan cihazda açabilirsin. PC'den mağaza bağlantısı için Fres3Party > USB > Enable USB transfer yolunu seç; kart yeniden başladıktan sonra native USB/OTG portunu ve sitedeki Connect device düğmesini kullan.
 """
-UPDATE_GUIDE = """Freslest OS 1.5 · USB üzerinden A/B güncellemesi
+UPDATE_GUIDE = f"""Freslest OS {OS_VERSION} · USB üzerinden A/B güncellemesi
 
 Mevcut Freslest A/B v2 kurulumunu güncellemek için bu dış ZIP'i bilgisayarda aç. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala.
 ILI9488 (480 × 320)     OS88.ZIP ve DOOM88.ZIP
@@ -65,28 +71,61 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
+def update_version_module(pyz):
+    """Compile release_version for the bundled Python and retain all other module bodies."""
+    require(pyz[:4] == b"PYZ\0" and pyz[4:8] == importlib.util.MAGIC_NUMBER,
+            "Run the packager with CPython 3.11, matching the Windows installer")
+    table_offset, = struct.unpack_from("!I", pyz, 8)
+    table = marshal.loads(pyz[table_offset:])
+    module, start, length = dict(table)["release_version"]
+    old_code = marshal.loads(zlib.decompress(pyz[start:start + length]))
+    require(module == 0 and old_code.co_filename == "release_version.py", "Unexpected installer version module")
+    code = compile((ROOT / "installer/release_version.py").read_bytes(), old_code.co_filename, "exec", optimize=0)
+    new = zlib.compress(marshal.dumps(code), 9)
+    difference = len(new) - length
+    indices = []
+    for name, (kind, offset, size) in table:
+        if name == "release_version":
+            size = len(new)
+        elif offset > start:
+            offset += difference
+        indices.append((name, (kind, offset, size)))
+    result = bytearray(pyz[:start] + new + pyz[start+length:table_offset] + marshal.dumps(indices))
+    struct.pack_into("!I", result, 8, table_offset + difference)
+    return bytes(result)
+
+
 def pack(source, profiles, output):
     output.mkdir(parents=True, exist_ok=True)
     images = {p: checked_image(profiles / p / (OS_PROJECT + ".bin"), OS_PROJECT, OS_SLOT_SIZE, profile=p)
               for p in PROFILES}
     doom = {p: checked_image(profiles / p / (DOOM_PROJECT + ".bin"), DOOM_PROJECT, DOOM_SLOT_SIZE, profile=p)
             for p in PROFILES}
-    for name, digest in OFFICIAL.items():
-        require(sha((source / name).read_bytes()) == digest, "Unexpected base release: " + name)
+    require(sha((source / INSTALLER).read_bytes()) in {OFFICIAL[INSTALLER], FMUI_INSTALLER_SHA},
+            "Unexpected base release: " + INSTALLER)
+    require(sha((source / VIEWER).read_bytes()) == OFFICIAL[VIEWER], "Unexpected base release: " + VIEWER)
     check_archive(source / INSTALLER, require_sd_audio=True)
     prefix, version, library, before = read_archive(source / INSTALLER)
     pe = struct.unpack_from("<I", prefix, 0x3c)[0]
     require(prefix[pe:pe+6] == b"PE\0\0\x64\x86", "Expected Windows AMD64 PE")
     originals = {entry.name: entry for entry in before}
     manifests = _verify_payload(originals)
-    replaced = {}
+    replaced = {"PYZ.pyz": update_version_module(originals["PYZ.pyz"].unpack())}
+    report = {
+        "release_version": OS_VERSION, "method": "ESP-IDF source build", "profiles": {},
+        "legacy_root_payload": json.loads(originals[REPORT].unpack()),
+    }
     for profile, image in images.items():
         parent = "firmware\\" + profile + "\\"
+        info = report["profiles"][profile] = {}
         for project, binary in ((OS_PROJECT, image), (DOOM_PROJECT, doom[profile])):
             name = project + ".bin"
-            manifests[profile]["firmware/" + name] = sha(binary)
+            info[name] = {"version": binary[48:80].split(b"\0", 1)[0].decode("ascii"),
+                          "bytes": len(binary), "sha256": sha(binary)}
+            manifests[profile]["firmware/" + name] = info[name]["sha256"]
             replaced[parent + name] = binary
         replaced[parent + "SHA256.json"] = (json.dumps(manifests[profile], indent=2) + "\n").encode()
+    replaced[REPORT] = (json.dumps(report, indent=2) + "\n").encode()
     entries = []
     for entry in before:
         if entry.name in replaced:
@@ -109,9 +148,9 @@ def pack(source, profiles, output):
                     ("firmware/" + project + ".bin", binary),
                 ])
                 update_members.append((path.name, path.read_bytes()))
-        updates = write_zip(tmp / "Freslest_OS_1.5_USB_Updates.zip", [
+        updates = write_zip(tmp / f"Freslest_OS_{OS_VERSION}_USB_Updates.zip", [
             *update_members, ("KURULUM.txt", text_bytes(UPDATE_GUIDE))])
-        bundle = write_zip(tmp / "Freslest_OS_1.5_Windows_Installer.zip", [
+        bundle = write_zip(tmp / f"Freslest_OS_{OS_VERSION}_Windows_Installer.zip", [
             (INSTALLER, windows.read_bytes()), (VIEWER, (source / VIEWER).read_bytes()),
             ("KURULUM.txt", text_bytes(WINDOWS_GUIDE))])
         # Reopen the final ZIP, then the embedded executable. Verify even the
@@ -137,7 +176,7 @@ def pack(source, profiles, output):
             dest.mkdir(parents=True)
             for name in [item[1] for item in ITEMS] + ["SHA256.json"]:
                 (dest / name).write_bytes(final["firmware\\" + profile + "\\" + name].unpack())
-            verified = validated_payload(dest.parent, "en", profile, expected_version="1.5")
+            verified = validated_payload(dest.parent, "en", profile, expected_version=OS_VERSION)
             require([a[0] for a in verified] == [i[0] for i in ITEMS], "Incorrect flash addresses")
             require((dest / "freslest_os_s3.bin").read_bytes() == image, "Incorrect OS image")
             require((dest / (DOOM_PROJECT + ".bin")).read_bytes() == doom[profile], "Incorrect Doom image")

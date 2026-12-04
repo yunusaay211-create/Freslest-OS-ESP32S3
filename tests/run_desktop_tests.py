@@ -190,7 +190,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                         "-fno-pie", "-no-pie", f"-DFRESLEST_LCD_WIDTH={width}", f"-DFRESLEST_LCD_HEIGHT={height}", "-I", root / "OS/freslest",
                         "-I", root / "shared_components/freslest_video/include",
-                        "-I", root / "OS/freslest/src/freslest", path, "-o", exe], check=True)
+                        "-I", root / "OS/freslest/src/freslest", path, root / "OS/freslest/src/freslest/fmui_atlas.cpp", "-lz", "-o", exe], check=True)
         for display in ("vga","lcd"):
             subprocess.run([exe,display], check=True, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
 print("PASS: FMUI desktop VGA, both LCD models, client coordinates, installed routes, minimize, focus and close")

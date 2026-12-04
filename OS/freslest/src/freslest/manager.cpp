@@ -200,7 +200,7 @@ void dashboard(uint32_t now,bool full){
     line(1,12+w+2,Y(81),w-8,msg);
     snprintf(msg,sizeof(msg),"%u MiB chip",unsigned(ESP.getFlashChipSize()/1048576));line(2,12+2*(w+2),Y(81),w-8,msg);
     auto v=fres3Volume(0);
-    if(v.mounted)snprintf(msg,sizeof(msg),"Internal volume %llu / %llu KiB free",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
+    if(v.mounted)snprintf(msg,sizeof(msg),"Internal files: %llu KiB free of %llu",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
     else strcpy(msg,"Internal volume unavailable");
     line(3,8,Y(126),tft.width()-16,msg);
     snprintf(msg,sizeof(msg),"Uptime %lu s   Profile %s",(unsigned long)(now/1000),boost::name(boost::effective()));line(4,8,Y(146),tft.width()-16,msg);
@@ -214,10 +214,12 @@ void storagePage(){
     int w=(tft.width()-16)/3;
     for(unsigned i=0;i<3;++i){int x=8+i*w;box(x,Y(38),w-2,Y(28),volume==i?Focus:Panel);label(x+6,Y(48),volumes[i]);}
     auto v=fres3Volume(volume);char text[80];
-    snprintf(text,sizeof(text),"%s: %s",volumes[volume],v.mounted?"Mounted":"Unavailable");label(8,Y(78),text,v.mounted?Green:Muted);
+    if(volume==0)snprintf(text,sizeof(text),"Flash chip: %u MiB",unsigned(ESP.getFlashChipSize()/1048576));
+    else snprintf(text,sizeof(text),"%s: %s",volumes[volume],v.mounted?"Mounted":"Unavailable");
+    label(8,Y(78),text,v.mounted?Green:Muted);
     if(v.mounted){
-        snprintf(text,sizeof(text),"%llu / %llu KiB free",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
-    }
+        snprintf(text,sizeof(text),"Files: %llu KiB free of %llu KiB",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
+    }else if(volume==0)label(8,Y(98),"File storage unavailable",Muted);
     snprintf(text,sizeof(text),"Fres3Party: %.28s",fres3Connection());label(8,Y(119),text);
     snprintf(text,sizeof(text),"%.30s   %u%%",fres3Activity(),fres3Progress());label(8,Y(138),text,Muted);
     party::Item items[VolumeRows+1]{};

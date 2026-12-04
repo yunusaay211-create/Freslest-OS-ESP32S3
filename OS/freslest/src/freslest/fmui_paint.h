@@ -31,50 +31,64 @@ inline int readGlyph(const char *&at){
         if(code==extraChars[i])return 95+i;
     return '?'-32;
 }
-inline int textWidth(const char *s,int scale=1){
+extern uint8_t masks[MaskBytes];
+bool prepareAtlas();
+
+inline int textWidth(const char *s){
     int w=0;
-    while(*s)w+=(metrics[readGlyph(s)]>>12)*scale;
+    while(*s)w+=metrics[readGlyph(s)]>>12;
     return w;
 }
+inline int coverage(const uint8_t *mask, int index){
+    return (mask[index>>1] >> ((index&1)?0:4)) & 7;
+}
+inline void palette(uint16_t (&colors)[8],uint16_t bg,uint16_t fg){
+    for(int i=0;i<8;++i)colors[i]=mix(bg,fg,i,7);
+}
 template<class Surface>
-void stamp(Surface &surface,int x,int y,int w,int h,const uint8_t *mask,const uint16_t *colors,int scale){
+void stamp(Surface &surface,int x,int y,int w,int h,const uint8_t *mask,const uint16_t *colors){
     for(int row=0;row<h;++row){
         int start=0,prev=0;
         for(int col=0;col<=w;++col){
-            int index=row*w+col;
-            int alpha=col==w?0:(mask[index/4]>>(6-(index%4)*2))&3;
+            int alpha=col==w?0:coverage(mask,row*w+col);
             if(alpha==prev)continue;
-            if(prev)surface.fillRect(x+start*scale,y+row*scale,(col-start)*scale,scale,colors[prev]);
+            if(prev)surface.fillRect(x+start,y+row,col-start,1,colors[prev]);
             start=col;prev=alpha;
         }
     }
 }
-// Text is measured with the very same advances used to paint it. The final
-// glyph is a real ellipsis and each caller supplies a disjoint pixel rectangle.
 template<class Surface>
-void text(Surface &surface,Rect r,const char *s,uint16_t fg,uint16_t bg,Align align=Left,int scale=1){
-    if(!s || !*s || r.h<FaceHeight*scale || r.w<=0)return;
-    int width=textWidth(s,scale);
+void wordmark(Surface &surface,Rect r,Wordmark word,uint16_t fg,uint16_t bg,Align align=Left){
+    if(r.w<word.width || r.h<word.height)return;
+    int x=r.x+(align==Center?(r.w-word.width)/2:0);
+    uint16_t colors[8];palette(colors,bg,fg);
+    stamp(surface,x,r.y+(r.h-word.height)/2,word.width,word.height,masks+word.offset,colors);
+}
+// The same glyph advances measure and paint each disjoint label rectangle.
+template<class Surface>
+void text(Surface &surface,Rect r,const char *s,uint16_t fg,uint16_t bg,Align align=Left){
+    if(!s || !*s || r.h<FaceHeight || r.w<=0)return;
+    int width=textWidth(s);
     const int ell=95+sizeof(extraChars)/sizeof(extraChars[0])-1;
     bool overflow=width>r.w;
     const char *end=s;
     if(overflow){
-        width=(metrics[ell]>>12)*scale;
+        width=metrics[ell]>>12;
         if(width>r.w)return;
         while(*end){
-            const char *next=end;int step=(metrics[readGlyph(next)]>>12)*scale;
+            const char *next=end;int step=metrics[readGlyph(next)]>>12;
             if(width+step>r.w)break;
             width+=step;end=next;
         }
     }
     int x=r.x+(align==Center?(r.w-width)/2:align==Right?r.w-width:0);
-    int y=r.y+(r.h-FaceHeight*scale)/2;
-    const uint16_t colors[]={bg,mix(bg,fg,1,3),mix(bg,fg,2,3),fg};
+    int y=r.y+(r.h-FaceHeight)/2;
+    uint16_t colors[8];palette(colors,bg,fg);
     while(*s){
         bool last=overflow && s==end;
         int idx=last?ell:readGlyph(s), advance=metrics[idx]>>12;
-        stamp(surface,x,y,advance,FaceHeight,face+(metrics[idx]&4095),colors,scale);
-        x+=advance*scale;
+        stamp(surface,x,y,advance,FaceHeight,masks+FaceOffset+(metrics[idx]&4095)*(FaceHeight/2),colors);
+        x+=advance;
         if(last)break;
     }
 }

@@ -55,8 +55,8 @@ const char *noticeShown=nullptr;
 char statusLine[60]="";
 lgfx::LGFX_Sprite canvas;
 
-void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui::Align align=fmui::Left,int scale=1){
-    fmui::text(static_cast<lgfx::LGFXBase&>(canvas),box,value,fg,bg,align,scale);
+void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui::Align align=fmui::Left){
+    fmui::text(static_cast<lgfx::LGFXBase&>(canvas),box,value,fg,bg,align);
 }
 bool fullScreen(AppId page) {
     switch (page) {
@@ -256,7 +256,7 @@ void desktopBegin() {
     if(freslest_video_output()!=FRESLEST_DISPLAY_VGA)layout={FRESLEST_LCD_WIDTH,FRESLEST_LCD_HEIGHT};
     canvas.setPsram(true);
     canvas.setColorDepth(16);
-    ready = canvas.createSprite(layout.width, layout.height) != nullptr;
+    ready = fmui::prepareAtlas() && canvas.createSprite(layout.width, layout.height) != nullptr;
     if (ready) {
         canvas.setTextWrap(false);
         canvas.setSwapBytes(false);
@@ -327,48 +327,78 @@ void desktopUpdate(uint32_t now) {
 
 namespace {
 const Shortcut &windowIcon(const Window &win){return shortcuts[win.shortcut<Count?win.shortcut:12];}
+// The sprite stores RGB565 in display byte order. Drawing in place preserves
+// the real wallpaper underneath translucent corner and letter edges.
+uint16_t *scanline(int y){
+    return static_cast<uint16_t *>(canvas.getBuffer())+layout.width*y;
+}
+uint16_t backgroundAt(int x,int y){
+    return __builtin_bswap16(scanline(y)[x]);
+}
+int iconCoverage(const uint8_t *mask,int fx,int fy){
+    int index=(fy>>4)*fmui::GlyphSize+(fx>>4);
+    int tx=fx&15,ty=fy&15;
+    auto sampleRow=[&](int i){
+        return (16-tx)*fmui::coverage(mask,i)+tx*fmui::coverage(mask,i+1);
+    };
+    return ((16-ty)*sampleRow(index)+ty*sampleRow(index+fmui::GlyphSize)+128)>>8;
+}
 void drawIcon(int x,int y,int size,const Shortcut &item){
-    const uint16_t top=fmui::mix(item.color,White,1,5),bottom=fmui::mix(item.color,Dark,1,3);
+    const uint16_t top=fmui::mix(item.color,White,1,4),bottom=fmui::mix(item.color,Dark,2,5);
     const int radius=std::max(4,size/4);
-    canvas.fillRoundRect(x,y+1,size,size,radius,fmui::mix(bottom,Dark,1,2));
-    for(int row=0;row<size-1;++row){
-        int edge=std::min(row,size-2-row),inset=0;
-        if(edge<radius){
-            int dy=radius-edge-1;
-            while((radius-inset)*(radius-inset)+dy*dy>radius*radius)++inset;
-        }
-        canvas.fillRect(x+inset,y+row,size-2*inset,1,fmui::mix(top,bottom,row,size-1));
-    }
-    int extent=std::max(10,(size*3+2)/5),left=x+(size-extent)/2,up=y+(size-extent)/2;
-    const uint8_t *glyph=fmui::icons+item.icon*fmui::GlyphSize*fmui::GlyphSize/4;
-    const uint16_t shades[]={0,fmui::mix(item.color,White,1,3),fmui::mix(item.color,White,2,3),White};
-    for(int j=0;j<extent;++j){
-        int start=0,last=0,srcY=j*fmui::GlyphSize/extent;
-        for(int i=0;i<=extent;++i){
-            int ix=srcY*fmui::GlyphSize+i*fmui::GlyphSize/extent;
-            int alpha=i==extent?0:(glyph[ix/4]>>(6-2*(ix%4)))&3;
-            if(alpha==last)continue;
-            if(last)canvas.fillRect(left+start,up+j,i-start,1,shades[last]);
-            last=alpha;start=i;
+    const int extent=std::max(10,(size*3+2)/5),origin=(size-extent)/2;
+    const uint8_t *glyph=fmui::masks+item.icon*fmui::GlyphSize*fmui::GlyphSize/2;
+    // All shell tiles are at most 46 px (28 px of glyph ink).
+    uint16_t axis[28];
+    for(int i=0;i<extent;++i)
+        axis[i]=std::clamp((2*i+1)*fmui::GlyphSize*8/extent-8,0,(fmui::GlyphSize-1)*16-1);
+    for(int row=0;row<size;++row){
+        uint16_t base=fmui::mix(top,bottom,row,size-1);
+        uint16_t rim=fmui::mix(base,row<size/2?White:Dark,1,5);
+        uint16_t shades[8];fmui::palette(shades,base,White);
+        int edgeY=std::min(row,size-1-row),dy=std::max(0,radius-edgeY);
+        uint16_t *out=scanline(y+row)+x;
+        for(int col=0;col<size;++col){
+            int edgeX=std::min(col,size-1-col),dx=std::max(0,radius-edgeX);
+            int distance=dx*dx+dy*dy,edge=radius*radius+radius-distance;
+            if(edge<=0)continue;
+            uint16_t color=base;
+            if(edgeX==0 || edgeY==0 || distance>(radius-1)*(radius-1)){
+                color=edge>=2*radius?rim:fmui::mix(__builtin_bswap16(out[col]),rim,edge,2*radius);
+            }else if(row>=origin && row<origin+extent && col>=origin && col<origin+extent){
+                color=shades[iconCoverage(glyph,axis[col-origin],axis[row-origin])];
+            }
+            out[col]=__builtin_bswap16(color);
         }
     }
 }
 void wallpaper(){
     int w=layout.width,top=layout.status(),h=layout.task()-top;
-    uint16_t a=darkMode?fmui::rgb(0x13263d):fmui::rgb(0xdcebf4);
-    uint16_t b=darkMode?fmui::rgb(0x25455c):fmui::rgb(0xa5c9dd);
-    uint16_t c=darkMode?fmui::rgb(0x396d80):fmui::rgb(0x8bb4cf);
+    uint16_t low=darkMode?fmui::rgb(0x11253d):fmui::rgb(0xe2eff6);
+    uint16_t high=darkMode?fmui::rgb(0x508698):fmui::rgb(0x80aec9);
+    uint16_t tones[64];
+    for(int i=0;i<64;++i)tones[i]=__builtin_bswap16(fmui::mix(low,high,i,63));
+    const int step=65536/w;
     for(int row=0;row<h;++row){
-        int bend=std::clamp(w+ w/5-row*w/h-row*row/(h*3),0,w);
-        int edge=std::min(w,bend+w/5+row/4);
-        uint16_t base=fmui::mix(a,b,row,h);
-        canvas.fillRect(0,top+row,bend,1,base);
-        if(edge>bend)canvas.fillRect(bend,top+row,edge-bend,1,fmui::mix(base,c,row,h*3));
-        if(w>edge)canvas.fillRect(edge,top+row,w-edge,1,fmui::mix(base,c,row,h));
+        int level=row*24/h;
+        int ridge=w+w/6-row*w/(2*h)-(row*row/h)*w/h;
+        int phase=-ridge*step;
+        uint16_t *out=scanline(top+row);
+        for(int col=0;col<w;++col,phase+=step){
+            int t=phase>>8;
+            // Light gathers on the near lip of a curved fold, then fades
+            // into a second blue plane on its far side.
+            int fold=t<0?std::max(0,28+(t>>1)):std::min(35,6+(t>>2));
+            out[col]=tones[level+fold];
+        }
     }
     if(layout.vga()){
-        caption({w/2-30,top+h/2-26,155,30},"FMUI",darkMode?fmui::rgb(0xbad5df):Dark,b,fmui::Center,2);
-        caption({w/2-30,top+h/2+4,155,18},"Freslest OS 1.5",darkMode?fmui::rgb(0x9bb8c7):Dark,b,fmui::Center);
+        int x=w/2+47,y=top+h/2;
+        uint16_t bg=backgroundAt(x,y);
+        fmui::wordmark(static_cast<lgfx::LGFXBase&>(canvas),{x-77,y-26,155,30},fmui::FMUIMark,
+                       darkMode?fmui::rgb(0xd1e7ef):Dark,bg,fmui::Center);
+        char version[48];snprintf(version,sizeof(version),"Freslest OS %s",esp_app_get_description()->version);
+        caption({x-77,y+4,155,18},version,darkMode?fmui::rgb(0xb2cdd8):Dark,bg,fmui::Center);
     }
 }
 void statusBar(){
@@ -481,7 +511,7 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
                 canvas.drawRoundRect(x-4,y-3,size+8,size+7,9,Accent);
             }
             drawIcon(x,y,size,item);
-            uint16_t backdrop=darkMode?fmui::rgb(0x1e3c51):fmui::rgb(0xb2cede);
+            uint16_t backdrop=backgroundAt(r.x+r.w/2,y+size+10);
             caption({r.x+3,y+size+3,r.w-6,15},name,darkMode?White:Dark,backdrop,fmui::Center);
         }
     }

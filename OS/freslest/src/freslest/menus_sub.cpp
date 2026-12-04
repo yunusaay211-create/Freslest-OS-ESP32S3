@@ -94,7 +94,9 @@ void drawGameMenuFull(){
         if(selected)tft.fillRoundRect(r.x+2,r.y+5,3,r.h-10,1,doom?fmui::rgb(0xe7aa69):TH().accent);
         const char *name=i<GAME_COUNT?GAME_ITEMS[i]:gameNames[slot];
         int titleH=doom?r.h*3/5:r.h;
-        fmui::text(tft,{r.x+13,r.y+1,r.w-90,titleH},name,ink,bg,fmui::Left,doom?2:1);
+        fmui::Rect title{r.x+13,r.y+1,r.w-90,titleH};
+        if(doom)fmui::wordmark(tft,title,fmui::DoomMark,ink,bg);
+        else fmui::text(tft,title,name,ink,bg);
         if(doom)fmui::text(tft,{r.x+14,r.y+titleH-1,r.w-90,r.h-titleH},"PrBoom",fmui::rgb(0xe0c4af),bg);
         int x=r.x+r.w-59,y=r.y+(r.h-21)/2;
         uint16_t action=doom?fmui::rgb(0x75504c):bg;

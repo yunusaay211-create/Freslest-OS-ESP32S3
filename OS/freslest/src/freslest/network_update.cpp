@@ -160,6 +160,13 @@ void text(int y, const char *message) {
 
 bool active() { return page == Page::Checking || page == Page::Installing || page == Page::FetchKey; }
 
+void readPublisher() {
+    if (!frestoreReadTrust(trust)) {
+        trust = {"https://freslest-updates.cladthrush8.chatgpt.site",
+                 "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELR/vsepmjVTyjgUT6B8u83em1MPpCQRySypcxrYr/S4eDK4WxSDDJg88YgoJATx0iXIQ4v4r0WZrd4K7/yg6AQ=="};
+    }
+}
+
 void draw() {
     tft.fillScreen(TH().bg);
     drawHeader("Wi-Fi Update");
@@ -202,7 +209,8 @@ void draw() {
 }
 
 void start(bool installing, bool pairing=false) {
-    if (!pairing && (!frestoreReadTrust(trust) || !frestore::fingerprint(trust.key, fingerprint))) {
+    if (!pairing) readPublisher();
+    if (!pairing && !frestore::fingerprint(trust.key, fingerprint)) {
         fail("Select Publisher to set your OS update source.");
         page = Page::Error;
     } else if (WiFi.status() != WL_CONNECTED) {
@@ -274,8 +282,8 @@ void networkUpdateLoop() {
         if(page==Page::ConfirmKey){page=Page::Ready;draw();return;}
         if (!desktopCloseModal()) enterApp(APP_APPS);
     } else if(page!=Page::ConfirmKey && (bFire.pressed() || usbInputHit(178,tft.height()-60,125,27))){
-        frestoreReadTrust(trust);candidate={};page=Page::Source;
-        textEntryBegin("OS update publisher",trust.origin[0]?trust.origin:"https://",sizeof(candidate.origin)-1);
+        readPublisher();candidate={};page=Page::Source;
+        textEntryBegin("OS update publisher",trust.origin,sizeof(candidate.origin)-1);
     } else if (bOk.pressed() || usbInputHit(20, tft.height() - 60, 154, 27)) {
         if(page==Page::ConfirmKey){
             nvs_handle_t handle;bool saved=false;

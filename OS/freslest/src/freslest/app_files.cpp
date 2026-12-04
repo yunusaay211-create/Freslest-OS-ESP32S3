@@ -157,7 +157,8 @@ void draw() {
     return;
   }
   if(onUsb)snprintf(text,sizeof(text),"D: USB drive | FAT16/FAT32");
-  else snprintf(text, sizeof(text), "C: Internal flash | %u / %u KB used",
+  else if(onSd)snprintf(text, sizeof(text), "SD Card");
+  else snprintf(text, sizeof(text), "Internal files | %u / %u KiB used",
            (unsigned)(used / 1024), (unsigned)(total / 1024));
   label(contentX, 48, text);
   snprintf(text, sizeof(text), "%c:%.*s",onUsb?'D':'C',sidebar?49:70,browser.path());

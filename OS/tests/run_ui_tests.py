@@ -70,6 +70,7 @@ void actualMenuPointer(){uint32_t now=0;
 test=r'''
 static void edges(){bOk.edge=bUp.edge=bDown.edge=bLeft.edge=bRight.edge=bBack.edge=false;bOk.pressedEdge=false;}
 int main(){
+ assert(fmui::prepareAtlas());
  bOk={true,true};taskSwitcherHandle(100);edges();taskSwitcherHandle(749);assert(!taskView);
  taskSwitcherHandle(750);assert(taskView&&taskInputConsumed&&switcherDraws==1);
  taskSwitcherHandle(3000);assert(taskView&&!entered);
@@ -117,5 +118,5 @@ int main(){
 code=prelude+enum+'\n'+globals+function(source,'static void removeTaskAt(')+'\n'+function(source,'void taskSwitcherHandle(')+'\n'+appitems+'\n'+function(menus,'int __appsMenuRowAt(')+'\n'+items+'\n'+settings_menu+'\n'+pointer+test
 p=build/'ui_actual.cpp';p.write_text(code)
 binary=build/'test_ui_actual'
-subprocess.run(['g++','-std=c++17','-Werror=misleading-indentation','-g','-fsanitize=address,undefined','-I'+str(app),str(p),'-o',str(binary)],check=True)
+subprocess.run(['g++','-std=c++17','-Werror=misleading-indentation','-g','-fsanitize=address,undefined','-I'+str(app),str(p),str(app/'fmui_atlas.cpp'),'-lz','-o',str(binary)],check=True)
 subprocess.run([str(binary)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
