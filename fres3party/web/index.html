@@ -8,7 +8,12 @@
 <form id="search-form" role="search"><label for="search">Search applications</label><div class="row"><input type="search" id="search" placeholder="Name or application ID"><button>Search</button></div></form>
 <div id="cards" class="cards" aria-live="polite"></div><div class="pager"><button id="prev">Previous</button><output id="page"></output><button id="next">Next</button></div></section>
 <section id="device" hidden><h1>Device manager</h1><p id="device-state">Connect the native USB/OTG port to view this device.</p><div id="metrics" class="metrics"></div><h2>Installed applications</h2><div id="installed"></div><button id="refresh-device">Refresh device</button></section>
-<section id="publish" hidden><h1>Publish an app</h1><form id="publish-form"><label>Application ZIP<input type="file" name="package" required accept=".zip"></label>
+<section id="publish" hidden><h1>Publish an app</h1>
+<div class="publisher-account"><p id="account-status" role="status">Checking publisher account…</p>
+<a id="publisher-login" class="button" href="/signin-with-chatgpt?return_to=%2F%23publish" target="_top" hidden>Sign in with ChatGPT</a>
+<div id="publisher-profile" hidden><label>Your publisher ID <input id="publisher-id" readonly></label>
+<a href="/signout-with-chatgpt?return_to=%2F%23publish" target="_top">Sign out</a></div></div>
+<div id="publisher-tools" hidden><form id="publish-form"><label>Application ZIP<input type="file" name="package" required accept=".zip"></label>
 <p>Use a Freslest card manifest and its assets. You can review and edit release details before publishing.</p>
 <fieldset id="metadata" disabled><legend>Release details</legend>
 <div class="grid"><label>Application name<input name="name" maxlength="34"></label><label>Developer<input name="developer" maxlength="29"></label>
@@ -17,9 +22,13 @@
 <label>Icon (PNG)<input type="file" name="icon" accept="image/png"></label></div>
 <label>Description<textarea name="description" maxlength="96"></textarea></label><label>Update notes<textarea name="release_notes" maxlength="512"></textarea></label>
 <label>Screenshots (up to four PNGs)<input type="file" name="screens" accept="image/png" multiple></label></fieldset>
-<label>Existing application owner token<input name="owner" type="password" autocomplete="off"></label><button id="publish-btn" class="accent" disabled>Publish release</button>
+<label>Legacy owner token (only to claim a previously published app)<input name="owner" type="password" autocomplete="off"></label><button id="publish-btn" class="accent" disabled>Publish release</button>
 </form><div id="receipt" role="status"></div>
-<details><summary>Withdraw a published app</summary><form id="withdraw"><label>Application ID<input name="id" required></label><label>Owner token<input name="token" type="password" required autocomplete="off"></label><button>Withdraw app</button></form></details></section>
+<details><summary>Withdraw a published app</summary><form id="withdraw"><label>Application ID<input name="id" required></label><label>Legacy owner token (if unclaimed)<input name="token" type="password" autocomplete="off"></label><button>Withdraw app</button></form></details>
+<details id="publisher-admin" hidden><summary>Manage unlimited publishers</summary>
+<form id="privilege-form"><label>Publisher ID<input name="publisher" required pattern="f3-[a-f0-9]{64}" autocomplete="off"></label>
+<div class="row"><button name="grant" value="yes">Grant unlimited publishing</button>
+<button name="grant" value="no">Revoke unlimited publishing</button></div></form></details></div></section>
 <section id="transfer" hidden><h2>Installation manager</h2><p id="transfer-status" role="status"></p><progress id="progress" max="100" value="0"></progress><p id="speed"></p><button id="cancel" hidden>Cancel transfer</button></section>
 <p id="feedback" role="status"></p></main></div>
 <dialog id="details"><div class="heading"><h2 id="detail-title"></h2><button id="close" aria-label="Close">×</button></div><div id="detail-body"></div><div id="targets"></div><div class="row" id="actions"></div></dialog>

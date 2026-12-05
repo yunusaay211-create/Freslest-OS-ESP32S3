@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import importlib.util
+import io
 import json
 import marshal
 from pathlib import Path
@@ -95,7 +96,7 @@ def update_version_module(pyz):
     return bytes(result)
 
 
-def pack(source, profiles, output):
+def pack(source, profiles, output, previous_usb=None):
     output.mkdir(parents=True, exist_ok=True)
     images = {p: checked_image(profiles / p / (OS_PROJECT + ".bin"), OS_PROJECT, OS_SLOT_SIZE, profile=p)
               for p in PROFILES}
@@ -137,12 +138,27 @@ def pack(source, profiles, output):
         tmp = Path(t)
         windows = tmp / INSTALLER
         write_archive(windows, prefix, version, library, entries)
+        preserved_packages = {}
+        if previous_usb:
+            with zipfile.ZipFile(previous_usb) as old:
+                for profile, filename in DOOM_UPDATE.items():
+                    raw = old.read(filename)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as package:
+                        manifest = json.loads(package.read("freslest-doom-update.json"))
+                        expected = _manifest("doom", doom[profile], profile, explicit_display=True)
+                        require(manifest == json.loads(expected) and
+                                package.read("firmware/" + DOOM_PROJECT + ".bin") == doom[profile],
+                                "Prior Doom package differs from staged image: " + profile)
+                    preserved_packages[filename] = raw
         update_members = []
         for profile, image in images.items():
             for target, filename, project, binary, manifest_name in (
                 ("os", UPDATE[profile], OS_PROJECT, image, "freslest-update.json"),
                 ("doom", DOOM_UPDATE[profile], DOOM_PROJECT, doom[profile], "freslest-doom-update.json"),
             ):
+                if filename in preserved_packages:
+                    update_members.append((filename, preserved_packages[filename]))
+                    continue
                 path = _write_package(tmp / filename, [
                     (manifest_name, _manifest(target, binary, profile, explicit_display=True)),
                     ("firmware/" + project + ".bin", binary),
@@ -191,5 +207,7 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True, help="Original 1.5 installer and USB Viewer directory")
     parser.add_argument("--profiles", type=Path, default=ROOT / "firmware")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reuse-doom-updates", type=Path, metavar="USB_RELEASE.zip",
+                        help="Copy the three verified original Doom update ZIPs without repacking")
     args = parser.parse_args()
-    pack(args.source, args.profiles, args.output)
+    pack(args.source, args.profiles, args.output, args.reuse_doom_updates)

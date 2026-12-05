@@ -9,21 +9,25 @@ const clock=()=>Math.floor(Date.now()/1000);
 const condition=obj=>obj?{etagMatches:obj.etag}:{etagDoesNotMatch:"*"};
 async function state(bucket,id){
     const object=await bucket.get("apps/"+id);
-    return {object,record:object?await object.json():null};
+    const record=object?await object.json():null;
+    return {object,record:record?.fence?null:record};
 }
 function putState(bucket,id,object,record){
     const info={...record.info,downloads:record.downloads};
     return bucket.put("apps/"+id,JSON.stringify(record),{onlyIf:condition(object),
         customMetadata:{info:record.hidden?"":JSON.stringify(info)}});
 }
-async function authorized(request,record){
+async function authorized(request,record,user){
+    if(record?.publisher){
+        if(record.publisher!==user.id)fail(403,"Only this application’s publisher can manage it.");
+        return;
+    }
     const value=request.headers.get("Authorization")||"";
     if(!record || !value.startsWith("Bearer ") || await digest(encoder.encode(value.slice(7)))!==record.owner)
         fail(403,"The application owner token is required.");
 }
-async function throttle(bucket,request){
-    const who=await digest(encoder.encode(request.headers.get("CF-Connecting-IP")||"unknown"));
-    const key="throttle/"+who.slice(0,2),hour=Math.floor(clock()/3600);
+async function throttle(bucket,who){
+    const key="throttle/"+who.slice(3,5),hour=Math.floor(clock()/3600);
     for(let i=0;i<8;i++){
         const obj=await bucket.get(key);
         let data=obj?await obj.json():null;
@@ -67,8 +71,9 @@ async function countDownload(bucket,id){
     }
 }
 async function publish(env,request,preview){
+    const user=await actor(request,env);
     const bucket=env.BUCKET;
-    await throttle(bucket,request);
+    if(!user.owner && !(await account(bucket,user.id)).data.unlimited)await throttle(bucket,user.id);
     const limit=maxZip+10*MiB+262144,length=request.headers.get("Content-Length");
     if(length!==null && Number(length)>limit)fail(413,"Upload exceeds the multipart size limit.");
     if(!request.body)fail(400,"Choose a ZIP.");
@@ -84,7 +89,7 @@ async function publish(env,request,preview){
     if(preview)return json(info);
     const {id,version}=info,prior=await state(bucket,id);
     async function canPublish(record){
-        if(record){await authorized(request,record);if(record.latest>=version)fail(409,"Publish a higher version.");}
+        if(record){await authorized(request,record,user);if(record.latest>=version)fail(409,"Publish a higher version.");}
     }
     await canPublish(prior.record);
     let used=[...parts.values()].reduce((n,a)=>n+(a.size??a.length),0);
@@ -93,32 +98,43 @@ async function publish(env,request,preview){
     for await(const entry of listingObjects(bucket,"releases/"))used+=entry.size;
     if(used>quota)fail(503,"Repository quota reached.");
     const prefix="releases/"+id+"/"+crypto.randomUUID()+"/",keys=[];
-    const token=prior.record?null:hex(crypto.getRandomValues(new Uint8Array(32)));
-    let ambiguous=false;
+    const lease={id,version,prefix};
+    await reserve(bucket,user,lease);
+    let ambiguous=false,committed=false;
     try{
         for(const [role,value] of parts){
             const key=prefix+role;keys.push(key);
             await bucket.put(key,value);
         }
-        let current=prior;
         for(let i=0;i<8;i++){
+            const current=await state(bucket,id);
+            const a=await account(bucket,user.id);
+            if(a.data.lease?.prefix!==prefix || a.data.lease.until<=clock())fail(409,"Publication expired. Please retry.");
             await canPublish(current.record);
-            const record=current.record||{owner:await digest(encoder.encode(token)),versions:{},downloads:0};
+            const record=current.record||{versions:{},downloads:0};
+            record.publisher=user.id;delete record.owner;
             record.latest=version;record.hidden=false;record.info={...info,updated:clock()};
             record.versions[version]=prefix;
             ambiguous=true;
-            if(await putState(bucket,id,current.object,record))return json({id,version,owner_token:token},201);
-            ambiguous=false;current=await state(bucket,id);
+            if(await putState(bucket,id,current.object,record)){committed=true;break;}
+            ambiguous=false;
         }
-        fail(409,"Application changed concurrently. Retry publication.");
+        if(!committed)fail(409,"Application changed concurrently. Retry publication.");
+        await settle(bucket,user,lease);
+        return json({id,version},201);
     }finally{
-        if(!ambiguous && keys.length)await bucket.delete(keys);
+        if(!ambiguous){
+            await settle(bucket,user,lease);
+            if(keys.length)await bucket.delete(keys);
+        }
     }
 }
 async function route(request,env){
     const url=new URL(request.url),path=url.pathname,method=request.method,bucket=env.BUCKET;
     if(method==="GET" && Object.hasOwn(webFiles,path))
         return response(webFiles[path],contentTypes[path==="/"?"html":path.split(".").pop()]);
+    if(method==="GET" && path==="/api/account")return json(await profile(bucket,await identity(request,env)));
+    if(method==="POST" && path==="/api/publisher-privileges")return grant(request,env);
     if(method==="GET" && path==="/v1/publisher.pub")return response(env.F3_PUBLIC_KEY,"text/plain");
     if(method==="GET" && path==="/api/limits")return json({max_zip_bytes:maxZip,max_expanded_bytes:maxExpanded,max_entries:32});
     if(method==="GET" && ["/api/apps","/v1/catalog"].includes(path)){
@@ -135,9 +151,10 @@ async function route(request,env){
     if(!match&&!pkg)fail(404,"Resource unavailable.");
     const [,id,v,part]=match||pkg;
     if(method==="DELETE" && match&&!v){
+        const user=await actor(request,env);
         for(let i=0;i<8;i++){
-            const {object,record}=await state(bucket,id);await authorized(request,record);
-            record.hidden=true;if(await putState(bucket,id,object,record))return json({removed:true});
+            const {object,record}=await state(bucket,id);await authorized(request,record,user);
+            record.publisher=user.id;delete record.owner;record.hidden=true;if(await putState(bucket,id,object,record))return json({removed:true});
         }
         fail(409,"Application changed concurrently. Retry withdrawal.");
     }

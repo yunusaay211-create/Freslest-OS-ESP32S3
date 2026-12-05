@@ -8,7 +8,7 @@ for (const url of ["/web/app.js", "/web/device.js", "/", "/web/style.css", "/web
     assets[url] = await readFile(join(root, "../web", name), "utf8");
 }
 let source = "const webFiles=" + JSON.stringify(assets) + ";\n";
-for (const name of ["zip.js", "packages.js", "worker.js"]) {
+for (const name of ["zip.js", "packages.js", "accounts.js", "worker.js"]) {
     source += await readFile(join(root, name), "utf8");
 }
 const out = join(root, "dist/server");

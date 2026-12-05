@@ -9,6 +9,7 @@ const button=(label,fn)=>{let b=node("button",label);b.type="button";b.onclick=g
 const message=s=>{$("feedback").textContent=s;};
 const guard=fn=>async event=>{try{await fn(event);}catch(e){message(e.message||String(e));}};
 async function api(path,options){
+    if(options?.method && options.method!=="GET")options={...options,headers:{...options.headers,"X-Fres3Party-Request":"1"}};
     const r=await fetch(path,options);
     if(!r.ok){const text=await r.text();let reason;try{reason=JSON.parse(text).error;}catch{}
         throw Error(reason||("Request failed ("+r.status+")."));}
@@ -49,7 +50,7 @@ async function route(){
     const visible=state.route in filters?"catalog":state.route;
     for(const section of sections)$(section).hidden=section!==visible;
     for(const a of document.querySelectorAll("nav a")){if(a.hash==="#"+state.route)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}
-    if(visible==="catalog")await catalog();else {state.serial++;if(visible==="device")devicePanel();}
+    if(visible==="catalog")await catalog();else {state.serial++;if(visible==="device")devicePanel();if(visible==="publish")await publisherProfile();}
 }
 function devicePanel(){
     const d=state.device;$("connect").textContent=d?"Disconnect":"Connect device";
@@ -137,6 +138,24 @@ async function install(info,target){
     finally{state.transfer=null;$("cancel").hidden=true;$("connect").disabled=false;if(state.device && !board.lost)await refresh();}
     if(success && state.route==="updates")await catalog();
 }
+async function publisherProfile(){
+    const p=await api("/api/account");
+    $("publisher-login").hidden=p.signed_in;
+    $("publisher-tools").hidden=$("publisher-profile").hidden=!p.signed_in;
+    $("publisher-admin").hidden=p.role!=="owner";
+    if(!p.signed_in){$("account-status").textContent="Sign in to publish an application or update an existing release.";return;}
+    $("publisher-id").value=p.publisher_id;
+    const next=p.next_publication*1000;
+    $("account-status").textContent=p.role==="owner"?"Project owner · Unlimited app publications":
+        p.role==="privileged"?"Publisher · Unlimited app publications":
+        "Publisher · One new app or version every seven days. "+(next>Date.now()?"Next publication: "+new Date(next).toLocaleString():"You can publish now.");
+}
+$("privilege-form").onsubmit=guard(async e=>{
+    e.preventDefault();
+    const id=e.target.elements.publisher.value.trim(),unlimited=e.submitter.value==="yes";
+    await api("/api/publisher-privileges",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,unlimited})});
+    message(unlimited?"Unlimited publishing granted.":"Weekly publication limit restored.");
+});
 const form=$("publish-form"),metadata=$("metadata");let previewSeq=0;
 form.elements.package.onchange=guard(async()=>{
     const seq=++previewSeq;metadata.disabled=true;$("publish-btn").disabled=true;$("receipt").replaceChildren();
@@ -153,8 +172,7 @@ form.onsubmit=guard(async e=>{
         const data=new FormData(form),owner=data.get("owner");data.delete("owner");
         const r=await api("/api/publish",{method:"POST",headers:owner?{Authorization:"Bearer "+owner}:{},body:data});
         const receipt=$("receipt");receipt.replaceChildren(node("p",r.id+" version "+r.version+" published."));
-        if(r.owner_token){receipt.append(node("strong","Save your owner token to update or withdraw this app."),node("pre",r.owner_token,"receipt-key"));}
-        form.reset();metadata.disabled=true;message("");
+        form.reset();metadata.disabled=true;message("");await publisherProfile();
     }finally{$("publish-btn").disabled=metadata.disabled;}
 });
 $("withdraw").onsubmit=guard(async e=>{

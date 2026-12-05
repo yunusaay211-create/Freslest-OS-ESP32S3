@@ -14,8 +14,9 @@ endif()
 target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage)
 
 # UI sources use return/status based error handling, without throw/catch.
-# Do not emit unused constructor-unwind metadata into the nearly-full OS slot.
+# Keep their code compact in the fixed A/B slots by avoiding excess branch-target
+# padding and retaining single-use helpers as callable functions when appropriate.
 foreach(ui_source IN LISTS ui_srcs)
-    set_property(SOURCE "${ui_source}" APPEND PROPERTY COMPILE_OPTIONS -fno-exceptions)
+    set_property(SOURCE "${ui_source}" APPEND PROPERTY COMPILE_OPTIONS -fno-exceptions -fno-inline-functions-called-once -mno-target-align)
 endforeach()
-set_property(SOURCE "entry.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-exceptions)
+set_property(SOURCE "entry.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-exceptions -fno-inline-functions-called-once -mno-target-align)
