@@ -10,8 +10,8 @@ source=(app/'apps.cpp').read_text();menus=(app/'menus_sub.cpp').read_text();head
 settings=(app/'settings_pages.cpp').read_text()
 settings_menu=settings[settings.index('// ===== Settings menu ====='):settings.index('// ===== Brightness =====')]
 enum=header[header.index('enum AppId'):header.index('};')+2]
-items=menus[menus.index('static const char* GAME_ITEMS'):menus.index('static void drawGameRow')]
-appitems=menus[menus.index('static const char* APPS_ITEMS'):menus.index('// ===== Game menu =====')]
+items=menus[menus.index('static const char* GAME_ITEMS'):menus.index('// Expose indices')]
+appitems=menus[menus.index('static const char* APPS_ITEMS'):menus.index('// Installed packages')]
 prelude=r'''
 #include <cassert>
 #include <algorithm>
@@ -21,6 +21,7 @@ prelude=r'''
 #include <vector>
 #include "task_hold.h"
 #include "ui_layout.h"
+#include "fmui_paint.h"
 #include "desktop.h"
 struct Button {bool state=false,edge=false,pressedEdge=false;bool down()const{return state;}bool pressed()const{return edge||pressedEdge;}};
 Button bOk,bUp,bDown,bLeft,bRight,bBack;
@@ -28,6 +29,10 @@ struct Pointer{int x=0,y=0;bool click=false;}usbPointer;
 bool usbInputTasks(){return false;}
 bool usbInputHit(int x,int y,int w,int h){return usbPointer.click&&usbPointer.x>=x&&usbPointer.x<x+w&&usbPointer.y>=y&&usbPointer.y<y+h;}
 
+bool darkMode=true,wifiEnabled=true,btEnabled=false,soundEnabled=true;
+constexpr int FRESLEST_DISPLAY_VGA=1;int output=0;int freslest_video_output(){return output;}
+bool gameMedia=true;unsigned frestoreInstalledPage(bool gamesOnly,unsigned off,char names[][35],char ids[][25],unsigned cap){assert(gamesOnly);unsigned n=0;while(gameMedia&&n<cap&&off+n<13){snprintf(names[n],35,"Game %u",off+n);snprintf(ids[n],25,"game%u",off+n);++n;}return n;}
+std::string launched;bool frestoreOpenInstalled(const char* id){launched=id;return true;}
 bool taskView=false,taskInputConsumed=false,nesFullscreen=false;
 TaskHold taskHold;constexpr unsigned OK_HOLD_MS=650;
 unsigned switcherDraws=0,menuDraws=0,entered=0;
@@ -43,7 +48,7 @@ struct Display {
  void setTextColor(unsigned,unsigned){}void setTextSize(int n){size=n;}
  void setCursor(int x,int y){cursorX=x;cursorY=y;assert(y>=(w==320?36:44)&&y+8*size<=h-24);}
  void print(const char* text){words.emplace_back(text);cursorX+=strlen(text)*6*size;assert(cursorX<=w);}
- void printf(const char* format,char value){char text[16];snprintf(text,sizeof(text),format,value);print(text);}
+ template<class... T>void printf(const char* fmt,T...values){char text[80];snprintf(text,sizeof(text),fmt,values...);print(text);}
 }tft;
 void gfxTrackChanges(bool){}
 void drawHeader(const char*){}void drawFooter(const char*,const char*){}void clearBody(){}void drawAppsMenuFull();
@@ -60,11 +65,12 @@ pointer=r'''
 int menuIndex=0;constexpr int MENU_COUNT=6;
 int& __appsIndex(){return appsIndex;}int& __settingsIndex(){return setIndex;}
 int& __gameIndex(){return gameIndex;}int __gameCount(){return GAME_COUNT;}
-void actualMenuPointer(){
+void actualMenuPointer(){uint32_t now=0;
 '''+source[source.index('  int mouseRow=-1;'):source.index('  // BACK navigation tree:')]+"}\n"
 test=r'''
 static void edges(){bOk.edge=bUp.edge=bDown.edge=bLeft.edge=bRight.edge=bBack.edge=false;bOk.pressedEdge=false;}
 int main(){
+ assert(fmui::prepareAtlas());
  bOk={true,true};taskSwitcherHandle(100);edges();taskSwitcherHandle(749);assert(!taskView);
  taskSwitcherHandle(750);assert(taskView&&taskInputConsumed&&switcherDraws==1);
  taskSwitcherHandle(3000);assert(taskView&&!entered);
@@ -99,13 +105,18 @@ int main(){
  app=APP_SETTINGS;usbPointer={22,187,true};actualMenuPointer();assert(setIndex==6&&bOk.pressed());edges();
  puts("PASS: native 320x240 Apps/Game rows and mouse targets stay inside the body with unscaled fonts");
  desktopClient=true;tft.w=480;tft.h=320;drawSettingsMenuFull();
- usbPointer={275,75,true};actualMenuPointer();assert(setIndex==1&&bOk.pressed());edges();
- usbPointer={239,75,true};actualMenuPointer();assert(!bOk.pressed());
- puts("PASS: Desktop Control Panel opens the right tile and ignores the column gap");
+ usbPointer={275,tileY(1)+3,true};actualMenuPointer();assert(setIndex==1&&bOk.pressed());edges();
+ usbPointer={3,tileY(1)+3,true};actualMenuPointer();assert(!bOk.pressed());
+ for(int w:{320,480}){tft.w=w;tft.h=w==320?240:320;gameIndex=0;drawGameMenuFull();
+  output=0;app=APP_GAME_MENU;launchSelectedGame();assert(app==APP_DOOM);
+  output=1;launchSelectedGame();assert(app==APP_DOOM);
+  for(int i=0;i<13;++i){gameIndex=GAME_COUNT+i;drawGameMenuFull();launchSelectedGame();assert(app==APP_FRESTORE_APPS&&launched=="game"+std::to_string(i));}
+  gameMedia=false;gameIndex=0;gamesRefresh(3000);drawGameMenuFull();assert(gameEnd==GAME_COUNT);gameMedia=true;}
+ puts("PASS: Settings rows, Doom launch on VGA and both LCDs, installed Games page/hot removal and launcher routes");
 }
 '''
-code=prelude+enum+'\n'+globals+function(source,'static void removeTaskAt(')+'\n'+function(source,'void taskSwitcherHandle(')+'\n'+appitems+'\n'+function(menus,'int __appsMenuRowAt(')+'\n'+items+'\n'+function(menus,'static void drawGameRow(')+'\n'+function(menus,'void drawGameMenuFull(')+'\n'+function(menus,'void drawGameMenuSelectionOnly(')+'\n'+settings_menu+'\n'+pointer+test
+code=prelude+enum+'\n'+globals+function(source,'static void removeTaskAt(')+'\n'+function(source,'void taskSwitcherHandle(')+'\n'+appitems+'\n'+function(menus,'int __appsMenuRowAt(')+'\n'+items+'\n'+settings_menu+'\n'+pointer+test
 p=build/'ui_actual.cpp';p.write_text(code)
 binary=build/'test_ui_actual'
-subprocess.run(['g++','-std=c++17','-Werror=misleading-indentation','-g','-fsanitize=address,undefined','-I'+str(app),str(p),'-o',str(binary)],check=True)
+subprocess.run(['g++','-std=c++17','-Werror=misleading-indentation','-g','-fsanitize=address,undefined','-I'+str(app),str(p),str(app/'fmui_atlas.cpp'),'-lz','-o',str(binary)],check=True)
 subprocess.run([str(binary)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

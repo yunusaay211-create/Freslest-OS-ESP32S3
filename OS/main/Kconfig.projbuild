@@ -19,3 +19,12 @@ config FRESLEST_COREBOOST
     default y
     help
         Disable for a matched on-board comparison with the standard scheduler policy.
+
+menu "Fres3Party public distribution"
+config FRES3PARTY_ORIGIN
+    string "HTTPS origin of the deployed public catalog"
+    default "https://fres3party.cladthrush8.chatgpt.site"
+config FRES3PARTY_PUBLIC_KEY
+    string "Pinned catalog ECDSA P-256 public key (base64 DER)"
+    default "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQBHDmuceMytFchUxoDaPiYv/icEruJsz23ZYC8SEXazkaHLClZ08enwdQ1tJeSNqOW9Duz+dBp3dZEK+Pm5k1g=="
+endmenu

@@ -39,6 +39,7 @@ public:
   uint64_t totalBytes();
   uint64_t usedBytes();
   bool readRAW(uint8_t *buffer, uint32_t sector);
+  bool readCID(uint8_t (&cid)[16]);
   bool writeRAW(uint8_t *buffer, uint32_t sector);
 };
 

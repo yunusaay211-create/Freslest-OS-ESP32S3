@@ -90,6 +90,17 @@ cJSON *verified(const char *data, size_t size, const char *key, const char *form
     }
     return doc;
 }
+bool versionNumber(const char *text, uint64_t &value);
+bool policy(const cJSON *item, uint8_t &mask, char (&minimum)[20]) {
+    uint32_t bits = 7;
+    strcpy(minimum, "1.5");
+    uint64_t version;
+    if ((field(item,"target_mask") && !number(item,"target_mask",7,bits)) ||
+        (field(item,"min_os") && (!text(item,"min_os",minimum,sizeof(minimum)) || !versionNumber(minimum,version))))
+        return false;
+    mask = static_cast<uint8_t>(bits);
+    return true;
+}
 bool parseApp(const cJSON *item, App &app) {
     uint32_t category;
     const auto *dependencies = field(item, "dependencies");
@@ -101,7 +112,7 @@ bool parseApp(const cJSON *item, App &app) {
         !number(item, "version", 999999, app.version) ||
         !number(item, "size", PackageBytes, app.size) ||
         !number(item, "category", CategoryCount, category) || !hashField(item, app.digest) ||
-        !assetSize(item, app.assetSize)) return false;
+        !assetSize(item, app.assetSize) || !policy(item, app.targetMask, app.minimumOs)) return false;
     app.category = category - 1;
     return true;
 }
@@ -170,13 +181,25 @@ bool fingerprint(const char *key, char (&hex)[17]) {
     hex[16] = 0;
     return true;
 }
-bool parseCatalog(const char *data, size_t size, const char *key, App (&apps)[MaxApps], unsigned &count) {
+bool parseCatalog(const char *data, size_t size, const char *key, App (&apps)[MaxApps], unsigned &count, unsigned *page, unsigned *pages) {
     if (!data || size > CatalogBytes) return false;
     cJSON *doc = verified(data, size, key, "frestore-catalog-1");
     if (!doc) return false;
     const auto *items = field(doc, "apps");
     int n = cJSON_GetArraySize(items);
     bool valid = cJSON_IsArray(items) && n <= (int)MaxApps;
+    unsigned current = 0, total = n ? 1 : 0;
+    if (page || pages) {
+        const cJSON *p = field(doc, "page"), *last = field(doc, "pages");
+        if (p || last) {
+            auto index = [](const cJSON *v, unsigned &out) {
+                if (!cJSON_IsNumber(v) || !(v->valuedouble >= 0 && v->valuedouble <= 100000)
+                    || v->valuedouble != static_cast<unsigned>(v->valuedouble)) return false;
+                out = static_cast<unsigned>(v->valuedouble); return true;
+            };
+            valid = valid && index(p,current) && index(last,total) && (total ? current < total : (!current && !n));
+        }
+    }
     App parsed[MaxApps];
     const cJSON *item = items ? items->child : nullptr;
     for (int i = 0; valid && i < n; ++i, item = item->next) {
@@ -186,6 +209,8 @@ bool parseCatalog(const char *data, size_t size, const char *key, App (&apps)[Ma
     cJSON_Delete(doc);
     if (valid) {
         count = n;
+        if (page) *page = current;
+        if (pages) *pages = total;
         memcpy(apps, parsed, count * sizeof(App));
     }
     return valid;
@@ -201,6 +226,10 @@ bool parseCard(const char *data, size_t size, const char *key, Card &card) {
         text(doc, "name", card.name, sizeof(card.name)) &&
         number(doc, "version", 999999, card.version) && assetSize(doc, card.assetSize) &&
         (!card.assetSize || hashField(doc, card.assetDigest, "asset_sha256"));
+    uint32_t category = 0;
+    valid = valid && policy(doc,card.targetMask,card.minimumOs) &&
+            (!field(doc,"category") || number(doc,"category",CategoryCount,category));
+    card.category = category ? static_cast<uint8_t>(category - 1) : static_cast<uint8_t>(Tools);
     const cJSON *line = lines ? lines->child : nullptr;
     for (int i = 0; valid && i < n; ++i, line = line->next)
         valid = printable(cJSON_GetStringValue(line), card.lines[i], sizeof(card.lines[i]), true);

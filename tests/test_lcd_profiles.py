@@ -32,6 +32,7 @@ class LcdProfiles(unittest.TestCase):
         pre = r'''
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include "lcd_profile.h"
 #include "freslest_cursor.h"
@@ -47,6 +48,11 @@ bool desktopVisible(){return desktop;}bool desktopHasWindow(){return false;}
 bool desktopCompose(const uint16_t*,bool changed){return changed;}
 const uint16_t *desktopPixels(){return deskPixels;}
 static bool vga=false,vgaAccept=true;static int vgaCalls;
+int desktopWidth(){return vga?640:320;}
+int desktopHeight(){return vga?480:240;}
+constexpr unsigned MALLOC_CAP_SPIRAM=1, MALLOC_CAP_8BIT=2;
+void *heap_caps_malloc(size_t n,unsigned){return std::malloc(n);}
+void heap_caps_free(void *p){std::free(p);}
 freslest_display_t freslest_video_output(){return vga?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;}
 bool freslest_video_rgb565(const uint16_t*,int w,int h,bool,bool,int,int){assert((w==480&&h==320)||(w==320&&h==240)||(desktop&&w==640&&h==480));++vgaCalls;return vgaAccept;}
 struct {int x=240,y=160;bool visible=false;}usbPointer;

@@ -7,7 +7,7 @@
 #include <unistd.h>
 void FileBrowser::selectMount(const char *mount) {
   endPreview();
-  mount_=mount;path_[0]='/';path_[1]=0;error_[0]=0;count_=0;truncated_=false;
+  mount_=mount;path_[0]='/';path_[1]=0;error_[0]=0;count_=offset_=0;truncated_=next_=false;
 }
 bool FileBrowser::fail(const char *text) {
   snprintf(error_, sizeof(error_), "%s", text);
@@ -24,7 +24,8 @@ bool FileBrowser::fullPath(const char *name, char *out, size_t size) const {
 bool FileBrowser::refresh() {
   endPreview();
   count_ = 0;
-  truncated_ = false;
+  truncated_ = next_ = false;
+  unsigned skipped=0;
   error_[0] = 0;
   char full[PATH_SIZE + 64];
   if (!fullPath(nullptr, full, sizeof(full)))
@@ -35,7 +36,6 @@ bool FileBrowser::refresh() {
   while (auto *item = readdir(d)) {
     if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, ".."))
       continue;
-    if (count_ == MAX_ENTRIES) { truncated_=true; break; }
     if (strlen(item->d_name) >= NAME_SIZE) {
       truncated_ = true;
       continue;
@@ -47,6 +47,8 @@ bool FileBrowser::refresh() {
     }
     if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
       continue;
+    if(skipped<offset_){++skipped;continue;}
+    if(count_==MAX_ENTRIES){next_=truncated_=true;break;}
     Entry &e = entries_[count_++];
     memcpy(e.name, item->d_name, strlen(item->d_name) + 1);
     e.directory = S_ISDIR(st.st_mode);
@@ -70,6 +72,14 @@ bool FileBrowser::refresh() {
   }
   return true;
 }
+bool FileBrowser::changeBatch(bool forward){
+  if(forward&&!next_)return false;
+  if(!forward&&!offset_)return false;
+  unsigned old=offset_;
+  offset_=forward?offset_+MAX_ENTRIES:offset_-MAX_ENTRIES;
+  if(refresh() && count_)return true;
+  offset_=old;return refresh();
+}
 bool FileBrowser::openDirectory(unsigned i) {
   const Entry *e = entry(i);
   if (!e || !e->directory)
@@ -81,9 +91,10 @@ bool FileBrowser::openDirectory(unsigned i) {
     return fail("Path too long");
   strcpy(old, path_);
   strcpy(path_, next);
+  unsigned previousOffset=offset_;offset_=0;
   if (refresh())
     return true;
-  strcpy(path_, old);
+  strcpy(path_, old);offset_=previousOffset;
   refresh();
   return fail("Cannot open folder");
 }
@@ -95,7 +106,7 @@ bool FileBrowser::parent() {
     path_[1] = 0;
   else
     *slash = 0;
-  return refresh();
+  offset_=0;return refresh();
 }
 bool FileBrowser::removeEntry(unsigned i) {
   const Entry *e = entry(i);
@@ -106,7 +117,8 @@ bool FileBrowser::removeEntry(unsigned i) {
     return fail("Invalid path");
   if ((e->directory ? rmdir(full) : unlink(full)) != 0)
     return fail("Delete failed. Folder must be empty.");
-  return refresh();
+  if(!refresh())return false;
+  return count_ || !offset_ || changeBatch(false);
 }
 bool FileBrowser::isText(unsigned i) const {
   const Entry *e = entry(i);

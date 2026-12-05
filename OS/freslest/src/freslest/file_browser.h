@@ -13,6 +13,9 @@ public:
   explicit FileBrowser(const char *mount = "/littlefs") : mount_(mount) {}
   void selectMount(const char *mount);
   bool refresh();
+  bool changeBatch(bool forward);
+  bool hasNextBatch() const { return next_; }
+  unsigned offset() const { return offset_; }
   bool openDirectory(unsigned);
   bool parent();
   bool removeEntry(unsigned);
@@ -32,7 +35,8 @@ private:
   char path_[PATH_SIZE] = "/", error_[96] = {};
   Entry entries_[MAX_ENTRIES]{};
   unsigned count_ = 0;
-  bool truncated_ = false;
+  bool truncated_ = false, next_ = false;
+  unsigned offset_=0;
   unsigned cachedEntry_=MAX_ENTRIES, cachedPage_=0;
   size_t cachedBytes_=0;
   unsigned char cache_[2*TEXT_PAGE];

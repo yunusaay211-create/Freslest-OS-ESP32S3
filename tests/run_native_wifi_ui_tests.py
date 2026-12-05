@@ -35,7 +35,7 @@ char wifiMessage[80]="1234567890123456789012345678901234567890123456789012345678
 int row=0,networkCount=8,networkRow=7,networkTop=0;
 struct IP{std::string toString(){return "255.255.255.255";}};
 struct Wifi{int state=WL_CONNECTED;int status(){return state;}IP localIP(){return {};}
- int encryptionType(int){return 1;}std::string SSID(int){return std::string(32,'N');}long RSSI(int){return -100;}
+ int encryptionType(int){return 1;}std::string SSID(int=0){return std::string(32,'N');}long RSSI(int=0){return -100;}
 }WiFi;
 '''
 code=pre+function(s,'void drawMain(')+function(s,'void drawNetworks(')+r'''

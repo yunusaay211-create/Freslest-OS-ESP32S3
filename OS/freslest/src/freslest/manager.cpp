@@ -1,6 +1,11 @@
+#include "desktop.h"
 #include "manager.h"
 #include "apps.h"
 #include "coreboost.h"
+#include "frestore.h"
+#include "party_storage.h"
+#include <esp_timer.h>
+#include <esp_heap_caps.h>
 #include "desktop.h"
 #include "../../gfx.h"
 #include "../../input.h"
@@ -14,7 +19,7 @@
 namespace {
 constexpr uint16_t Bg=0x0863, Panel=0x10e5, Ink=0xef7d, Muted=0xa5b6;
 constexpr uint16_t Green=0x47e9, Yellow=0xff42, Red=0xfaca, Focus=0x3b91;
-enum class Page { Overview, Memory, Tasks };
+enum class Page { Dashboard, Overview, Memory, Tasks, CpuTest, RamTest, Storage };
 Page page;
 int focus, lastBars[4];
 unsigned taskOffset, taskCount;
@@ -22,7 +27,7 @@ uint32_t refreshAt;
 bool saveError;
 char lines[14][70];
 uint16_t lineColors[14];
-int Y(int y) { return y*tft.height()/320; }
+int Y(int y) { return y*desktopContentHeight(tft.height())/320; }
 int half() { return tft.width()/2; }
 void box(int x,int y,int w,int h,uint16_t bg) {
     tft.fillRect(x,y,w,h,bg); gfxDamage(x,y,w,h);
@@ -164,9 +169,103 @@ void tasks(bool refresh) {
         line(i+1,8,Y(60+i*30),tft.width()-16,text);
     }
 }
+int dashboardFocus=0;
+uint8_t *testBuffer=nullptr;
+unsigned testStep=0;
+uint64_t testUs=0;
+volatile uint32_t checksum=1;
+const char *testResult="";
+void releaseTest(){heap_caps_free(testBuffer);testBuffer=nullptr;}
+void dashboardButton(int id,bool draw,bool &pressed){
+    const char *buttons[]={boost::enabledProfile()?"CoreBoost   On":"CoreBoost   Off","CPU Test","RAM Test","System Info","Profiles and diagnostics","Storage Manager"};
+    int x=8,y=Y(174),w=tft.width()-16,h=Y(27);
+    if(id>=1 && id<=3){w=(tft.width()-20)/3;x+= (id-1)*(w+2);y=Y(211);}
+    if(id>=4){w=(tft.width()-18)/2;x+= (id-4)*(w+2);y=Y(248);}
+    if(draw){box(x,y,w,h,id==dashboardFocus?Focus:id==0&&boost::active()?Green:Panel);label(x+5,y+(h-8)/2,buttons[id],id==0&&boost::active()&&id!=dashboardFocus?Bg:Ink);}
+    else if(hit(x,y,w,h))pressed=true;
+}
+void dashboard(uint32_t now,bool full){
+    if(full){
+        clear();title("Freslest CoreBoost");label(8,Y(31),"ESP32-S3 N16R8",Muted);
+        const char *names[]={"CPU","PSRAM","FLASH"};
+        for(int i=0;i<3;++i){int w=(tft.width()-20)/3,x=8+i*(w+2);box(x,Y(51),w,Y(63),Panel);label(x+4,Y(59),names[i],Muted);}
+        for(int i=0;i<6;++i){bool unused=false;dashboardButton(i,true,unused);}
+    }
+    char msg[68];const unsigned mhz=getCpuFrequencyMhz();
+    int w=(tft.width()-20)/3;
+    snprintf(msg,sizeof(msg),"%u MHz",mhz);line(0,12,Y(81),w-8,msg);
+    auto sample=boost::sample();
+    if(sample.external.total)snprintf(msg,sizeof(msg),"%u KiB free",unsigned(sample.external.free/1024));
+    else snprintf(msg,sizeof(msg),"%u KiB free",unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)/1024));
+    line(1,12+w+2,Y(81),w-8,msg);
+    snprintf(msg,sizeof(msg),"%u MiB chip",unsigned(ESP.getFlashChipSize()/1048576));line(2,12+2*(w+2),Y(81),w-8,msg);
+    auto v=fres3Volume(0);
+    if(v.mounted)snprintf(msg,sizeof(msg),"Internal files: %llu KiB free of %llu",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
+    else strcpy(msg,"Internal volume unavailable");
+    line(3,8,Y(126),tft.width()-16,msg);
+    snprintf(msg,sizeof(msg),"Uptime %lu s   Profile %s",(unsigned long)(now/1000),boost::name(boost::effective()));line(4,8,Y(146),tft.width()-16,msg);
+    snprintf(msg,sizeof(msg),"%s  %u%%",fres3Activity(),fres3Progress());line(5,8,Y(287),tft.width()-16,saveError?"Could not save CoreBoost setting":msg);
+}
+unsigned volume=0,volumeOffset=0,volumeCount=0;
+constexpr unsigned VolumeRows=4;
+const char *const volumes[]={"Internal","SD Card","USB"};
+void storagePage(){
+    clear();title("Storage Manager");
+    int w=(tft.width()-16)/3;
+    for(unsigned i=0;i<3;++i){int x=8+i*w;box(x,Y(38),w-2,Y(28),volume==i?Focus:Panel);label(x+6,Y(48),volumes[i]);}
+    auto v=fres3Volume(volume);char text[80];
+    if(volume==0)snprintf(text,sizeof(text),"Flash chip: %u MiB",unsigned(ESP.getFlashChipSize()/1048576));
+    else snprintf(text,sizeof(text),"%s: %s",volumes[volume],v.mounted?"Mounted":"Unavailable");
+    label(8,Y(78),text,v.mounted?Green:Muted);
+    if(v.mounted){
+        snprintf(text,sizeof(text),"Files: %llu KiB free of %llu KiB",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
+    }else if(volume==0)label(8,Y(98),"File storage unavailable",Muted);
+    snprintf(text,sizeof(text),"Fres3Party: %.28s",fres3Connection());label(8,Y(119),text);
+    snprintf(text,sizeof(text),"%.30s   %u%%",fres3Activity(),fres3Progress());label(8,Y(138),text,Muted);
+    party::Item items[VolumeRows+1]{};
+    volumeCount=v.mounted?party::volumePage(volume,volumeOffset,items,VolumeRows+1):0;
+    if(!volumeCount && volumeOffset){volumeOffset=0;storagePage();return;}
+    label(8,Y(162),"Installed applications",Muted);
+    for(unsigned n=0;n<std::min(volumeCount,VolumeRows);++n){
+        snprintf(text,sizeof(text),"%.32s  v%u",items[n].name,unsigned(items[n].where.version));label(8,Y(181+n*18),text);
+    }
+    if(!volumeCount)label(8,Y(181),v.mounted?"No verified apps":"Storage unavailable",Muted);
+    tile(-1,8,Y(279),half()-14,Y(28),"Back");
+    tile(-1,half()+3,Y(279),half()-12,Y(28),volumeCount>VolumeRows?"Next apps":"First page");
+}
+void beginTest(Page target){
+    releaseTest();page=target;testStep=0;testUs=0;checksum=1;testResult="";
+    if(page==Page::RamTest){
+        testBuffer=static_cast<uint8_t*>(heap_caps_calloc(1,8192,MALLOC_CAP_8BIT));
+        if(!testBuffer)testResult="Not enough free memory";
+    }
+    clear();title(target==Page::RamTest?"RAM Test":"CPU Test");
+    label(8,Y(75),target==Page::RamTest?"Private 8 KiB pattern check":"Integer workload, measured execution time",Muted);
+    tile(-1,8,Y(279),half()-14,Y(28),"Cancel / Back");
+}
+void runTest(){
+    if(!*testResult){
+        uint64_t start=esp_timer_get_time();
+        if(page==Page::CpuTest){for(unsigned n=0;n<1024;++n)checksum=checksum*1664525u+1013904223u;}
+        else{
+            unsigned off=(testStep%16)*512;
+            for(unsigned i=off;i<off+512;++i){
+                uint8_t value=uint8_t(i^(i>>8));
+                if(testStep<16)testBuffer[i]=value;
+                else if(testBuffer[i]!=value){testResult="Pattern verification failed";break;}
+            }
+        }
+        testUs+=esp_timer_get_time()-start;
+        if(++testStep==32 && !*testResult)testResult=page==Page::CpuTest?"CPU workload complete":"All 8192 bytes verified";
+        if(*testResult)releaseTest();
+    }
+    char msg[65];snprintf(msg,sizeof(msg),"%u / 32 slices   %llu us",testStep,(unsigned long long)testUs);
+    line(0,8,Y(128),tft.width()-16,msg);line(1,8,Y(166),tft.width()-16,*testResult?testResult:"Running");
+}
 void switchPage(Page next) {
-    boost::releaseTasks(); page=next;
-    if(page==Page::Overview){overview();refreshOverview(millis());}
+    releaseTest();boost::releaseTasks(); page=next;
+    if(page==Page::Dashboard){dashboard(millis(),true);}
+    else if(page==Page::Overview){overview();refreshOverview(millis());}
     else {detailsBase(); if(page==Page::Tasks)tasks(true);else memory();}
 }
 void activate() {
@@ -183,12 +282,44 @@ int previousInputs[17];
 }
 void managerEnter() {
     focus=int(boost::selected()); saveError=false; refreshAt=millis();
-    switchPage(Page::Overview);
+    dashboardFocus=0;switchPage(Page::Dashboard);
 }
-void managerExit() { boost::releaseTasks(); }
+void managerExit() { releaseTest();boost::releaseTasks(); }
 void managerLoop(uint32_t now) {
     if(bBack.pressed()||(!desktopHasWindow() && hit(tft.width()-24,0,24,Y(23)))) {
-        if(page==Page::Overview)backToMenu();else switchPage(Page::Overview); return;
+        if(page==Page::Dashboard)backToMenu();else switchPage(page==Page::Tasks||page==Page::Memory?Page::Overview:Page::Dashboard); return;
+    }
+    if(page==Page::Dashboard){
+        int d=bDown.pressed()||bRight.pressed()?1:bUp.pressed()||bLeft.pressed()?-1:0;
+        bool choose=bOk.pressed();
+        if(d){dashboardFocus=(dashboardFocus+d+6)%6;dashboard(now,true);}
+        for(int i=0;i<6;++i){bool press=false;dashboardButton(i,false,press);if(press){dashboardFocus=i;choose=true;break;}}
+        if(choose){
+            switch(dashboardFocus){
+            case 0:saveError=!settingsSetBoostEnabled(!boost::enabledProfile());dashboard(now,true);break;
+            case 1:beginTest(Page::CpuTest);break;
+            case 2:beginTest(Page::RamTest);break;
+            case 3:enterApp(APP_SYSINFO);break;
+            case 4:switchPage(Page::Overview);break;
+            case 5:page=Page::Storage;volume=volumeOffset=0;storagePage();break;
+            }
+        }else if(now-refreshAt>=1000){refreshAt=now;dashboard(now,false);}
+        return;
+    }
+    if(page==Page::Storage){
+        if(hit(8,Y(279),half()-14,Y(28))){switchPage(Page::Dashboard);return;}
+        bool redraw=false;
+        if(bLeft.pressed()||bRight.pressed()){volume=(volume+(bLeft.pressed()?2:1))%3;volumeOffset=0;redraw=true;}
+        int w=(tft.width()-16)/3;
+        for(unsigned i=0;i<3;++i)if(hit(8+i*w,Y(38),w-2,Y(28))){volume=i;volumeOffset=0;redraw=true;}
+        if(bDown.pressed()||bOk.pressed()||hit(half()+3,Y(279),half()-12,Y(28))){volumeOffset=volumeCount>VolumeRows?volumeOffset+VolumeRows:0;redraw=true;}
+        if(bUp.pressed()){volumeOffset=volumeOffset>=VolumeRows?volumeOffset-VolumeRows:0;redraw=true;}
+        if(redraw||now-refreshAt>=2000){refreshAt=now;storagePage();}
+        return;
+    }
+    if(page==Page::CpuTest||page==Page::RamTest){
+        if(hit(8,Y(279),half()-14,Y(28)))switchPage(Page::Dashboard);else runTest();
+        return;
     }
     if(page!=Page::Overview){
         if(hit(8,Y(279),half()-14,Y(28))){switchPage(Page::Overview);return;}
