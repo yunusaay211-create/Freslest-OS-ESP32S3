@@ -1,3 +1,4 @@
+#include "flash_capacity.h"
 #include "desktop.h"
 #include "manager.h"
 #include "apps.h"
@@ -198,7 +199,9 @@ void dashboard(uint32_t now,bool full){
     if(sample.external.total)snprintf(msg,sizeof(msg),"%u KiB free",unsigned(sample.external.free/1024));
     else snprintf(msg,sizeof(msg),"%u KiB free",unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)/1024));
     line(1,12+w+2,Y(81),w-8,msg);
-    snprintf(msg,sizeof(msg),"%u MiB chip",unsigned(ESP.getFlashChipSize()/1048576));line(2,12+2*(w+2),Y(81),w-8,msg);
+    if(uint32_t bytes=systemFlashBytes())snprintf(msg,sizeof(msg),"%u MiB flash",unsigned(bytes>>20));
+    else strcpy(msg,"Flash N/A");
+    line(2,12+2*(w+2),Y(81),w-8,msg);
     auto v=fres3Volume(0);
     if(v.mounted)snprintf(msg,sizeof(msg),"Internal files: %llu KiB free of %llu",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
     else strcpy(msg,"Internal volume unavailable");
@@ -214,7 +217,10 @@ void storagePage(){
     int w=(tft.width()-16)/3;
     for(unsigned i=0;i<3;++i){int x=8+i*w;box(x,Y(38),w-2,Y(28),volume==i?Focus:Panel);label(x+6,Y(48),volumes[i]);}
     auto v=fres3Volume(volume);char text[80];
-    if(volume==0)snprintf(text,sizeof(text),"Flash chip: %u MiB",unsigned(ESP.getFlashChipSize()/1048576));
+    if(volume==0){
+        if(uint32_t bytes=systemFlashBytes())snprintf(text,sizeof(text),"Physical flash: %u MiB",unsigned(bytes>>20));
+        else strcpy(text,"Physical flash: unavailable");
+    }
     else snprintf(text,sizeof(text),"%s: %s",volumes[volume],v.mounted?"Mounted":"Unavailable");
     label(8,Y(78),text,v.mounted?Green:Muted);
     if(v.mounted){

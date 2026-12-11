@@ -234,22 +234,6 @@ bool handleShell(uint32_t now){
     return !active()||click;
 }
 
-char terminalLine[32],terminalReply[76],terminalHistory[6][76];
-unsigned terminalLength=0,terminalRows=0;
-void appendTerminal(const char *text){
-    if(terminalRows==6){memmove(terminalHistory,terminalHistory+1,5*sizeof(terminalHistory[0]));--terminalRows;}
-    snprintf(terminalHistory[terminalRows++],76,"%.75s",text);
-}
-void drawTerminal(){
-    tft.fillScreen(0x0842);drawHeader("Terminal");
-    int w=tft.width(),h=tft.height();
-    tft.setTextSize(1);tft.setTextColor(0xbff8);
-    for(unsigned i=0;i<terminalRows;++i){tft.setCursor(10,54+i*18);tft.printf("%.*s",(w-20)/6,terminalHistory[i]);}
-    tft.fillRoundRect(8,h-61,w-82,26,4,0x1084);
-    tft.setCursor(13,h-51);tft.printf("> %s_",terminalLine);
-    tft.fillRoundRect(w-68,h-61,60,26,4,Blue);tft.setCursor(w-55,h-51);tft.print("Enter");
-    drawFooter("Type help for commands","Back");
-}
 } // namespace
 
 void desktopBegin() {
@@ -526,34 +510,4 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
         }
     }
     taskbar();drawNotice(notice);return true;
-}
-
-void desktopTerminalEnter() {
-    terminalLength = 0; terminalLine[0] = 0;
-    terminalRows=0;appendTerminal("Freslest OS");appendTerminal("Type help for commands.");
-    usbInputTextMode(true);
-    drawTerminal();
-}
-void desktopTerminalLoop() {
-    if (bBack.pressed()) { backToMenu(); return; }
-    bool changed = false;
-    for (int c; (c = usbInputCharacter()) >= 0;) {
-        if (c == 8 && terminalLength) --terminalLength;
-        else if (c >= 32 && c < 127 && terminalLength + 1 < sizeof(terminalLine))
-            terminalLine[terminalLength++] = char(c);
-        terminalLine[terminalLength] = 0;
-        changed = true;
-    }
-    if (bOk.pressed() || usbInputHit(tft.width()-68,tft.height()-61,60,26)) {
-        snprintf(terminalReply,sizeof(terminalReply),"> %.31s",terminalLine);appendTerminal(terminalReply);
-        if (!strcmp(terminalLine, "help")) strcpy(terminalReply, "help  info  usb  vga");
-        else if (!strcmp(terminalLine, "info"))
-            snprintf(terminalReply, sizeof(terminalReply), "Freslest OS %s / ESP32-S3", esp_app_get_description()->version);
-        else if (!strcmp(terminalLine, "usb")) snprintf(terminalReply, sizeof(terminalReply), "%s", freslest_hid_status());
-        else if (!strcmp(terminalLine, "vga")) {
-            freslest_video_diagnostics(); strcpy(terminalReply, "VGA diagnostics sent to the serial port.");
-        } else strcpy(terminalReply, "Unknown command. Type help.");
-        appendTerminal(terminalReply);terminalLength = 0; terminalLine[0] = 0; changed = true;
-    }
-    if (changed) drawTerminal();
 }

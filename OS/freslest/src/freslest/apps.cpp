@@ -20,6 +20,7 @@
 #include "task_hold.h"
 #include "app_browser.h"
 #include "desktop.h"
+#include "terminal.h"
 #include "frestore.h"
 #include "network_update.h"
 #include "text_entry.h"
@@ -28,6 +29,8 @@
 
 #include <algorithm>
 #include <esp_app_desc.h>
+#include "flash_capacity.h"
+#include "party_storage.h"
 AppId app = APP_MENU;
 
 // ======================= MENU ITEMS =======================
@@ -370,7 +373,15 @@ void drawSysInfo() {
   const int line=uiCompact(tft.width())?14:18;
   tft.setCursor(20,y);tft.printf("Freslest OS %s / FMUI 1",esp_app_get_description()->version);y+=line;
   tft.setCursor(20, y); tft.printf("CPU: %u MHz", (unsigned)getCpuFrequencyMhz()); y += line;
-  tft.setCursor(20, y); tft.printf("Flash: %u bytes", (unsigned)ESP.getFlashChipSize()); y += line;
+  tft.setCursor(20,y);
+  if(uint32_t bytes=systemFlashBytes())tft.printf("Physical flash: %u MiB",unsigned(bytes>>20));
+  else tft.print("Physical flash: unavailable");
+  y+=line;
+  const auto files=fres3Volume(0);
+  tft.setCursor(20,y);
+  if(files.mounted)tft.printf("Internal files: %u / %u KiB free",unsigned(files.free>>10),unsigned(files.total>>10));
+  else tft.print("Internal files: unavailable");
+  y+=line;
   tft.setCursor(20, y); tft.printf("Heap Free: %u bytes", (unsigned)ESP.getFreeHeap()); y += line;
 
 #if defined(BOARD_HAS_PSRAM)
@@ -434,7 +445,7 @@ void enterApp(AppId next) {
   if(app==APP_CAMERA && next!=APP_CAMERA)cameraExit();
   if(app==APP_SET_WIFI && next!=APP_SET_WIFI)setWifiExit();
   if(app==APP_SET_BT && next!=APP_SET_BT)setBtExit();
-  if(app==APP_TERMINAL && next!=APP_TERMINAL)usbInputTextMode(false);
+  if(app==APP_TERMINAL && next!=APP_TERMINAL)desktopTerminalExit();
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
   }else usbInputTextMode(false);
   gfxSetCompactUi(next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
@@ -500,7 +511,7 @@ void backToMenu() {
   if (app == APP_SET_WIFI) setWifiExit();
   if (app == APP_SET_BT)   setBtExit();
 
-  if(app==APP_TERMINAL)usbInputTextMode(false);
+  if(app==APP_TERMINAL)desktopTerminalExit();
   app = APP_MENU;
   footerDirty = true;
   drawMenuFull();
