@@ -2,7 +2,22 @@
 
 VGA, LCD için çizilen aynı framebuffer’ı kullanır. Ayrı bir VGA arayüzü yoktur: menüler, uygulamalar, oyunlar ve fare imleci aynı kaynaktan gelir. ILI9341 menüler ve Apps listesindeki uygulamalar için 320×240 tuval kullanır; ILI9488 ve mevcut oyun uyumluluk düzenleri 480×320’dir. Görüntünün tamamı varsayılan olarak 640×480 sinyalin ortasındaki 576×432 alana ölçeklenir; TV kenar kırpılmasına karşı siyah pay bırakılır. Doom’un 320×240 indeksli karesi özgün PLAYPAL RGB888 paletinden ayrı bir RGB332 çizim yoluyla aktarılır; LCD RGB565 ara dönüşümünü kullanmaz.
 
-Fiziksel çıkış **RGB332 / 8 bit / 256 renk**; kaynak görüntü RGB565’tir. VGA RGB565 veya 65.536 renk çıkışı değildir. Bağlantı/bit sırası kaynağı `Freslest_VGA_RGB332_1_0_Core(1).zip` V1.0 çekirdeğidir. Yeni hedef zamanlama **25.175 MHz PCLK, 640×480, 59.94 Hz** (800×525 toplam piksel). Bu değerler yazılım hedefidir; osiloskop ölçümü değildir.
+Varsayılan V1.0 direnç ağı **RGB332 / 8 bit / 256 renk** kullanır. OS kaynak görüntüsü RGB565’tir. VGA RGB565 veya 65.536 renk çıkışı değildir. Bağlantı/bit sırası kaynağı `Freslest_VGA_RGB332_1_0_Core(1).zip` V1.0 çekirdeğidir. Yeni hedef zamanlama **25.175 MHz PCLK, 640×480, 59.94 Hz** (800×525 toplam piksel). Bu değerler yazılım hedefidir; osiloskop ölçümü değildir.
+
+## VGA renk kablolarını seçme
+
+ESP32 tarafında kırmızı **GPIO39**, yeşil **GPIO40**, mavi **GPIO42** kullanılıyorsa **Settings → Display** içindeki son satırı seç. **LEFT/RIGHT** veya aynı satıra tekrar dokunarak **VGA RGB: R39 G40 B42** değerine gel. **OK** ile kaydet ve onayla. VGA açıksa OS yeniden başlar. LCD'deysen ayar kaydedilir. Aynı menüden **VGA (640x480)** seçilerek VGA başlatılır.
+
+| Display satırı | ESP32 renk çıkışları | OS renk sayısı | VGA sırasında TFT |
+|---|---|---:|---|
+| VGA DAC: RGB332 (8 pins) | Aşağıdaki sekiz V1.0 direnç hattı | 256 | GPIO41 mavi veri taşır. Arka ışığı söndürmek için fiziksel ayrım gerekir. |
+| VGA RGB: R39 G40 B42 | R=39, G=40, B=42 | 8 | OS, arka ışık MOSFET'ini (GPIO41) ve TFT RESET'i (GPIO8) düşük tutar. |
+| VGA RGB: R39 G2 B8 | R=39, G=2, B=8 | 8 | GPIO41 düşük, GPIO8 mavi çıkışıdır. |
+| VGA DAC: RGB331 (BL off) | V1.0 direnç ağı, B0 sürülmez | 128 | GPIO41 düşük, GPIO8 mavi çıkışıdır. |
+
+V1.0 devresinde GPIO39, 40 ve 42 kırmızı kanalın üç ağırlığıdır. Bu pinlerin ayrı ayrı DB15'in R/G/B uçlarına gittiği adaptörde ilk satırı seçmek, üç renk girişine de kırmızının farklı bitlerini gönderir. DB15 tarafında her iki devre de üç renk pini kullanır. Ayarı seçerken dirençlerden **önceki ESP32 bağlantılarına** bak. HSYNC (GPIO47) ve VSYNC (GPIO48) tüm seçeneklerde aynıdır. Kayıtlı bir tercih yoksa OS V1.0 direnç ağını seçer.
+
+Masaüstü her düz renk alanı için sabit bir çıkış kodu üretir. Üç renk GPIO'sunda kanal başına iki fiziksel seviye vardır. **Settings → Display → FIRE** ile ham renk çubuklarını göster. Beklenen sıra beyaz, sarı, camgöbeği, yeşil, macenta, kırmızı, mavi ve siyahtır. Ekranın arka ışığı modülde doğrudan beslemeye bağlıysa GPIO41 onu kapatamaz.
 
 ## Seçim
 
@@ -38,7 +53,7 @@ GPIO8 LCD RESET ile ortaktır. GPIO41 LCD arka ışık MOSFET’i ile ortaktır.
 
 ## Doom renkleri ve ses
 
-Doom aynı RGB332 devresini kullanır. OS renkleri doğruyken yalnızca Doom kırmızı görünüyorsa bağlantıdaki R/B uçlarını değiştirmeyin. Son düzeltmede eklenmiş 4×4 renk noktalaması kaldırılmıştır; özgün palet doğrudan RGB332 bitlerine çevrilir ve düz renkler düz kalır; tam installer bu Doom firmware’ini de yükler. OS Update ZIP’i Doom’u güncellemez.
+Doom ayrı VGA firmware’i ve kendi görüntü sürücüsüyle çalışır. İlgili Doom paketinin desteklediği bağlantıyı kullan. OS renkleri doğruyken yalnızca Doom kırmızı görünüyorsa bağlantıdaki R/B uçlarını değiştirmeyin. Son düzeltmede eklenmiş 4×4 renk noktalaması kaldırılmıştır; özgün palet doğrudan RGB332 bitlerine çevrilir ve düz renkler düz kalır; tam installer bu Doom firmware’ini de yükler. OS Update ZIP’i Doom’u güncellemez.
 
 DFPlayer ses yolu VGA’dan ayrıdır: ESP GPIO18 TX → DFPlayer RX, DFPlayer TX → ESP GPIO17 RX, ortak GND. SD kart/modül geri geldiğini UART üzerinden bildirirse yazılım kaynak, DAC ve ses ayarını geri kurar. RX hattı bağlı değilse bu bildirim alınamaz. Kesilme sürerse Settings ses testi ve Viewer tanı komutuyla DFPLAYER DIAG satırındaki RX, error ve recovery değerleri kaydedilmelidir.
 

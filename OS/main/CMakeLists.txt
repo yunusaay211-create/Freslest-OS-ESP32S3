@@ -20,3 +20,6 @@ foreach(ui_source IN LISTS ui_srcs)
     set_property(SOURCE "${ui_source}" APPEND PROPERTY COMPILE_OPTIONS -fno-exceptions -fno-inline-functions-called-once -mno-target-align)
 endforeach()
 set_property(SOURCE "entry.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-exceptions -fno-inline-functions-called-once -mno-target-align)
+
+# Optimize the UI translation units together within the existing A/B application slots.
+target_compile_options(${COMPONENT_LIB} PRIVATE -flto)
