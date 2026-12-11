@@ -56,17 +56,26 @@ int main(void){
   with tempfile.TemporaryDirectory() as d:
    p=Path(d);f=p/'test.c'
    f.write_text('''#define DOOM_RGB332_WORDS 1\n#include "vga_host.h"\n#include "'''+str(R/'Doom/components/freslest_video/doom_video.c')+'''"\n'''+r'''
-int main(void){
+int main(int argc,char **argv){
+ int saved=argc>1?atoi(argv[1]):-1;
+ unsigned mode=saved>=0 && saved<FRESLEST_VGA_WIRING_COUNT?(unsigned)saved:0;
+ stored_wiring=saved;
  (void)nvs_set_u8;(void)nvs_commit;stored_v2=0;stored_preset25175=0;stored_fit=95;
  assert(freslest_video_boot_output()==FRESLEST_DISPLAY_VGA);
  assert(stored_v2==0&&stored_preset25175==0&&stored_fit==95);
  assert(freslest_video_fit()==95&&freslest_video_save_fit(80)&&stored_fit==95);
  boot_read=false;back=0;assert(freslest_video_boot_output()==FRESLEST_DISPLAY_LCD&&stored_v2==0);
+ assert(freslest_video_begin()&&!creates&&!low_pins&&stored_wiring==saved);
  back=1;boot_read=false;assert(freslest_video_begin());
  assert(saved_config.timings.h_res==640&&saved_config.timings.v_res==480&&saved_config.timings.pclk_hz==25175000);
  assert(saved_config.data_width==16&&saved_config.bits_per_pixel==16&&saved_config.bounce_buffer_size_px==640*20);
- const int expected[]={41,8,13,14,2,42,40,39};
- for(unsigned i=0;i<8;++i)assert(saved_config.data_gpio_nums[i]==expected[i]);
+ const int expected[][8]={
+  {41,8,13,14,2,42,40,39}, {-1,42,-1,-1,40,-1,-1,39},
+  {-1,8,-1,-1,2,-1,-1,39}, {-1,8,13,14,2,42,40,39}
+ };
+ assert(freslest_video_wiring()==(freslest_vga_wiring_t)mode && stored_wiring==saved);
+ assert((low_pins&(1ULL<<41)) && ((low_pins&(1ULL<<8))!=0)==(mode==FRESLEST_VGA_39_40_42));
+ for(unsigned i=0;i<8;++i)assert(saved_config.data_gpio_nums[i]==expected[mode][i]);
  for(unsigned i=8;i<16;++i)assert(saved_config.data_gpio_nums[i]==-1);
  static uint8_t palette[768],pixels[76800];
  for(unsigned i=0;i<256;++i){palette[i*3]=i&224;palette[i*3+1]=(i&28)<<3;palette[i*3+2]=(i&3)<<6;}
@@ -82,12 +91,13 @@ int main(void){
  static uint8_t ui[480*320];uint32_t ui_palette[256]={0xffffff};
  freslest_video_indexed(ui,480,320,ui_palette,false,0,0);host_frame();
  assert(host_active[240*640+320]==255&&host_active[0]==0);
- assert(stored_v2==0&&stored_preset25175==0&&stored_fit==95);
+ assert(stored_v2==0&&stored_preset25175==0&&stored_fit==95&&stored_wiring==saved);
 }
 ''')
-   self.compile_run(f,R/'tests/vga_stubs',[R/'shared_components/freslest_video/vga_pixels.c',R/'Doom/components/freslest_video/doom_rgb332.c'])
- def compile_run(self,f,headers,extra):
+   self.compile_run(f,R/'tests/vga_stubs',[R/'shared_components/freslest_video/vga_pixels.c',R/'Doom/components/freslest_video/doom_rgb332.c'],[[],['1'],['2'],['3'],['99']])
+ def compile_run(self,f,headers,extra,args=((),)):
   exe=f.with_suffix('')
   subprocess.run(['gcc','-std=c17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-DFRESLEST_VGA_PRESET_ID=25175','-I'+str(headers),'-I'+str(R/'Doom/components/freslest_video/include'),'-I'+str(R/'shared_components/freslest_video/include'),str(f),*map(str,extra),'-o',str(exe)],check=True)
-  subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+  for arguments in args:
+   subprocess.run([str(exe),*arguments],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 if __name__=='__main__':unittest.main()

@@ -2,6 +2,7 @@
 // LCD RGB565 framebuffer -> RGB332 VGA. Timing/pins from supplied V1.0 core.
 #include "freslest_video.h"
 #include "vga_pixels.h"
+#include "vga_wiring.h"
 #include <string.h>
 #include <stdio.h>
 #include "driver/gpio.h"
@@ -34,12 +35,6 @@
 #endif
 static freslest_display_t output;
 static freslest_vga_wiring_t wiring;
-static const int8_t data_pins[FRESLEST_VGA_WIRING_COUNT][8]={
- {41,8,13,14,2,42,40,39},       // Full V1.0 resistor DAC.
- {-1,42,-1,-1,40,-1,-1,39},    // R/G/B on GPIO39/40/42.
- {-1,8,-1,-1,2,-1,-1,39},      // R/G/B on the V1.0 channel MSBs.
- {-1,8,13,14,2,42,40,39}       // Full ladder except B0, shared with TFT BL.
-};
 static bool boot_read,started,first_frame_ready;
 static esp_lcd_panel_handle_t panel;
 static uint8_t *fb[2];
@@ -63,7 +58,7 @@ bool freslest_video_save_output(freslest_display_t value){
 }
 freslest_vga_wiring_t freslest_video_wiring(void){return wiring;}
 bool freslest_video_save_wiring(freslest_vga_wiring_t value){
- if((unsigned)value>=FRESLEST_VGA_WIRING_COUNT || !save_video_byte("vga_wiring",value))return false;
+ if((unsigned)value>=FRESLEST_VGA_WIRING_COUNT || !save_video_byte(FRESLEST_VGA_WIRING_KEY,value))return false;
  if(!started)wiring=value;
  return true;
 }
@@ -87,9 +82,7 @@ freslest_display_t freslest_video_boot_output(void){
  puts(VGA_PRESET_MARKER);
 #endif
  if(nvs_open("fl_video",NVS_READONLY,&n)==ESP_OK){nvs_get_u8(n,"output_v2",&value);
-  uint8_t saved=0;
-  if(nvs_get_u8(n,"vga_wiring",&saved)==ESP_OK && saved<FRESLEST_VGA_WIRING_COUNT)
-   wiring=(freslest_vga_wiring_t)saved;
+  wiring=vga_read_wiring(n);
   uint8_t fit=90;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
 #if FRESLEST_VGA_PRESET_ID != 0
   uint8_t seen=0;preset_seen=nvs_get_u8(n,VGA_PRESET_KEY,&seen)==ESP_OK&&seen==1;
@@ -128,13 +121,8 @@ static bool IRAM_ATTR on_frame(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_
 bool freslest_video_begin(void){
  if(freslest_video_boot_output()!=FRESLEST_DISPLAY_VGA)return true;
  if(started)return true;
- const int8_t *pins=data_pins[wiring];
- // The 39/40/42 route leaves both TFT reset (8) and backlight (41) available.
- // Latch their safe levels before enabling output; IDF skips every -1 data pin.
- bool park_reset=pins[1]!=8;
- gpio_config_t bl={.pin_bit_mask=(1ULL<<41)|(1ULL<<10)|(park_reset?1ULL<<8:0),.mode=GPIO_MODE_OUTPUT};
- gpio_set_level(41,0);gpio_set_level(10,1);if(park_reset)gpio_set_level(8,0);
- gpio_config(&bl);
+ const int8_t *pins=vga_data_pins[wiring];
+ vga_park_tft(pins);
 #ifdef FRESLEST_FMUI_VGA
  vga_os_color_depth(pins[2]<0,pins[0]<0);
 #endif
@@ -274,7 +262,7 @@ void freslest_video_diagnostics(void){
  (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring);
 #ifdef ESP_PLATFORM
  if(started){
-  const int8_t *pins=data_pins[wiring];
+  const int8_t *pins=vga_data_pins[wiring];
   uint64_t mask=(1ULL<<47)|(1ULL<<48);
   for(unsigned bit=0;bit<8;++bit){
    int pin=pins[bit];if(pin<0)continue;mask|=1ULL<<pin;

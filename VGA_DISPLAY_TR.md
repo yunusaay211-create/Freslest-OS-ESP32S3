@@ -8,10 +8,10 @@ Varsayılan V1.0 direnç ağı **RGB332 / 8 bit / 256 renk** kullanır. OS kayna
 
 ESP32 tarafında kırmızı **GPIO39**, yeşil **GPIO40**, mavi **GPIO42** kullanılıyorsa **Settings → Display** içindeki son satırı seç. **LEFT/RIGHT** veya aynı satıra tekrar dokunarak **VGA RGB: R39 G40 B42** değerine gel. **OK** ile kaydet ve onayla. VGA açıksa OS yeniden başlar. LCD'deysen ayar kaydedilir. Aynı menüden **VGA (640x480)** seçilerek VGA başlatılır.
 
-| Display satırı | ESP32 renk çıkışları | OS renk sayısı | VGA sırasında TFT |
+| Display satırı | ESP32 renk çıkışları | Fiziksel renk sayısı | VGA sırasında TFT |
 |---|---|---:|---|
 | VGA DAC: RGB332 (8 pins) | Aşağıdaki sekiz V1.0 direnç hattı | 256 | GPIO41 mavi veri taşır. Arka ışığı söndürmek için fiziksel ayrım gerekir. |
-| VGA RGB: R39 G40 B42 | R=39, G=40, B=42 | 8 | OS, arka ışık MOSFET'ini (GPIO41) ve TFT RESET'i (GPIO8) düşük tutar. |
+| VGA RGB: R39 G40 B42 | R=39, G=40, B=42 | 8 | OS ve Doom, arka ışık MOSFET'ini (GPIO41) ve TFT RESET'i (GPIO8) düşük tutar. |
 | VGA RGB: R39 G2 B8 | R=39, G=2, B=8 | 8 | GPIO41 düşük, GPIO8 mavi çıkışıdır. |
 | VGA DAC: RGB331 (BL off) | V1.0 direnç ağı, B0 sürülmez | 128 | GPIO41 düşük, GPIO8 mavi çıkışıdır. |
 
@@ -53,7 +53,7 @@ GPIO8 LCD RESET ile ortaktır. GPIO41 LCD arka ışık MOSFET’i ile ortaktır.
 
 ## Doom renkleri ve ses
 
-Doom ayrı VGA firmware’i ve kendi görüntü sürücüsüyle çalışır. İlgili Doom paketinin desteklediği bağlantıyı kullan. OS renkleri doğruyken yalnızca Doom kırmızı görünüyorsa bağlantıdaki R/B uçlarını değiştirmeyin. Son düzeltmede eklenmiş 4×4 renk noktalaması kaldırılmıştır; özgün palet doğrudan RGB332 bitlerine çevrilir ve düz renkler düz kalır; tam installer bu Doom firmware’ini de yükler. OS Update ZIP’i Doom’u güncellemez.
+Bu sürümün Doom VGA paketi, açılışta OS'te kaydedilen VGA kablo seçimini okur. Oyun RGB332 görüntüsünü kendi paletiyle üretir. Kablo seçimi yalnızca etkin fiziksel renk pinlerini belirler. Eski Doom paketi V1.0 DAC düzenini kullanır. Üç GPIO'lu bir adaptörde yeni Doom VGA paketini de yükle. OS renkleri doğruyken yalnızca Doom kırmızı görünüyorsa bağlantıdaki R/B uçlarını değiştirmeyin. Son düzeltmede eklenmiş 4×4 renk noktalaması kaldırılmıştır; özgün palet doğrudan RGB332 bitlerine çevrilir ve düz renkler düz kalır; tam installer bu Doom firmware’ini de yükler. OS Update ZIP’i Doom’u güncellemez.
 
 DFPlayer ses yolu VGA’dan ayrıdır: ESP GPIO18 TX → DFPlayer RX, DFPlayer TX → ESP GPIO17 RX, ortak GND. SD kart/modül geri geldiğini UART üzerinden bildirirse yazılım kaynak, DAC ve ses ayarını geri kurar. RX hattı bağlı değilse bu bildirim alınamaz. Kesilme sürerse Settings ses testi ve Viewer tanı komutuyla DFPLAYER DIAG satırındaki RX, error ve recovery değerleri kaydedilmelidir.
 
