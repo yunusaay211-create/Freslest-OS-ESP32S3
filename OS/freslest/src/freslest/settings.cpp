@@ -83,6 +83,7 @@ bool settingsSaveWifiForSetup(const char *ssid,const char *password){
   if(!prefs.begin(PREF_NS,false))return false;
   const bool saved=prefs.putString("ssid",ssid)==strlen(ssid) &&
                    prefs.putString("pass",password)==strlen(password) &&
+                   prefs.getString("ssid")==ssid && prefs.getString("pass")==password &&
                    prefs.getString("pass") == password &&
                    prefs.putBool("wifi",true)==1;
   prefs.end();

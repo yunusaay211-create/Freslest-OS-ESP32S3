@@ -6,6 +6,7 @@
 #include "power_recovery.h"
 #include "settings.h"
 #include "text_entry.h"
+#include "wifi_manager.h"
 #include "../../gfx.h"
 #include "../../input.h"
 #include "../../usb_input.h"
@@ -22,7 +23,7 @@ Page page;
 AppId previous=APP_MENU;
 SystemAction pending;
 unsigned focus=0, wifiEdit=0;
-bool turkish=false, setup=false, readError=false;
+bool turkish=false, setupActive=false, readError=false;
 char ssid[33]{}, password[65]{};
 const char *error=nullptr;
 
@@ -124,7 +125,7 @@ void accept(){
         case Page::FinalReset:if(focus)execute();else close();break;
         case Page::Welcome:show(Page::Language,turkish);break;
         case Page::Language:
-            if(setup){turkish=focus==1;show(Page::Device);}
+            if(setupActive){turkish=focus==1;show(Page::Device);}
             else if(systemSetTurkish(focus==1))close();
             else fail(systemText("Cannot store language.","Dil kaydedilemedi."));
             break;
@@ -137,11 +138,12 @@ void accept(){
             if((ssid[0]&&!settingsSaveWifiForSetup(ssid,password)) || !save(true)){
                 fail(systemText("Cannot store setup settings.","Kurulum ayarları kaydedilemedi."));break;
             }
+            if(ssid[0])wifiManagerRequest();
             memset(password,0,sizeof(password));
-            setup=false;enterApp(APP_MENU);break;
+            setupActive=false;enterApp(APP_MENU);break;
         case Page::Error:
             if(readError)ESP.restart();
-            else if(setup)show(Page::Welcome);
+            else if(setupActive)show(Page::Welcome);
             else close();
             break;
     }
@@ -182,7 +184,7 @@ bool systemSetupBegin(){
         nvs_close(nvs);
         if(upgraded && save(true))return false;
     }
-    setup=true;
+    setupActive=true;
     error=systemText("Setup data could not be read.","Kurulum verisi okunamadı.");
     open(readError?Page::Error:Page::Welcome);
     return true;
@@ -204,7 +206,7 @@ void systemActionLoop(){
     }
     if(bBack.pressed()){
         if(readError||page==Page::Welcome)return;
-        if(!setup)close();
+        if(!setupActive)close();
         else if(page==Page::Finish)show(Page::Device);
         else if(page==Page::Device)show(Page::Language,turkish);
         else show(Page::Welcome);
