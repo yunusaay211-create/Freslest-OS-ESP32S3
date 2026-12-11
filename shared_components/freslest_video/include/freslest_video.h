@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <stdbool.h>
+#include "freslest_damage.h"
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +26,9 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y);
 // Same RGB565 source framebuffer as the LCD; input storage is never modified.
 bool freslest_video_rgb565(const uint16_t *src,int width,int height,bool swapped,
                           bool cursor,int x,int y);
+// Damage since the last accepted RGB565 frame, including old and new cursor bounds.
+bool freslest_video_regions(const uint16_t *src,int width,int height,const fl_damage_t *damage,
+                           bool cursor,int x,int y);
 // Doom palette: 0x00BBGGRR.
 void freslest_video_indexed(const uint8_t *src,int width,int height,
                            const uint32_t *palette,bool cursor,int x,int y);

@@ -131,6 +131,7 @@ void inputUpdate(uint32_t now) {
   }
 #endif
 }
+uint8_t inputPhysicalHeld() { return samplerStarted ? (sampled.load() & 127u) : physicalButtons(); }
 void inputNesBegin() {
   gamePresses.store(0);
   gameInputReady = false;

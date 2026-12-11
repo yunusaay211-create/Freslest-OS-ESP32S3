@@ -7,7 +7,7 @@ extern "C" {
 #endif
 #define FRESLEST_HID_SLOTS 8
 #define FRESLEST_HID_USB_SLOTS 4
-typedef struct {
+typedef struct freslest_hid_snapshot {
   uint8_t keys[32], pressed[32];
   int16_t dx, dy, wheel;
   uint8_t mouse_buttons, mouse_pressed, keyboards, mice, usb_interfaces;

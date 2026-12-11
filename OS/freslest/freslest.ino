@@ -17,6 +17,9 @@ extern "C" char _ext_ram_bss_start[],_ext_ram_bss_end[],_bt_bss_start[],_bt_bss_
 #include "settings.h"
 #include "src/freslest/apps.h"
 #include "src/freslest/desktop.h"
+#include "src/freslest/coreboost.h"
+#include "src/freslest/frestore.h"
+#include "src/freslest/test_3d.h"
 #include <vga_pixels.h>
 #include "src/freslest/audio_manager.h"
 #include "src/freslest/system_status.h"
@@ -62,6 +65,7 @@ void setup() {
   usbInputBegin();
   systemStatusBegin();audioInit();audioBootMelody();
   desktopBegin();
+  boost::begin();
   randomSeed(esp_random());fpsInit();drawMenuFull();
   if(usbInputDeviceMode())enterApp(APP_USB_TRANSFER);
   else if(usbInputResumeDoom())enterApp(APP_DOOM);
@@ -73,7 +77,7 @@ void loop() {
   uint32_t now=millis();
   screenMirrorPoll();unsigned diag=screenMirrorDiagnostics();
   if(diag&1)audioTest();
-  if(diag&2){audioPrintDiagnostics();freslest_video_diagnostics();freslestBleDiagnostics();wifiManagerDiagnostics();}
+  if(diag&2){boost::diagnostics();audioPrintDiagnostics();freslest_video_diagnostics();freslestBleDiagnostics();wifiManagerDiagnostics();}
   audioUpdate(now);systemStatusUpdate(now);
   if(!radioStartup && (uint32_t)(now-menuReadyAt)>=2500u){
     radioStartup=true;wifiManagerAllowStartup();
@@ -84,6 +88,11 @@ void loop() {
     if(btEnabled){freslestSafetyStage(FreslestBootStage::Bluetooth);freslestBleStart();}
   }
   if(!frameReady(now)) {delay(1);return;}
+  // Run clock changes between frames, in the task that owns app transitions.
+  if(app==APP_MENU||app==APP_MANAGER)
+    boost::applyClock(freslest_video_output()==FRESLEST_DISPLAY_LCD && !wifiEnabled && !btEnabled &&
+                      !usbInputAttached() && !usbInputDeviceMode() && !screenMirrorActive() &&
+                      !wifiPortalActive() && !usbStorageInfo().present() && !frestoreBusy());
   const bool desktop=desktopVisible();
   usbInputViewport(desktop?VGA_WIDTH:0,desktop?VGA_HEIGHT:0);
   inputUpdate(now);
@@ -100,6 +109,7 @@ void loop() {
   appInstallNoticeUpdate(now,startupReady);
   freslestSafetyTick(now,startupReady && bluetoothStartup);
   gfxPresent();
+  if(app==APP_TEST_3D)test3dPresented(gfxPresentationCount());
   freslestIdleUpdate(now);
   // A slow LCD frame must still leave idle time for watchdog servicing.
   delay(1);

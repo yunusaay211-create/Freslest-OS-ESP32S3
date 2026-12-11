@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "src/freslest/coreboost.h"
 #include "screen_mirror.h"
 #include "usb_input.h"
 #include "src/freslest/desktop.h"
@@ -155,7 +156,7 @@ void backlightSet(uint8_t level255)
 // === FPS CONTROL ===
 bool frameReady(uint32_t now)
 {
-  if (now - _lastFrame < FRAME_MS) return false;
+  if (now - _lastFrame < boost::uiInterval()) return false;
   _lastFrame = now;
   return true;
 }
@@ -170,6 +171,49 @@ void gfxMirrorTick(){
 }
 // Reuse the clipping/address walk for composition and restoration. Keep one
 // copy in flash: the original A/B OS slots have very little remaining space.
+static fl_damage_t damage{}, pendingScreen{};
+static bool tracked = false;
+static uint32_t presentationCount = 0;
+uint32_t gfxPresentationCount() { return presentationCount; }
+void gfxTrackChanges(bool enabled) {
+ if (tracked || enabled) firstPresent = true;
+ tracked = enabled;
+ damage = {}; pendingScreen = {};
+}
+void gfxDamage(int x,int y,int w,int h) {
+ int l=std::max(0,x), t=std::max(0,y);
+ int r=std::min(int(frame.width()),x+w), b=std::min(int(frame.height()),y+h);
+ fl_damage_add(&damage,l,t,r-l,b-t);
+}
+// Consume application damage once into the desktop, retain screen damage until DMA accepts it.
+static bool presentTracked(const uint16_t *pixels) {
+ if(!tracked || freslest_video_output()!=FRESLEST_DISPLAY_VGA)return false;
+ bool desktop=desktopVisible();
+ if(firstPresent || oldDesktop!=desktop){damage.full=true;pendingScreen.full=true;}
+ oldDesktop=desktop;
+ if(desktop){
+  if(!desktopPatch(pixels,damage,pendingScreen) && desktopCompose(pixels,damage.full||damage.count))
+   pendingScreen.full=true;
+ }else{
+  if(damage.full)pendingScreen.full=true;
+  for(unsigned i=0;i<damage.count;++i){
+   auto r=damage.rect[i];fl_damage_add(&pendingScreen,r.left,r.top,r.right-r.left,r.bottom-r.top);
+  }
+ }
+ damage={};firstPresent=false;
+ bool moved=oldPointer!=usbPointer.visible || (usbPointer.visible&&(oldX!=usbPointer.x||oldY!=usbPointer.y));
+ if(moved){
+  if(oldPointer)fl_damage_add(&pendingScreen,oldX,oldY,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+  if(usbPointer.visible)fl_damage_add(&pendingScreen,usbPointer.x,usbPointer.y,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+ }
+ gfxMirrorTick();
+ if((pendingScreen.full||pendingScreen.count) &&
+     freslest_video_regions(desktop?desktopPixels():pixels,desktop?int(VGA_WIDTH):frame.width(),
+       desktop?int(VGA_HEIGHT):frame.height(),&pendingScreen,usbPointer.visible,usbPointer.x,usbPointer.y)){
+  pendingScreen={};oldPointer=usbPointer.visible;oldX=usbPointer.x;oldY=usbPointer.y;++presentationCount;
+ }
+ return true;
+}
 static __attribute__((noinline,noclone)) void gfxCursor(uint16_t* pixels,uint16_t* saved,bool restore){
  int w=frame.width(),h=frame.height();
  for(int y=0;y<FRESLEST_CURSOR_H;y++)for(int x=0;x<FRESLEST_CURSOR_W;x++){
@@ -185,7 +229,7 @@ static __attribute__((noinline,noclone)) void gfxCursor(uint16_t* pixels,uint16_
 }
 void gfxInvalidate(){firstPresent=true;}
 void gfxPresent(){
- auto* pixels=(uint16_t*)frame.getBuffer();if(!pixels)return;
+ auto* pixels=(uint16_t*)frame.getBuffer();if(!pixels||presentTracked(pixels))return;
  if(freslest_video_output()==FRESLEST_DISPLAY_VGA){
   const bool desktop=desktopVisible();
   if(desktop!=oldDesktop){firstPresent=true;oldDesktop=desktop;}
@@ -199,6 +243,7 @@ void gfxPresent(){
   if(firstPresent||changed||moved){
    if(freslest_video_rgb565(desktop?desktopPixels():pixels,desktop?int(VGA_WIDTH):frame.width(),desktop?int(VGA_HEIGHT):frame.height(),true,usbPointer.visible,usbPointer.x,usbPointer.y)){
     if(presented)memcpy(presented,pixels,bytes);
+    ++presentationCount;
     firstPresent=false;oldPointer=usbPointer.visible;oldX=usbPointer.x;oldY=usbPointer.y;
    }
   }
@@ -208,12 +253,18 @@ void gfxPresent(){
  const int width=frame.width(),height=frame.height(),rowBytes=width*2;
  bool dirty[320];
  bool moved=oldPointer!=usbPointer.visible||(usbPointer.visible&&(oldX!=usbPointer.x||oldY!=usbPointer.y));
+ if(tracked && !firstPresent && !damage.full && !damage.count && !moved)return;
+ bool sent=false;
  for(int y=0;y<height;y++){
   dirty[y]=firstPresent||!presented||memcmp(pixels+y*width,presented+y*width,rowBytes)!=0;
   if(dirty[y]&&presented)memcpy(presented+y*width,pixels+y*width,rowBytes);
   if(moved)dirty[y]|=(oldPointer&&y>=oldY&&y<oldY+FRESLEST_CURSOR_H)||
     (usbPointer.visible&&y>=usbPointer.y&&y<usbPointer.y+FRESLEST_CURSOR_H);
  }
+ for(int y=0;y<height;++y)sent|=dirty[y];
+ damage={};
+ if(!sent)return;
+ ++presentationCount;
  // Compose before any SPI transfer. A new pointer is never exposed as a
  // background-only rectangle. Only this UI task owns the base framebuffer.
  uint16_t saved[FRESLEST_CURSOR_W*FRESLEST_CURSOR_H];

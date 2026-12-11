@@ -1,4 +1,6 @@
 #include "test_3d.h"
+#include "manager.h"
+#include "coreboost.h"
 #include "apps.h"
 #include "ui_layout.h"
 #include "../../camera.h"
@@ -25,18 +27,10 @@
 
 #include <algorithm>
 #include <esp_app_desc.h>
-// ---- Test menu helpers ----
-static int& testIdx();
-static int testCount();
-
-// ===== Test Menu forward declarations =====
-void drawTestMenuFull();
-void drawTestMenuSelectionOnly(int old, int cur);
-
 AppId app = APP_MENU;
 
 // ======================= MENU ITEMS =======================
-static const char* MENU_ITEMS[] = { "Apps", "Settings", "System Info", "Test", "Game", "Freslest Update" };
+static const char* MENU_ITEMS[] = { "Apps", "Settings", "System Info", "Manager", "Game", "Freslest Update" };
 static constexpr int MENU_COUNT = sizeof(MENU_ITEMS) / sizeof(MENU_ITEMS[0]);
 static int menuIndex = 0;
 
@@ -72,12 +66,11 @@ void fpsTick(uint32_t now) {
     fpsLast = now;
     footerDirty = true;
 
-    if (!desktopVisible() && !taskView && (app == APP_MENU || app == APP_APPS || app == APP_SETTINGS || app == APP_SYSINFO || app == APP_TEST)) {
+    if (!desktopVisible() && !taskView && (app == APP_MENU || app == APP_APPS || app == APP_SETTINGS || app == APP_SYSINFO)) {
       if (app == APP_MENU)     drawFooter("UP/DOWN Move  OK Enter", "HOLD OK Tasks");
       if (app == APP_APPS)     drawFooter("UP/DOWN Move  OK Enter", "BACK Menu");
       if (app == APP_SETTINGS) drawFooter("L/R Bright(UI) OK Theme", "BACK Save+Menu");
       if (app == APP_SYSINFO)  drawFooter("OK Refresh", "BACK Menu");
-      if (app == APP_TEST)     drawFooter("Press buttons", "BACK Menu");
     }
   }
 }
@@ -109,7 +102,7 @@ static void drawHeaderSubtitle() {
   tft.setCursor(uiCompact(tft.width())?8:10,uiCompact(tft.width())?24:28);tft.print(notice?notice:headerTitle);
 }
 void appInstallNoticeUpdate(uint32_t now,bool startupReady) {
-  bool headerVisible=app!=APP_CAMERA&&app!=APP_FRESLEST_UPDATE&&!(app==APP_NES_PLAYER&&nesPlayerFullscreen());
+  bool headerVisible=app!=APP_MANAGER&&app!=APP_TEST_3D&&app!=APP_TEST_BUTTONS&&app!=APP_CAMERA&&app!=APP_FRESLEST_UPDATE&&!(app==APP_NES_PLAYER&&nesPlayerFullscreen());
   if(installNoticeUpdate(now,startupReady,headerVisible)&&headerVisible&&!desktopVisible())drawHeaderSubtitle();
 }
 void drawHeader(const char* title) {
@@ -190,7 +183,9 @@ static const char* appName(AppId a) {
     case APP_APPS: return "Apps";
     case APP_SETTINGS: return "Settings";
     case APP_SYSINFO: return "System";
-    case APP_TEST: return "Test";
+    case APP_MANAGER: return "Manager";
+    case APP_TEST_BUTTONS: return "Button Tester";
+    case APP_TEST_3D: return "3D Testing";
     case APP_GAME_MENU: return "Game";
     case APP_CAMERA: return "Camera";
     case APP_CALC: return "Calc";
@@ -292,10 +287,12 @@ static void drawTaskSwitcherFull() {
 
 void taskSwitcherHandle(uint32_t now) {
   taskInputConsumed=false;
+  if (!taskView && (app==APP_TEST_3D||app==APP_TEST_BUTTONS)) {taskHold.blockUntilRelease();return;}
   if (textEntryActive()||app==APP_NES_PLAYER||app==APP_USB_TRANSFER||app==APP_FRESLEST_UPDATE||app==APP_NETWORK_UPDATE) {taskHold.blockUntilRelease();return;}
   bool open=taskHold.update(bOk.down(),now,OK_HOLD_MS)||usbInputTasks()||(app==APP_MENU&&usbInputHit(tft.width()-150,tft.height()-24,150,24));
   if (!taskView && open) {
       if(app==APP_BROWSER)browserExit();
+      gfxTrackChanges(false);
       taskView = true;
       taskSel = std::min(taskSel, std::max(0, taskCount - 1));
       drawTaskSwitcherFull(); audioClick();
@@ -321,7 +318,7 @@ void taskSwitcherHandle(uint32_t now) {
     if (closing==APP_NES_PLAYER)nesPlayerExit();
     if (closing==APP_NOTE)noteExit();
     if (closing==APP_BROWSER)browserExit();
-    if (app == closing) app = APP_MENU;
+    if (app == closing) enterApp(APP_MENU);
     changed = true; audioClick();
   }
 
@@ -386,46 +383,31 @@ void drawSysInfo() {
   tft.setCursor(20,y);tft.printf("%.48s",freslest_hid_status());
 }
 
-void drawTestBase() {
-  tft.fillScreen(TH().bg);
-  drawHeader("Test");
-  drawFooter("Press buttons", "BACK Menu");
-  clearBody();
-
-  tft.setTextColor(TH().text, TH().bg);
-  tft.setTextSize(2);
-  tft.setCursor(20,uiCompact(tft.width())?54:70);
-  tft.print("Buttons live:");
-
-  tft.fillRoundRect(uiCompact(tft.width())?12:20,uiCompact(tft.width())?94:120,tft.width()-(uiCompact(tft.width())?24:40),uiCompact(tft.width())?108:150,8,TH().panel);
-}
-
-void drawTestStatesOnly() {
-  tft.fillRect(uiCompact(tft.width())?16:30,uiCompact(tft.width())?100:130,tft.width()-(uiCompact(tft.width())?32:60),uiCompact(tft.width())?96:130,TH().panel);
-  tft.setTextColor(TH().text, TH().panel);
-  tft.setTextSize(2);
-  tft.setCursor(uiCompact(tft.width())?24:40,uiCompact(tft.width())?104:140);
-  tft.printf("UP:%d  DOWN:%d", bUp.down(), bDown.down());
-  tft.setCursor(uiCompact(tft.width())?24:40,uiCompact(tft.width())?132:170);
-  tft.printf("LT:%d  RT:%d", bLeft.down(), bRight.down());
-  tft.setCursor(uiCompact(tft.width())?24:40,uiCompact(tft.width())?160:200);
-  tft.printf("OK:%d  BK:%d", bOk.down(), bBack.down());
-  tft.setTextSize(1);
-  tft.setCursor(uiCompact(tft.width())?24:40,uiCompact(tft.width())?188:235);
-  tft.printf("FPS:%u", (unsigned)fpsValue);
-}
-
 // ======================= NAV =======================
 AppId menuToApp(int idx) {
   switch (idx) {
     case 0: return APP_APPS;
     case 1: return APP_SETTINGS;
     case 2: return APP_SYSINFO;
-    case 3: return APP_TEST;
+    case 3: return APP_MANAGER;
     case 4: return APP_GAME_MENU;
     case 5: return APP_FRESLEST_UPDATE;
     default: return APP_MENU;
   }
+}
+
+static void prepareApp(AppId next) {
+  if(app==APP_MANAGER)managerExit();
+  if(app==APP_TEST_3D)test3dExit();
+  const bool managed=next==APP_MANAGER||next==APP_TEST_3D||next==APP_TEST_BUTTONS;
+  gfxTrackChanges(managed);
+  const bool game=(next>=APP_DINO&&next<=APP_DOOM)||next==APP_NES_PLAYER||next==APP_TEST_3D;
+  const bool storage=next==APP_FILES||next==APP_FRESTORE||next==APP_FRESTORE_APPS||
+                     next==APP_NETWORK_UPDATE||next==APP_USB_TRANSFER||next==APP_FRESLEST_UPDATE;
+  const auto work=game?boost::Work::Game:storage?boost::Work::Storage:
+                  next==APP_MENU||next==APP_MANAGER?boost::Work::Idle:boost::Work::App;
+  boost::context(work,next==APP_MANAGER||next==APP_TEST_3D);
+  if(work!=boost::Work::Idle)boost::applyClock(false);
 }
 
 void enterApp(AppId next) {
@@ -433,6 +415,7 @@ void enterApp(AppId next) {
   if (next == APP_SETTINGS) next = APP_SETTINGS;
   if (next == APP_GAME) next = APP_GAME_MENU;
 
+  prepareApp(next);
   if(app==APP_NES_PLAYER && next!=APP_NES_PLAYER)nesPlayerExit();
   if((app==APP_USB_TRANSFER||app==APP_NES_LIBRARY)&&next!=APP_USB_TRANSFER&&next!=APP_NES_LIBRARY)nesUsbExit();
   if(app==APP_NOTE && next!=APP_NOTE)noteExit();
@@ -442,9 +425,9 @@ void enterApp(AppId next) {
   if(app==APP_SET_BT && next!=APP_SET_BT)setBtExit();
   if(app==APP_TERMINAL && next!=APP_TERMINAL)usbInputTextMode(false);
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
-  gfxSetCompactUi(next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_TEST||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
+  gfxSetCompactUi(next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
   app = next;
-  addTaskLocal(app);
+  addTaskLocal(app==APP_TEST_3D||app==APP_TEST_BUTTONS?APP_MANAGER:app);
   footerDirty = true;
 
   switch (app) {
@@ -454,9 +437,9 @@ void enterApp(AppId next) {
     case APP_CAMERA:
       cameraEnter();
       break;
-    case APP_TEST:        drawTestMenuFull(); break;
+    case APP_MANAGER:     managerEnter(); break;
 
-    case APP_TEST_BUTTONS:{ drawTestBase(); drawTestStatesOnly(); } break;
+    case APP_TEST_BUTTONS:buttonTesterEnter(); break;
     case APP_TEST_3D:     test3dEnter(); break;
 
     case APP_GAME_MENU:   drawGameMenuFull(); break;
@@ -496,6 +479,7 @@ void enterApp(AppId next) {
 }
 
 void backToMenu() {
+  prepareApp(APP_MENU);
   if(app==APP_BROWSER)browserExit();
   if(app==APP_CAMERA)cameraExit();
   if(app==APP_USB_TRANSFER||app==APP_NES_LIBRARY)nesUsbExit();
@@ -513,7 +497,13 @@ void backToMenu() {
 void appLoop(uint32_t now) {
   if(taskView||taskInputConsumed)return;
   if(textEntryActive()){textEntryLoop();return;}
-  int cnt = testCount();
+  if(app==APP_MANAGER){managerLoop(now);return;}
+  if(app==APP_TEST_BUTTONS){buttonTesterLoop(now);return;}
+  if(app==APP_TEST_3D){
+    test3dLoop(now);
+    if(test3dWantsExit())enterApp(APP_MANAGER);
+    return;
+  }
   if(!desktopHasWindow()&&app!=APP_CAMERA&&!(app==APP_NES_PLAYER&&nesPlayerFullscreen())) {systemStatusDraw();drawBatteryTopBar();}
   if(app==APP_USB_TRANSFER) {nesUsbLoop(now);return;}
   if(app==APP_FRESLEST_UPDATE) {freslestUpdateLoop(now);return;}
@@ -529,13 +519,11 @@ void appLoop(uint32_t now) {
   if(app==APP_APPS&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),tft.height()-uiMenuTop(tft.width())-24))mouseRow=__appsMenuRowAt(usbPointer.y);
   if(app==APP_SETTINGS)mouseRow=__settingsMenuHit();
   if(app==APP_GAME_MENU&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width(),50),tft.width()-2*uiMenuLeft(tft.width()),__gameCount()*uiMenuRowHeight(tft.width(),30)))mouseRow=(usbPointer.y-uiMenuTop(tft.width(),50))/uiMenuRowHeight(tft.width(),30);
-  if(app==APP_TEST&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),2*uiMenuRowHeight(tft.width(),39)))mouseRow=(usbPointer.y-uiMenuTop(tft.width()))/uiMenuRowHeight(tft.width(),39);
   if(mouseRow>=0){
     if(app==APP_MENU)menuIndex=mouseRow;
     if(app==APP_APPS)__appsIndex()=mouseRow;
     if(app==APP_SETTINGS)__settingsIndex()=mouseRow;
     if(app==APP_GAME_MENU)__gameIndex()=mouseRow;
-    if(app==APP_TEST)testIdx()=mouseRow;
     bOk.pressedEdge=true;
   }
 
@@ -668,45 +656,6 @@ void appLoop(uint32_t now) {
     return;
   }
 
-  // TEST
-  
-
-// Test pages
-if (app == APP_TEST_BUTTONS) {
-  if (bBack.pressed()) { enterApp(APP_TEST); return; }
-  drawTestStatesOnly();
- return;
-}
-if (app == APP_TEST_3D) {
-  test3dLoop(now);
-  if (test3dWantsExit()) { test3dExit(); enterApp(APP_TEST); }
-  return;
-}
-
-if (app == APP_TEST) {
-    if (bBack.pressed()) { enterApp(APP_MENU); return; }
-
-  if (bUp.pressed()) {
-    int old = testIdx();
-    testIdx() = (testIdx() - 1 + cnt) % cnt;
-    drawTestMenuSelectionOnly(old, testIdx());
-    handleGlobalClick();
-  }
-  if (bDown.pressed()) {
-    int old = testIdx();
-    testIdx() = (testIdx() + 1) % cnt;
-    drawTestMenuSelectionOnly(old, testIdx());
-    handleGlobalClick();
-  }
-  if (bOk.pressed()) {
-    handleGlobalClick();
-    if (testIdx() == 0) enterApp(APP_TEST_BUTTONS);
-    else                enterApp(APP_TEST_3D);
-  }
-  return;
-}
-
-
   // Sub-apps
   if (app == APP_CALC)  { calcLoop(now); return; }
   if (app == APP_NOTE)  { noteLoop(now); return; }
@@ -734,31 +683,3 @@ if (app == APP_TEST) {
   if (app == APP_NES_LIBRARY) { nesLibraryLoop(now); return; }
   if (app == APP_NES_PLAYER)  { nesPlayerLoop(now); return; }
 }
-
-// --- Test submenu index ---
-static int __test_idx = 0;
-static int& __testIndex(){ return __test_idx; }
-static int __testCount(){ return 2; }
-
-void drawTestMenuFull(){
- tft.fillScreen(TH().bg);drawHeader("Test");drawFooter("UP/DOWN Move  OK Enter","BACK Main");testIdx()=0;
- drawTestMenuSelectionOnly(-1,0);drawTestMenuSelectionOnly(-1,1);drawTestMenuSelectionOnly(1,0);
-}
-void drawTestMenuSelectionOnly(int old,int cur){
- auto drawRow=[&](int i,bool selected){
-  int w=tft.width(),row=uiMenuRowHeight(w,39),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
-  tft.fillRect(x-2,y-2,w-2*x+4,row,TH().bg);
-  if(selected){tft.fillRoundRect(x,y,w-2*x,row-3,6,TH().selbg);tft.drawRoundRect(x,y,w-2*x,row-3,6,TH().accent);}
-  tft.setTextSize(2);tft.setTextColor(selected?TH().text:TH().dim,selected?TH().selbg:TH().bg);
-  tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,9));tft.print(selected?"> ":"  ");tft.print(i==0?"Buttons Test":"3D Tester");
- };
- if(old>=0)drawRow(old,false);
- drawRow(cur,true);
-}
-
-// --- Test submenu index ---
-static int __testMenuIdx = 0;
-static int& testIdx(){ return __testMenuIdx; }
-static int testCount(){ return 2; }
-
-

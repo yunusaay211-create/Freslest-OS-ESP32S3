@@ -98,7 +98,7 @@ struct LGFX_Sprite {
   void fillTriangle(int,int,int,int,int,int,int){}
   void fillRect(int,int,int,int,int){}
   void fillRoundRect(int,int,int,int,int,int){}
-  void pushImage(int x,int y,int w,int h,const uint16_t *p){assert(x>=0&&y>=0&&w==480&&h==320&&p);++appImages;}
+  void pushImage(int x,int y,int w,int h,const uint16_t *p){assert(x>=0&&y>=0&&w<=480&&h<=320&&p);++appImages;}
 };
 uint16_t LGFX_Sprite::pixels[640*480];
 }
@@ -124,6 +124,16 @@ int main(){
  static uint16_t pixels[480*320];
  assert(desktopCompose(pixels,false)&&canvas.appImages==1&&!desktopCompose(pixels,false));
  assert(printed(canvas,"Start")&&printed(canvas,"Files")&&printed(canvas,"---- -- SND ---  --:--"));
+ fl_damage_t client{}, screen{};
+ soundEnabled=false;
+ updateStatus(590);
+ assert(desktopPatch(pixels,client,screen)&&!screen.full&&screen.count==1&&canvas.appImages==1);
+ assert(screen.rect[0].left==Width-157&&screen.rect[0].top==TaskY+10);
+ screen={};
+ assert(desktopPatch(pixels,client,screen)&&!screen.full&&!screen.count);
+ fl_damage_add(&client,8,22,12,1);
+ assert(desktopPatch(pixels,client,screen)&&!screen.full&&screen.count==1&&canvas.appImages==2);
+ assert(screen.rect[0].left==windows[0].x+Frame+8&&screen.rect[0].top==windows[0].y+Title+22);
  tft.words.clear();drawHeader("My Computer");drawFooter("Open","Back");
  assert(printed(tft,"My Computer")&&printed(tft,"Back")&&!printed(tft,"FRESLEST")&&!printed(tft,"FPS:")&&headerStatuses==2);
  auto original=windows[0];
@@ -145,7 +155,7 @@ int main(){
  enterApp(APP_FILES);bBack.pressedEdge=true;desktopUpdate(900);bBack.pressedEdge=false;
  assert(app==APP_MENU&&!desktopHasWindow());
  click(20,TaskY+6,1000);
- click(30,MenuTop+9+13*22,1010);
+ click(30,MenuTop+9+14*22,1010);
  assert(app==APP_NETWORK_UPDATE&&!desktopVisible()&&!desktopHasWindow());
  assert(desktopCloseModal()&&app==APP_MENU&&desktopVisible()&&!count);
 }

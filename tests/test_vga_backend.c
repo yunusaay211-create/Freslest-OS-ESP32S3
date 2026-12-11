@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include "vga_host.h"
+#include "freslest_cursor.h"
 #include "../shared_components/freslest_video/freslest_video.c"
 static void reset(void){
  assert(!panels);boot_read=started=first_frame_ready=false;output=FRESLEST_DISPLAY_LCD;stored_v2=0;back=1;vsyncs=presentations=0;now_us=last_vsync_us=0;frame_events=last_frame_us=0;pending=false;front=0;host_active=host_selected=host_fb;host_events=true;memset(host_snapshot,0,sizeof(host_snapshot));memset(&callbacks,0,sizeof(callbacks));driver_failure=nvs_failure=0;
@@ -89,6 +90,26 @@ int main(void){
  assert(freslest_video_rgb565(desktop,640,480,true,true,639,479));
  assert(host_selected[200*640+500]==3&&!host_selected[479*640+639]);
  host_frame();
+ // Compare each accepted partial frame to the full converter, across alternating
+ // DMA targets, scaled safe areas, cursor erasure, busy retry and the bottom edge.
+ static uint8_t reference[VGA_WIDTH*VGA_HEIGHT];
+ for(unsigned fit=80;fit<=100;fit+=5){
+  assert(freslest_video_save_fit(fit));
+  int oldx=0,oldy=0;
+  for(int n=0;n<8;++n){
+   int x=n==7?639:(17+79*n), y=n==7?479:(7+52*n);
+   desktop[y*640+x]^=0xffff;
+   fl_damage_t d={0};fl_damage_add(&d,x,y,1,1);
+   fl_damage_add(&d,oldx,oldy,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+   fl_damage_add(&d,x,y,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+   bool cursor=n%3!=0;
+   assert(freslest_video_regions(desktop,640,480,&d,cursor,x,y));
+   assert(vga_convert_fit(reference,desktop,640,480,NULL,true,cursor,x,y,fit));
+   assert(!memcmp(reference,host_selected,sizeof(reference)));
+   assert(!freslest_video_regions(desktop,640,480,&d,cursor,x,y));
+   host_frame();oldx=x;oldy=y;
+  }
+ }
  unsigned count=presentations;freslest_video_rgb565(NULL,1,1,false,false,0,0);freslest_video_rgb565(raw,481,2,false,false,0,0);assert(presentations==count);
  for(int i=0;i<3;i++){now_us+=17000;host_frame();}assert(freslest_video_healthy()&&!freslest_video_starting());
  now_us+=500001;assert(!freslest_video_healthy()&&!freslest_video_starting());

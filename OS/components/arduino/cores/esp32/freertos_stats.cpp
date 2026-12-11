@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "freertos_stats.h"
+#include <inttypes.h>
 #include "sdkconfig.h"
 
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
@@ -52,13 +53,13 @@ void printRunningTasks(Print &printer) {
     printer.printf(
       "Tasks: %u"
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-      ", Runtime: %lus, Period: %luus"
+      ", Runtime: %" PRIu64 "s, Period: %" PRIu64 "us"
 #endif
       "\n",
       uxArraySize
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
       ,
-      ulTotalRunTime / 1000000, ulCurrentRunTime
+      uint64_t(ulTotalRunTime / 1000000), uint64_t(ulCurrentRunTime)
 #endif
     );
     printer.printf("Num\t            Name"
@@ -75,7 +76,7 @@ void printRunningTasks(Print &printer) {
       if (pxTaskStatusArray[x].xTaskNumber < FREERTOS_TASK_NUMBER_MAX_NUM) {
         ulTaskRunTime = (pxTaskStatusArray[x].ulRunTimeCounter - ulRunTimeCounters[pxTaskStatusArray[x].xTaskNumber]);
         ulRunTimeCounters[pxTaskStatusArray[x].xTaskNumber] = pxTaskStatusArray[x].ulRunTimeCounter;
-        ulTaskRunTime = (ulTaskRunTime * 100) / ulCurrentRunTime;  // in percentage
+        ulTaskRunTime = ulCurrentRunTime ? (ulTaskRunTime * 100) / ulCurrentRunTime : 0;  // in percentage
       } else {
         ulTaskRunTime = 0;
       }
@@ -83,7 +84,7 @@ void printRunningTasks(Print &printer) {
       printer.printf(
         "%3u\t%16s"
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-        "\t%3lu%%"
+        "\t%3" PRIu64 "%%"
 #endif
         "\t%4u\t%5lu"
 #if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID
@@ -92,7 +93,7 @@ void printRunningTasks(Print &printer) {
         "\t%s\r\n",
         pxTaskStatusArray[x].xTaskNumber, pxTaskStatusArray[x].pcTaskName,
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-        ulTaskRunTime,
+        uint64_t(ulTaskRunTime),
 #endif
         pxTaskStatusArray[x].uxCurrentPriority, pxTaskStatusArray[x].usStackHighWaterMark,
 #if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID

@@ -1,6 +1,11 @@
-# Freslest OS 1.5
+# Freslest OS 1.5 — Manager & CoreBoost Update
 
 **ESP32-S3 N16R8** için Freslest OS. ILI9488 ve ILI9341 ekranlarda klasik arayüz, VGA’da Freslest Desktop açılır. Tüm cihaz menüleri İngilizcedir. [English README](README.md)
+
+
+## Manager ve CoreBoost
+
+VGA masaüstündeki **Manager** simgesinden, Start menüsünden veya LCD ana menüsünden açılır. CoreBoost 1.0 açılışta başlar. Varsayılan profil Automatic’tir. Manager iki çekirdeği, dahili RAM’i, PSRAM’i ve görevleri gösterir. Alt sıradan 3D Testing ve Button Tester açılır. [Sürüm notları, teknik rapor ve testler](docs/MANAGER_COREBOOST_TR.md)
 
 ## 1.5 yenilikleri
 
@@ -11,7 +16,7 @@
 - **Wi-Fi Update.** İmzalı, daha yeni OS imajı erişilebilir Pi sunucusundan alınır. İkinci router arkasındaki Pi, `mirror-os` ile imzalı yayını kopyalayabilir. Kurulum onayla başlar ve A/B deneme açılışını kullanır.
 - **VGA ve USB.** Geciken VGA kareleri yeniden eşitlenir. USB klavye veya fare ayrılınca basılı girişler bırakılır. NES, Doom, ses ve Recovery yolları korunur.
 
-## İndir ve kur
+## Önceki 1.5 sürümünü indir ve kur
 
 - [Freslest 1.5 test paketi](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/actions/runs/42897905512/artifacts/13802621454)
 - [Windows x64 Installer ve USB Viewer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/actions/runs/42897905512/artifacts/13802406945)

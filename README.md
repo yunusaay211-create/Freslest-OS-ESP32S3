@@ -1,6 +1,11 @@
-# Freslest OS 1.5
+# Freslest OS 1.5 — Manager & CoreBoost Update
 
 Freslest OS for **ESP32-S3 N16R8** includes a graphical OS, NES and Doom, a file manager, USB and BLE input, and three display profiles. VGA opens Freslest Desktop, and the SPI LCD profiles use the classic Freslest interface. All device menus are in English. [Türkçe README](README_TR.md)
+
+
+## Manager & CoreBoost
+
+Open **Manager** from the VGA Desktop, Start menu or the classic main menu. CoreBoost 1.0 starts at boot. Automatic is the default profile. Manager shows per-core load, internal RAM, PSRAM and task diagnostics. The same window opens 3D Testing and Button Tester. [Release notes, build results and board tests (Türkçe)](docs/MANAGER_COREBOOST_TR.md)
 
 ## What's new in 1.5
 
@@ -11,7 +16,7 @@ Freslest OS for **ESP32-S3 N16R8** includes a graphical OS, NES and Doom, a file
 - **Wi-Fi Update.** Check for a newer signed OS image from the configured Pi. An optional Pi on a second routed network can mirror the signed release with `mirror-os`. After confirmation, the device verifies the image and writes it to the inactive OS slot for a trial boot.
 - **Display and input.** VGA frame submission handles delayed DMA without blocking the shell. USB Boot HID releases held keyboard and mouse input on disconnect.
 
-## Downloads
+## Earlier 1.5 downloads
 
 | File | Contents |
 | --- | --- |
