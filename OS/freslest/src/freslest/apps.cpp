@@ -30,11 +30,12 @@
 #include <algorithm>
 #include <esp_app_desc.h>
 #include "flash_capacity.h"
+#include "system_actions.h"
 #include "party_storage.h"
 AppId app = APP_MENU;
 
 // ======================= MENU ITEMS =======================
-static const char* MENU_ITEMS[] = { "Apps", "Settings", "System Info", "Manager", "Game", "Freslest Update" };
+static const char* MENU_ITEMS[] = { "Apps", "Settings", "System Info", "Manager", "Game", "Freslest Update", "Power" };
 static constexpr int MENU_COUNT = sizeof(MENU_ITEMS) / sizeof(MENU_ITEMS[0]);
 static int menuIndex = 0;
 
@@ -484,7 +485,7 @@ void enterApp(AppId next) {
     case APP_SET_WIFI:       setWifiEnter(); break;
     case APP_SET_BT:         setBtEnter(); break;
     case APP_SET_SOUND:      setSoundEnter(); break;
-    case APP_SET_FLASHRESET: setFlashResetEnter(); break;
+    case APP_SET_FLASHRESET: requestSystemAction(SystemAction::FactoryReset); break;
 
     case APP_DINO:        dinoEnter(); break;
     case APP_DOOM: doomEnter(); break;
@@ -521,6 +522,7 @@ void backToMenu() {
 void appLoop(uint32_t now) {
   if(taskView||taskInputConsumed)return;
   if(textEntryActive()){textEntryLoop();return;}
+  if(app==APP_SYSTEM_ACTION){systemActionLoop();return;}
   if(app==APP_MANAGER){managerLoop(now);return;}
   if(app==APP_TEST_BUTTONS){buttonTesterLoop(now);return;}
   if(app==APP_TEST_3D){
@@ -602,7 +604,7 @@ void appLoop(uint32_t now) {
       drawMenuSelectionOnly(old, menuIndex);
     }
     if (bOk.pressed()) {
-      enterApp(menuToApp(menuIndex));
+      if(menuIndex==6)systemPowerMenu();else enterApp(menuToApp(menuIndex));
     }
     return;
   }
@@ -643,7 +645,7 @@ void appLoop(uint32_t now) {
       drawSettingsMenuSelectionOnly(old, idx);
     }
     if (bOk.pressed()) {
-      enterApp(settingsMenuToApp(idx));
+      if(settingsMenuToApp(idx)==APP_SYSTEM_ACTION)systemLanguageMenu();else enterApp(settingsMenuToApp(idx));
     }
 
 
@@ -693,7 +695,7 @@ void appLoop(uint32_t now) {
   if (app == APP_SET_THEME)      { setThemeLoop(now); return; }
   if (app == APP_SET_WIFI)       { setWifiLoop(now); return; }
   if (app == APP_SET_BT)         { setBtLoop(now); return; }
-  if (app == APP_SET_FLASHRESET) { setFlashResetLoop(now); return; }
+
 
   if (app == APP_CAMERA) { cameraLoop(now); return; }
 

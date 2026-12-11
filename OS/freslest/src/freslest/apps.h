@@ -48,6 +48,7 @@ enum AppId : uint8_t {
   APP_FRESTORE_APPS,
   APP_TERMINAL,
   APP_NETWORK_UPDATE,
+  APP_SYSTEM_ACTION,
 };
 
 extern AppId app;

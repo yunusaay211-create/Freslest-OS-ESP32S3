@@ -18,7 +18,7 @@
 #include "settings_canvas.h"
 
 // ===== Settings menu =====
-static const char* SET_ITEMS[] = { "Brightness", "Theme", "WiFi", "Bluetooth", "Sound", "Flash Reset", "Display" };
+static const char* SET_ITEMS[] = { "Brightness", "Theme", "WiFi", "Bluetooth", "Sound", "Flash Reset", "Display", "Language" };
 static constexpr int SET_COUNT = sizeof(SET_ITEMS)/sizeof(SET_ITEMS[0]);
 static int setIndex = 0;
 
@@ -203,57 +203,6 @@ void setBtLoop(uint32_t now){
   if(redraw||s.revision!=btRevision)drawBtScreen();
 }
 
-// ===== Flash Reset =====
-static int resetSel = 0; // 0 No, 1 Yes
-static void drawResetScreen() {
-  tft.fillScreen(TH().bg);
-  drawHeader("Settings: Flash Reset");
-  drawFooter("L/R Select", "OK Confirm  BACK Cancel");
-  clearBody();
-
-  settingTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(20, 70);
-  tft.print("This will reset: theme, brightness, WiFi, Bluetooth, and Note file.");
-
-  int y=120;
-  auto drawBtn=[&](int x,const char* txt,bool sel){
-    uint16_t fill = sel ? TH().selbg : TH().panel;
-    settingFillRoundRect(x, y, 180, 50, 12, fill);
-    settingDrawRoundRect(x, y, 180, 50, 12, sel ? TH().accent : TH().dim);
-    settingTextSize(2);
-    tft.setTextColor(TH().text, fill);
-    settingCursor(x+55, y+16);
-    tft.print(txt);
-  };
-  drawBtn(60, "NO", resetSel==0);
-  drawBtn(240, "YES", resetSel==1);
-}
-
-void setFlashResetEnter() {
-  resetSel = 0;
-  drawResetScreen();
-}
-
-void setFlashResetLoop(uint32_t now) {
-  (void)now;
-  if(settingHit(60,120,180,50)){resetSel=0;bOk.pressedEdge=true;}
-  if(settingHit(240,120,180,50)){resetSel=1;bOk.pressedEdge=true;}
-  if (bLeft.pressed() || bRight.pressed()) {
-    resetSel ^= 1;
-    drawResetScreen();
-  }
-  if (bOk.pressed() && resetSel==1) {
-    settingsFactoryReset();
-    settingsSave();
-    drawResetScreen();
-    settingTextSize(2);
-    tft.setTextColor(TH().accent, TH().bg);
-    settingCursor(20, 200);
-    tft.print("RESET DONE!");
-  }
-}
-
 // ===== Entry points for main settings menu =====
 AppId settingsMenuToApp(int idx) {
   switch(idx){
@@ -264,6 +213,7 @@ AppId settingsMenuToApp(int idx) {
     case 4: return APP_SET_SOUND;
     case 5: return APP_SET_FLASHRESET;
     case 6: return APP_SET_DISPLAY;
+    case 7: return APP_SYSTEM_ACTION;
   }
   return APP_SETTINGS;
 }
@@ -348,6 +298,13 @@ void setBtExit() {
 
 // ===== Display output =====
 static int displayChoice=0;
+static freslest_vga_wiring_t wiringChoice;
+static const char *const wiringLabels[]={
+ "VGA DAC: RGB332 (8 pins)", "VGA RGB: R39 G40 B42",
+ "VGA RGB: R39 G2 B8", "VGA DAC: RGB331 (BL off)"
+};
+static_assert(sizeof(wiringLabels)/sizeof(wiringLabels[0])==FRESLEST_VGA_WIRING_COUNT);
+static constexpr int DisplayRows=6, DisplayStep=26;
 static bool displayConfirm=false,displaySaveError=false,displayProfileHint=false;
 #if FRESLEST_LCD_MODEL == 9341
 static constexpr int loadedLcd=1;
@@ -359,53 +316,64 @@ static void drawDisplayPage(){
  drawFooter(displayConfirm?"OK Restart + apply":"UP/DOWN Select  OK Apply",freslest_video_output()==FRESLEST_DISPLAY_VGA?"FIRE Raw color test | BACK Cancel":"BACK Cancel");
  char fitLabel[32];snprintf(fitLabel,sizeof(fitLabel),"VGA size: %u%%",freslest_video_fit());
  const char* names[]={"ILI9488 LCD (480x320)","ILI9341 LCD (320x240)",
-  "VGA RGB332 (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel};
+  "VGA (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel,wiringLabels[wiringChoice]};
  settingTextSize(2);
- for(int i=0;i<5;i++){
-  int y=58+i*31;settingFillRoundRect(20,y,440,28,8,i==displayChoice?TH().selbg:TH().panel);
-  tft.setTextColor(TH().text,i==displayChoice?TH().selbg:TH().panel);settingCursor(34,y+9);
+ for(int i=0;i<DisplayRows;i++){
+  int y=58+i*DisplayStep;settingFillRoundRect(20,y,440,DisplayStep-2,6,i==displayChoice?TH().selbg:TH().panel);
+  tft.setTextColor(TH().text,i==displayChoice?TH().selbg:TH().panel);settingCursor(34,y+5);
   tft.print(i==displayChoice?"> ":"  ");tft.print(names[i]);
   if(i==loadedLcd)tft.print(" [loaded]");
  }
  settingTextSize(1);tft.setTextColor(TH().dim,TH().bg);
  settingCursor(24,224);
  if(displayProfileHint)tft.print(displayChoice==1?"Installer > Screens > ILI9341":"Installer > Screens > ILI9488");
- else tft.print(displayChoice==4?"LEFT/RIGHT: VGA size 80-100%":"BACK+RESET: loaded LCD | OK apply");
+ else tft.print(displayChoice==5?"LEFT/RIGHT or tap row: wiring":displayChoice==4?"LEFT/RIGHT: VGA size 80-100%":"BACK+RESET: loaded LCD | OK apply");
  settingFillRoundRect(20,236,440,34,6,TH().panel);settingCursor(32,248);
- tft.print(displayProfileHint?"Install matching OS + Doom profile.":displayConfirm?"Restart and apply? OK confirms.":"OK Apply / Open selected display settings");
+ tft.print(displayProfileHint?"Install matching OS + Doom profile.":displayConfirm?"Save selection? OK confirms.":"OK Apply / Open selected display settings");
  if(displaySaveError){settingCursor(24,279);tft.print("Could not save. Try again; output has not changed.");}
 }
-void setDisplayEnter(){displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
+void setDisplayEnter(){wiringChoice=freslest_video_wiring();displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
 static void changeVgaFit(int step){
  int fit=(int)freslest_video_fit()+step;
  if(fit<80)fit=100;
  if(fit>100)fit=80;
  displayConfirm=false;displaySaveError=!freslest_video_save_fit((unsigned)fit);drawDisplayPage();
 }
+static void changeVgaWiring(int step){
+ wiringChoice=(freslest_vga_wiring_t)((wiringChoice+step+FRESLEST_VGA_WIRING_COUNT)%FRESLEST_VGA_WIRING_COUNT);
+ displayConfirm=displaySaveError=false;drawDisplayPage();
+}
 void setDisplayLoop(uint32_t now){
  (void)now;
  if(freslest_video_output()==FRESLEST_DISPLAY_VGA&&bFire.pressed()){
   freslest_video_color_test();gfxInvalidate();drawDisplayPage();return;
  }
- if(settingHit(20,58,440,155)){
-  displayChoice=(settingPointerY()-58)/31;if(displayChoice>4)displayChoice=4;
+ if(settingHit(20,58,440,DisplayRows*DisplayStep)){
+  int row=(settingPointerY()-58)/DisplayStep;
+  if(row==5 && displayChoice==5){changeVgaWiring(1);return;}
+  displayChoice=row;
   displayConfirm=false;displaySaveError=false;displayProfileHint=false;
   drawDisplayPage();return;
  }
+ if(displayChoice==5&&(bLeft.pressed()||bRight.pressed())){changeVgaWiring(bLeft.pressed()?-1:1);return;}
  if(displayChoice==4&&(bLeft.pressed()||bRight.pressed())){changeVgaFit(bLeft.pressed()?-5:5);return;}
  if(bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed()){
   int step=(bUp.pressed()||bLeft.pressed())?-1:1;
-  displayChoice=(displayChoice+step+5)%5;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();return;
+  displayChoice=(displayChoice+step+DisplayRows)%DisplayRows;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();return;
  }
  if(settingHit(20,236,440,34))bOk.pressedEdge=true;
  if(!bOk.pressed())return;
  if(displayChoice==4){changeVgaFit(5);return;}
+ if(displayChoice==5 && wiringChoice==freslest_video_wiring()){changeVgaWiring(1);return;}
  if(displayChoice<2&&displayChoice!=loadedLcd){displayProfileHint=true;displayConfirm=false;drawDisplayPage();return;}
  freslest_display_t selected=displayChoice==2?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;
  if(displayChoice<3&&selected==freslest_video_output()){enterApp(APP_SETTINGS);return;}
  if(!displayConfirm){displayConfirm=true;drawDisplayPage();return;}
  if(displayChoice==3){if(!usbInputSwitchViewer(!usbInputViewerMode())){displaySaveError=true;drawDisplayPage();}return;}
- if(!freslest_video_save_output(selected)){displaySaveError=true;drawDisplayPage();return;}
+ if(displayChoice==5){
+  if(!freslest_video_save_wiring(wiringChoice)){displaySaveError=true;drawDisplayPage();return;}
+  if(freslest_video_output()==FRESLEST_DISPLAY_LCD){enterApp(APP_SETTINGS);return;}
+ }else if(!freslest_video_save_output(selected)){displaySaveError=true;drawDisplayPage();return;}
  audioStop();tft.fillScreen(0);drawHeader("Restarting display...");gfxPresent();delay(300);ESP.restart();
 }
 

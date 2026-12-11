@@ -11,6 +11,7 @@
 #include "system_status.h"
 #include "text_entry.h"
 #include "usb_storage.h"
+#include "system_actions.h"
 #include <WiFi.h>
 #include <esp_app_desc.h>
 #include <freslest_hid.h>
@@ -41,6 +42,7 @@ constexpr Shortcut shortcuts[]={
     {"Wi-Fi Update", APP_NETWORK_UPDATE, fmui::rgb(0x447d9a), fmui::Update},
     {"System Info", APP_SYSINFO, fmui::rgb(0x657a9e), fmui::Info},
     {"Wi-Fi", APP_SET_WIFI, fmui::rgb(0x3f88ad), fmui::Wifi},
+    {"Power", APP_SYSTEM_ACTION, fmui::rgb(0x5e7690), fmui::Settings},
 };
 constexpr int Count=sizeof(shortcuts)/sizeof(*shortcuts);
 struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved; AppId headerPage{},footerPage{}; char heading[52]{},leftHint[86]{},rightHint[70]{};};
@@ -60,7 +62,7 @@ void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui:
 }
 bool fullScreen(AppId page) {
     switch (page) {
-    case APP_CAMERA: case APP_USB_TRANSFER: case APP_FRESLEST_UPDATE: case APP_NETWORK_UPDATE:
+    case APP_SYSTEM_ACTION: case APP_CAMERA: case APP_USB_TRANSFER: case APP_FRESLEST_UPDATE: case APP_NETWORK_UPDATE:
     case APP_DINO: case APP_TETRIS: case APP_SNAKE: case APP_MINES:
     case APP_2048: case APP_DOOM: case APP_NES_PLAYER: return true;
     default: return false;
@@ -148,6 +150,7 @@ void select(int index){
 void open(int i){
     taskSelection=-1;
     const bool external=i>=Count;
+    if(!external && shortcuts[i].app==APP_SYSTEM_ACTION){systemPowerMenu();return;}
     int slot=i-Count-installedOffset;
     if(external && (slot<0 || slot>=int(installedCount)))return;
     const char *id=external?installedIds[slot]:"";

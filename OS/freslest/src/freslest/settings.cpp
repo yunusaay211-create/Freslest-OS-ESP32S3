@@ -79,27 +79,13 @@ void settingsSetWifiCreds(const String& ssid, const String& pass) {
   settingsSave();
 }
 
-void settingsFactoryReset() {
-  // Preferences
-  prefs.begin(PREF_NS, false);
-  prefs.clear();
+bool settingsSaveWifiForSetup(const char *ssid,const char *password){
+  if(!prefs.begin(PREF_NS,false))return false;
+  const bool saved=prefs.putString("ssid",ssid)==strlen(ssid) &&
+                   prefs.putString("pass",password)==strlen(password) &&
+                   prefs.getString("pass") == password &&
+                   prefs.putBool("wifi",true)==1;
   prefs.end();
-
-  boost::setMode(boost::Mode::Automatic);
-  boost::enableProfile(true);
-  // Reset runtime defaults
-  darkMode = true;
-  brightnessUI = 200;
-  wifiEnabled = false;
-  btEnabled = false;
-  nesFullscreen=false;
-  soundEnabled = true;
-  soundVolume = 180;
-  wifiSSID = "";
-  wifiPASS = "";
-
-  // Remove note file if exists
-  if (LittleFS.begin(false)) {
-    if (LittleFS.exists("/note.txt")) LittleFS.remove("/note.txt");
-  }
+  if(saved){wifiSSID=ssid;wifiPASS=password;wifiEnabled=true;}
+  return saved;
 }
