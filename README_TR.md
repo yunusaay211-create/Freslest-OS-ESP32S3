@@ -54,4 +54,4 @@ SD modülü reset sırasında GPIO46’yı yüksek tutarsa ESP32-S3 ROM yükleme
 
 ## Derleme
 
-ESP-IDF **5.4.4** ortamında depo kökünden `python tools/build_lcd_profiles.py` çalıştır. Üç ekran profili için OS 1.5 ve Doom firmware’leri derlenir ve flash bölümlerine göre doğrulanır. Windows x64 kurucu ve Viewer, [derleme iş akışında](.github/workflows/windows-exes.yml) paketlenir. Fiziksel ESP32-S3, ekran ve iki router arası kurulum cihaz üzerinde ayrıca doğrulanır.
+ESP-IDF **5.4.4** ortamında üç ekran profilinin OS dosyalarını yerel olarak hazırlamak için `python tools/local_firmware_release.py` çalıştır. [Derleme, adresler ve Release denetimleri](docs/LOCAL_FIRMWARE_TR.md) tam kurulumdan farklıdır. Tam kurucu için `python tools/build_lcd_profiles.py` ile OS ve Doom imajlarını yerelde hazırla. Windows x64 ortamında `python build_windows.py` ile kurucuyu ve Viewer uygulamasını paketle. GitHub Actions firmware derlemez.

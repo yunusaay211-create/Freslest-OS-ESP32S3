@@ -50,7 +50,7 @@ Use **ESP-IDF v5.4.4** and run this command from the repository root.
 python tools/build_lcd_profiles.py
 ```
 
-The builder compiles OS and Doom for ILI9488, ILI9341 and VGA, checks image sizes and profiles, and stages verified installer files under `firmware/`. `OS/CMakeLists.txt` sets the OS version to **1.5**. `prepare_firmware.py` restores the preserved release data used by the installer.
+The full installer builder compiles OS and Doom locally for ILI9488, ILI9341 and VGA. To build only the three OS profiles and prepare the [raw Release files](docs/LOCAL_FIRMWARE_TR.md), run `python tools/local_firmware_release.py` in the local ESP-IDF environment. The firmware version must agree with the installer. GitHub Actions never compiles firmware.
 
 Desktop, VGA, LCD, USB input and OTA host checks live in `tests/`, `OS/tests/` and `Doom/tests/`. The full NES and Doom host runners require their game-data fixtures. Physical display, USB accessories and the two-router network require target-device testing.
 
