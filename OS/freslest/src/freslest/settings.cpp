@@ -58,19 +58,23 @@ bool settingsSetBoostMode(uint8_t raw) {
   return saved;
 }
 
-void settingsSave() {
-  prefs.begin(PREF_NS, false);
-  prefs.putBool("dark", darkMode);
-  prefs.putInt("blui", brightnessUI);
-  prefs.putBool("wifi", wifiEnabled);
-  prefs.putBool("bt", btEnabled);
-  prefs.putBool("nes_full",nesFullscreen);
-  prefs.putBool("snd", soundEnabled);
-  prefs.putInt("vol", soundVolume);
-  prefs.putString("ssid", wifiSSID);
-  prefs.putString("pass", wifiPASS);
+bool settingsSaveChecked() {
+  if(!prefs.begin(PREF_NS,false))return false;
+  // Preferences commits each write. An empty string also returns zero on
+  // success, so distinguish it from a failed write by checking the stored key.
+  const bool saved=prefs.putBool("dark",darkMode)==1 &&
+      prefs.putInt("blui",brightnessUI)==sizeof(int32_t) &&
+      prefs.putBool("wifi",wifiEnabled)==1 && prefs.putBool("bt",btEnabled)==1 &&
+      prefs.putBool("nes_full",nesFullscreen)==1 && prefs.putBool("snd",soundEnabled)==1 &&
+      prefs.putInt("vol",soundVolume)==sizeof(int32_t) &&
+      prefs.putString("ssid",wifiSSID)==wifiSSID.length() &&
+      prefs.putString("pass",wifiPASS)==wifiPASS.length() &&
+      prefs.isKey("ssid") && prefs.isKey("pass") &&
+      prefs.getString("ssid")==wifiSSID && prefs.getString("pass")==wifiPASS;
   prefs.end();
+  return saved;
 }
+void settingsSave() { settingsSaveChecked(); }
 
 void settingsSetWifiCreds(const String& ssid, const String& pass) {
   wifiSSID = ssid;
@@ -84,7 +88,7 @@ bool settingsSaveWifiForSetup(const char *ssid,const char *password){
   const bool saved=prefs.putString("ssid",ssid)==strlen(ssid) &&
                    prefs.putString("pass",password)==strlen(password) &&
                    prefs.getString("ssid")==ssid && prefs.getString("pass")==password &&
-                   prefs.getString("pass") == password &&
+                   prefs.isKey("pass") &&
                    prefs.putBool("wifi",true)==1;
   prefs.end();
   if(saved){wifiSSID=ssid;wifiPASS=password;wifiEnabled=true;}

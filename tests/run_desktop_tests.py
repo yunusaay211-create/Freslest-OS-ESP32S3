@@ -42,6 +42,7 @@ unsigned loops=0;
 bool tab=false;
 int model=0;
 void enterApp(AppId id){app=id;model=0;}
+void systemPowerMenu(){enterApp(APP_SYSTEM_ACTION);}
 uint16_t *gfxCaptureClient(){return new uint16_t[480*320]{static_cast<uint16_t>(model)};}
 void gfxReleaseClient(uint16_t *p){delete[] p;}
 void gfxRestoreClient(uint16_t *p){model=*p;delete[] p;}
@@ -179,6 +180,7 @@ int main(int argc,char**argv){
  assert(desktopCloseModal()&&!count);
  for(int i=0;i<50;++i){open(0);assert(desktopHasWindow());assert(desktopCloseModal());}
  open(14);assert(app==APP_NETWORK_UPDATE&&!desktopVisible());assert(desktopCloseModal());
+ open(Count-1);assert(app==APP_SYSTEM_ACTION&&!desktopVisible()&&!count);
 
 }
 '''

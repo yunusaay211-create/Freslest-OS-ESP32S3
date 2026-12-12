@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include "terminal_fs.h"
 #include <dirent.h>
 #include <fcntl.h>

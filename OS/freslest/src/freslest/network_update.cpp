@@ -3,6 +3,7 @@
 #include "../../input.h"
 #include "../../usb_input.h"
 #include "apps.h"
+#include "system_labels.h"
 #include "audio_manager.h"
 #include "desktop.h"
 #include "frestore.h"
@@ -151,10 +152,12 @@ void worker(void *installing) {
 
 void text(int y, const char *message) {
     const int columns = (tft.width() - 40) / 6;
-    for (int offset = 0, length = strlen(message); offset < length; offset += columns) {
-        tft.setCursor(20, y);
-        tft.printf("%.*s", columns, message + offset);
-        y += 12;
+    message=uiLabel(message);
+    while(*message && y+8<tft.height()-60){
+        int bytes=uiPrefix(message,columns);
+        tft.setCursor(20,y);tft.printf("%.*s",bytes,message);
+        message+=bytes;
+        y+=12;
     }
 }
 
@@ -174,7 +177,7 @@ void draw() {
     tft.setTextSize(1);
     tft.setTextColor(TH().text, TH().bg);
     tft.setCursor(20, 54);
-    tft.printf("Installed OS: %s  |  Profile: %s", esp_app_get_description()->version, Profile);
+    tft.printf(uiLabel("Installed OS: %s  |  Profile: %s"), esp_app_get_description()->version, Profile);
     if (active()) {
         drawnPercent = percent.load();
         drawnTransfer = transfer.load();
@@ -189,11 +192,11 @@ void draw() {
     }
     if (page == Page::ConfirmKey) {
         text(82,candidate.origin);
-        tft.setCursor(20,115);tft.printf("Publisher fingerprint: %s",fingerprint);
+        tft.setCursor(20,115);tft.printf(uiLabel("Publisher fingerprint: %s"),fingerprint);
         text(135,"Confirm the fingerprint with your OS update publisher.");
     } else if (page == Page::Available) {
-        tft.setCursor(20, 88); tft.printf("Freslest OS %s is available.", offer.version);
-        tft.setCursor(20, 106); tft.printf("Publisher SHA-256: %s", fingerprint);
+        tft.setCursor(20, 88); tft.printf(uiLabel("Freslest OS %s is available."), offer.version);
+        tft.setCursor(20, 106); tft.printf(uiLabel("Publisher SHA-256: %s"), fingerprint);
         text(122, trust.origin);
     } else if (page == Page::Error) text(88, error);
     else text(88, "Check your trusted OS publisher for a signed release.");
@@ -202,9 +205,9 @@ void draw() {
     tft.fillRoundRect(20, y, 154, 27, 4, TH().selbg);
     tft.setTextColor(TH().text, TH().selbg);
     tft.setCursor(30, y + 9);
-    tft.print(page == Page::ConfirmKey ? "Trust publisher" : page == Page::Available ? "Install and restart" : "Check for updates");
+    tft.print(uiLabel(page == Page::ConfirmKey ? "Trust publisher" : page == Page::Available ? "Install and restart" : "Check for updates"));
     if(page!=Page::ConfirmKey){
-        tft.setCursor(184,y+9);tft.setTextColor(TH().text,TH().bg);tft.print("FIRE: Publisher");
+        tft.setCursor(184,y+9);tft.setTextColor(TH().text,TH().bg);tft.print(uiLabel("FIRE: Publisher"));
     }
 }
 

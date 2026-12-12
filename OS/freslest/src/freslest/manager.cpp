@@ -1,4 +1,5 @@
 #include "flash_capacity.h"
+#include "system_labels.h"
 #include "desktop.h"
 #include "manager.h"
 #include "apps.h"
@@ -34,14 +35,17 @@ void box(int x,int y,int w,int h,uint16_t bg) {
     tft.fillRect(x,y,w,h,bg); gfxDamage(x,y,w,h);
 }
 void label(int x,int y,const char *text,uint16_t color=Ink,int size=1) {
+    text=uiLabel(text);
     tft.setTextSize(size); tft.setTextColor(color);
     tft.setCursor(x,y); tft.print(text);
     gfxDamage(x,y,strlen(text)*6*size,8*size);
 }
 void line(unsigned slot,int x,int y,int width,const char *text,uint16_t color=Ink) {
     const int capacity=std::min(int(sizeof(lines[slot])-1),width/6);
-    if (!strncmp(lines[slot],text,capacity) && lineColors[slot]==color) return;
-    snprintf(lines[slot],sizeof(lines[slot]),"%.*s",capacity,text); lineColors[slot]=color;
+    text=uiLabel(text);
+    int bytes=uiPrefix(text,capacity,sizeof(lines[slot])-1);
+    if (!strncmp(lines[slot],text,bytes) && !lines[slot][bytes] && lineColors[slot]==color) return;
+    snprintf(lines[slot],sizeof(lines[slot]),"%.*s",bytes,text); lineColors[slot]=color;
     box(x,y,width,9,Bg); label(x,y,lines[slot],color);
 }
 void clear() {
@@ -93,11 +97,11 @@ void bar(int index,int value) {
 }
 void overview() {
     clear(); title("FRESLEST COREBOOST");
-    label(8,Y(29),"Background System Engine v1.0",Muted);
+    label(8,Y(29),uiLabel("Background System Engine v1.0"),Muted);
     const char *const names[]={"CPU CORE 0","CPU CORE 1","INTERNAL RAM","PSRAM"};
     for (int i=0;i<4;++i) label(8+(i%2)*half(),Y(55+(i/2)*32)-10,names[i]);
-    label(8,Y(133),"PERFORMANCE MODE",Muted); label(half()+3,Y(133),"SYSTEM SERVICES",Muted);
-    label(8,Y(259),"HARDWARE TESTING",Muted);
+    label(8,Y(133),uiLabel("PERFORMANCE MODE"),Muted); label(half()+3,Y(133),uiLabel("SYSTEM SERVICES"),Muted);
+    label(8,Y(259),uiLabel("HARDWARE TESTING"),Muted);
     for(int i=0;i<9;++i) control(i,true);
 }
 void refreshOverview(uint32_t now) {
@@ -108,12 +112,12 @@ void refreshOverview(uint32_t now) {
     int badge=tft.width()-90;
     line(0,badge,Y(8),60,live?"[ ACTIVE ]":boost::active()?"[ GUARD ]":"[ OFF ]",live?Green:Yellow);
     char text[68];
-    if (valid && s.heap.total) snprintf(text,sizeof(text),"CPU %u MHz   Free heap %u KiB",unsigned(getCpuFrequencyMhz()),unsigned(s.heap.free/1024));
+    if (valid && s.heap.total) snprintf(text,sizeof(text),uiLabel("CPU %u MHz   Free heap %u KiB"),unsigned(getCpuFrequencyMhz()),unsigned(s.heap.free/1024));
     else snprintf(text,sizeof(text),"CPU %u MHz   Free heap --",unsigned(getCpuFrequencyMhz()));
     line(1,8,Y(100),tft.width()-16,text);
     const char *status=saveError?"Save failed":!boost::active()?"Offline":!live?"Service timeout/fault":
                        !s.sequence?"Sampling":s.critical?"Low memory/stack":"Normal";
-    snprintf(text,sizeof(text),"Status %s   Profile %s",status,boost::name(boost::effective()));
+    snprintf(text,sizeof(text),uiLabel("Status %s   Profile %s"),uiLabel(status),boost::name(boost::effective()));
     line(2,8,Y(115),tft.width()-16,text,saveError||s.critical?Red:Ink);
     int x=half()+3, w=half()-10;
     line(3,x,Y(153),w,freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA PRIORITY     ON":"VGA PRIORITY    LCD");
@@ -125,8 +129,8 @@ void detailsBase() {
     tile(-1,8,Y(279),half()-14,Y(28),"Back to Manager");
     if (page==Page::Tasks) {
         tile(-1,half()+3,Y(279),half()-12,Y(28),"Refresh (OK)");
-        label(8,Y(250),"UP/DOWN or wheel to scroll",Muted);
-        label(8,Y(267),"Free stack in bytes, runtime in ms",Muted);
+        label(8,Y(250),uiLabel("UP/DOWN or wheel to scroll"),Muted);
+        label(8,Y(267),uiLabel("Free stack in bytes, runtime in ms"),Muted);
     }
 }
 void memory() {
@@ -144,7 +148,7 @@ void memory() {
     for(int i=0;i<3;++i){
         const auto &p=pools[i]; int y=36+i*60;
         line(i*3,8,Y(y),width,names[i],Green);
-        snprintf(text,sizeof(text),"Used %u   Free %u   Total %u KiB",unsigned(p.used()/1024),unsigned(p.free/1024),unsigned(p.total/1024));
+        snprintf(text,sizeof(text),uiLabel("Used %u   Free %u   Total %u KiB"),unsigned(p.used()/1024),unsigned(p.free/1024),unsigned(p.total/1024));
         line(i*3+1,8,Y(y+16),width,text);
         if (p.free) snprintf(text,sizeof(text),"Largest %uK  Min %uK  Fragmentation %d%%",unsigned(p.largest/1024),unsigned(p.minimum/1024),p.fragmentation());
         else snprintf(text,sizeof(text),"Largest 0K   Min %uK  Fragmentation N/A",unsigned(p.minimum/1024));
@@ -158,7 +162,7 @@ void memory() {
 void tasks(bool refresh) {
     if (refresh) { taskCount=boost::captureTasks(); taskOffset=0; }
     char text[66];
-    snprintf(text,sizeof(text),"%u tasks   ID / name / state / core / priority",taskCount);
+    snprintf(text,sizeof(text),uiLabel("%u tasks   ID / name / state / core / priority"),taskCount);
     line(0,8,Y(34),tft.width()-16,taskCount?text:"Task snapshot unavailable",Muted);
     for(unsigned i=0;i<6;++i){
         text[0]=0;
@@ -196,17 +200,17 @@ void dashboard(uint32_t now,bool full){
     int w=(tft.width()-20)/3;
     snprintf(msg,sizeof(msg),"%u MHz",mhz);line(0,12,Y(81),w-8,msg);
     auto sample=boost::sample();
-    if(sample.external.total)snprintf(msg,sizeof(msg),"%u KiB free",unsigned(sample.external.free/1024));
-    else snprintf(msg,sizeof(msg),"%u KiB free",unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)/1024));
+    if(sample.external.total)snprintf(msg,sizeof(msg),uiLabel("%u KiB free"),unsigned(sample.external.free/1024));
+    else snprintf(msg,sizeof(msg),uiLabel("%u KiB free"),unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)/1024));
     line(1,12+w+2,Y(81),w-8,msg);
     if(uint32_t bytes=systemFlashBytes())snprintf(msg,sizeof(msg),"%u MiB flash",unsigned(bytes>>20));
     else strcpy(msg,"Flash N/A");
     line(2,12+2*(w+2),Y(81),w-8,msg);
     auto v=fres3Volume(0);
-    if(v.mounted)snprintf(msg,sizeof(msg),"Internal files: %llu KiB free of %llu",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
+    if(v.mounted)snprintf(msg,sizeof(msg),uiLabel("Internal files: %llu KiB free of %llu"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
     else strcpy(msg,"Internal volume unavailable");
     line(3,8,Y(126),tft.width()-16,msg);
-    snprintf(msg,sizeof(msg),"Uptime %lu s   Profile %s",(unsigned long)(now/1000),boost::name(boost::effective()));line(4,8,Y(146),tft.width()-16,msg);
+    snprintf(msg,sizeof(msg),uiLabel("Uptime %lu s   Profile %s"),(unsigned long)(now/1000),boost::name(boost::effective()));line(4,8,Y(146),tft.width()-16,msg);
     snprintf(msg,sizeof(msg),"%s  %u%%",fres3Activity(),fres3Progress());line(5,8,Y(287),tft.width()-16,saveError?"Could not save CoreBoost setting":msg);
 }
 unsigned volume=0,volumeOffset=0,volumeCount=0;
@@ -218,25 +222,25 @@ void storagePage(){
     for(unsigned i=0;i<3;++i){int x=8+i*w;box(x,Y(38),w-2,Y(28),volume==i?Focus:Panel);label(x+6,Y(48),volumes[i]);}
     auto v=fres3Volume(volume);char text[80];
     if(volume==0){
-        if(uint32_t bytes=systemFlashBytes())snprintf(text,sizeof(text),"Physical flash: %u MiB",unsigned(bytes>>20));
+        if(uint32_t bytes=systemFlashBytes())snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
         else strcpy(text,"Physical flash: unavailable");
     }
-    else snprintf(text,sizeof(text),"%s: %s",volumes[volume],v.mounted?"Mounted":"Unavailable");
+    else snprintf(text,sizeof(text),"%s: %s",uiLabel(volumes[volume]),uiLabel(v.mounted?"Mounted":"Unavailable"));
     label(8,Y(78),text,v.mounted?Green:Muted);
     if(v.mounted){
-        snprintf(text,sizeof(text),"Files: %llu KiB free of %llu KiB",(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
-    }else if(volume==0)label(8,Y(98),"File storage unavailable",Muted);
+        snprintf(text,sizeof(text),uiLabel("Files: %llu KiB free of %llu KiB"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
+    }else if(volume==0)label(8,Y(98),uiLabel("File storage unavailable"),Muted);
     snprintf(text,sizeof(text),"Fres3Party: %.28s",fres3Connection());label(8,Y(119),text);
     snprintf(text,sizeof(text),"%.30s   %u%%",fres3Activity(),fres3Progress());label(8,Y(138),text,Muted);
     party::Item items[VolumeRows+1]{};
     volumeCount=v.mounted?party::volumePage(volume,volumeOffset,items,VolumeRows+1):0;
     if(!volumeCount && volumeOffset){volumeOffset=0;storagePage();return;}
-    label(8,Y(162),"Installed applications",Muted);
+    label(8,Y(162),uiLabel("Installed applications"),Muted);
     for(unsigned n=0;n<std::min(volumeCount,VolumeRows);++n){
         snprintf(text,sizeof(text),"%.32s  v%u",items[n].name,unsigned(items[n].where.version));label(8,Y(181+n*18),text);
     }
     if(!volumeCount)label(8,Y(181),v.mounted?"No verified apps":"Storage unavailable",Muted);
-    tile(-1,8,Y(279),half()-14,Y(28),"Back");
+    tile(-1,8,Y(279),half()-14,Y(28),uiLabel("Back"));
     tile(-1,half()+3,Y(279),half()-12,Y(28),volumeCount>VolumeRows?"Next apps":"First page");
 }
 void beginTest(Page target){

@@ -13,6 +13,7 @@
 #include "coreboost.h"
 #endif
 #include "desktop.h"
+#include "flash_capacity.h"
 #include "file_browser.h"
 #include "usb_storage.h"
 #include <algorithm>
@@ -95,9 +96,9 @@ void button(int x, int y, int w, const char *text, bool active) {
   uiCanvasRoundRect(x, y, w, 28, 6, bg);
   uiCanvasOutline(x, y, w, 28, 6, active ? TH().accent : TH().dim);
   tft.setTextColor(TH().text, bg);
-  label(x + 10, y + 9, text);
+  label(x + 10, y + 9, uiLabel(text));
 }
-const char *volumeName(unsigned v){return v==0?"Internal":v==1?"USB":"SD Card";}
+const char *volumeName(unsigned v){return uiLabel(v==0?"Internal":v==1?"USB":"SD Card");}
 bool available(unsigned v){return v==0?true:v==1?usbStorageInfo().state==UsbStorageState::Ready:sdPresent;}
 int tabX(unsigned v){return v==0?12:v==1?204:108;}
 void tabs(){
@@ -107,8 +108,21 @@ void drawFolderGrid(){
     char text[72];
     tabs();tft.setTextColor(TH().text,TH().bg);
     snprintf(text,sizeof(text),"%s %.45s",volumeName(disk),view==LIST?browser.path():"/");label(16,84,text);
-    if(view==DISKS){label(16,119,"Select a storage volume");return;}
-    if(!browser.count()){label(16,130,"This folder is empty");return;}
+    if(view==DISKS){
+        label(16,119,uiLabel("Select a storage volume"));
+        if(disk==0){
+            const uint32_t bytes=systemFlashBytes();
+            if(bytes)snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+            else snprintf(text,sizeof(text),"%s",uiLabel("Physical flash: unavailable"));
+            label(16,151,text);
+            const auto files=fres3Volume(0);
+            if(files.mounted)snprintf(text,sizeof(text),uiLabel("Files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
+            else snprintf(text,sizeof(text),"%s",uiLabel("Internal files: unavailable"));
+            label(16,174,text);
+        }
+        return;
+    }
+    if(!browser.count()){label(16,130,uiLabel("This folder is empty"));return;}
     for(unsigned row=0;row<ROWS && top+row<browser.count();++row){
         const auto *entry=browser.entry(top+row);int x=12+(row%3)*154,y=109+(row/3)*71;
         uint16_t bg=selected==top+row?TH().selbg:TH().panel;
@@ -122,7 +136,7 @@ void drawFolderGrid(){
         label(x+6,y+42,text);
     }
     tft.setTextColor(TH().dim,TH().bg);snprintf(text,sizeof(text),"%u-%u  %s",browser.offset()+top+1,browser.offset()+std::min(top+ROWS,browser.count()),browser.hasNextBatch()?"More":"");
-    label(14,274,text);button(145,263,76,"Prev",false);button(229,263,76,"Next",false);button(355,263,108,"Actions",false);
+    label(14,274,text);button(145,263,76,uiLabel("Prev"),false);button(229,263,76,uiLabel("Next"),false);button(355,263,108,uiLabel("Actions"),false);
 }
 void draw() {
   const bool desktop=desktopHasWindow();
@@ -220,7 +234,7 @@ void draw() {
           e->directory               ? "Type: folder"
           : browser.isText(selected) ? "Type: text file"
                                      : "Type: binary file");
-    snprintf(text, sizeof(text), "Size: %lu bytes", (unsigned long)e->bytes);
+    snprintf(text, sizeof(text), uiLabel("Size: %lu bytes"), (unsigned long)e->bytes);
     label(24, 148, text);
     label(24, 178, onUsb?"Location: USB FAT":onSd?"Location: SD Card":"Location: internal LittleFS");
     label(24, 202, onUsb?"USB drive files are separate from internal storage.":"Note: C:/note.txt | NES: C:/games/nes");
@@ -243,10 +257,10 @@ void draw() {
     label(20, 278, text);
   } else if (view == DELETE_CONFIRM) {
     label(24, 132,
-          e->directory ? "Delete this empty folder?"
-                       : "Permanently delete this file?",
+          uiLabel(e->directory ? "Delete this empty folder?"
+                       : "Permanently delete this file?"),
           2);
-    label(24, 168, "This cannot be undone. BACK cancels.");
+    label(24, 168, uiLabel("This cannot be undone. BACK cancels."));
     button(40, 218, 180, "Cancel", !confirmDelete);
     button(260, 218, 180, "Delete", confirmDelete);
   }
@@ -281,7 +295,7 @@ void submit(Op op,unsigned targetPage=0){
     strcpy(message,"Not enough memory to start file operation.");draw();return;
   }
   if(finished.load()){finishRequest();return;}
-  clearBody(); tft.setTextColor(TH().text,TH().bg);label(22,120,"Working...  BACK to leave");
+  clearBody(); tft.setTextColor(TH().text,TH().bg);label(22,120,uiLabel("Working...  BACK to leave"));
 }
 void open(){
   const auto *e=browser.entry(selected);

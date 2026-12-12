@@ -142,7 +142,7 @@ void drawMain() {
   if(connected){
     tft.printf(settingCompact()?"%.13s   %s   %ld dBm":"%.30s   %s   %ld dBm",
                WiFi.SSID().c_str(),WiFi.localIP().toString().c_str(),long(WiFi.RSSI()));
-  }else tft.print(wifiEnabled?"Wi-Fi on   No connection":"Wi-Fi off");
+  }else tft.print(uiLabel(wifiEnabled?"Wi-Fi on   No connection":"Wi-Fi off"));
   const char *names[] = {"Wi-Fi:", "Available networks",
                          "Connect saved network", "Add network manually",
                          "Phone setup portal:"};
@@ -152,17 +152,17 @@ void drawMain() {
     settingFillRoundRect(18, y, 444, 30, 5, sel ? TH().selbg : TH().panel);
     tft.setTextColor(TH().text, sel ? TH().selbg : TH().panel);
     settingCursor(28, y + 10);
-    tft.print(names[i]);
+    tft.print(uiLabel(names[i]));
     if (i == 0)
-      tft.print(wifiEnabled ? " ON" : " OFF");
+      tft.print(uiLabel(wifiEnabled ? " ON" : " OFF"));
     if (i == 4)
-      tft.print(portalOn ? " ON (192.168.4.1)" : " OFF");
+      tft.print(uiLabel(portalOn ? " ON (192.168.4.1)" : " OFF"));
   }
   tft.setTextColor(TH().dim, TH().bg);
   settingCursor(20, 258);
-  tft.printf("%.48s",wifiMessage);
+  tft.printf("%.48s",uiLabel(wifiMessage));
   settingCursor(20, 279);
-  tft.print("Wi-Fi stays connected when you leave this page.");
+  tft.print(uiLabel("Wi-Fi stays connected when you leave this page."));
 }
 void drawNetworks() {
   gfxSetCompactUi(true);
@@ -174,7 +174,7 @@ void drawNetworks() {
   tft.setTextColor(TH().text, TH().bg);
   settingCursor(20, 54);
   if (scanning) {
-    tft.print("Scanning... existing Wi-Fi stays on.");
+    tft.print(uiLabel("Scanning... existing Wi-Fi stays on."));
     return;
   }
   if (networkCount <= 0) {

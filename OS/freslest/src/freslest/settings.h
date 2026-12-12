@@ -15,6 +15,7 @@ Theme& TH();
 
 void settingsLoad();
 void settingsSave();
+bool settingsSaveChecked();
 bool settingsSetBoostEnabled(bool value);
 bool settingsSetBoostMode(uint8_t raw);
 

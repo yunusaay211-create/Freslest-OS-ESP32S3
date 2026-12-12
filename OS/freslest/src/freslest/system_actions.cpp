@@ -13,6 +13,7 @@
 #include <freslest_video.h>
 #include <nvs.h>
 #include <cstring>
+#include <atomic>
 
 namespace {
 constexpr char Namespace[]="fl_setup";
@@ -23,7 +24,8 @@ Page page;
 AppId previous=APP_MENU;
 SystemAction pending;
 unsigned focus=0, wifiEdit=0;
-bool turkish=false, setupActive=false, readError=false;
+std::atomic<bool> turkish{false};
+bool setupActive=false, readError=false;
 char ssid[33]{}, password[65]{};
 const char *error=nullptr;
 
@@ -51,6 +53,7 @@ const char *title(){
         case Page::Device:return systemText("Device setup","Cihaz kurulumu");
         case Page::Finish:return systemText("Save and continue to the desktop","Kaydet ve masaüstüne geç");
         case Page::Error:return systemText("System message","Sistem mesajı");
+        case Page::FinalReset:return systemText("Erase internal data now?","Dahili veriler silinsin mi?");
         default:return actionName(pending);
     }
 }
@@ -69,7 +72,7 @@ const char *option(unsigned row){
 void text(int x,int y,int w,int h,const char *label,uint16_t bg=Background){
     fmui::text(tft,{x,y,w,h},label,Ink,bg);
 }
-int rowsAt(){return tft.height()<300?124:155;}
+int rowsAt(){return tft.height()<300?142:155;}
 void draw(){
     const int x=24,w=tft.width()-2*x;
     tft.fillScreen(Background);
@@ -78,15 +81,22 @@ void draw(){
     tft.fillRoundRect(x,44,w,30,7,Panel);
     text(x+10,44,w-20,30,title(),Panel);
     if(page==Page::Device){
-        text(x,80,w,18,freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA":FRESLEST_LCD_TAG+13);
+        text(x,80,w,18,freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA 640 x 480":FRESLEST_LCD_TAG+sizeof("FRESLEST_LCD:")-1);
+        char flash[56];
+        if(uint32_t bytes=systemFlashBytes()){
+            snprintf(flash,sizeof(flash),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+            text(x,118,w,18,flash);
+        }
         text(x,99,w,18,ssid[0]?systemText("Wi-Fi settings entered","Wi-Fi ayarları girildi"):systemText("Wi-Fi is optional","Wi-Fi isteğe bağlı"));
     }
     if(page==Page::Confirm && pending==SystemAction::Sleep)
         text(x,80,w,20,systemText("Wake with physical OK or BACK.","Fiziksel OK veya BACK ile uyanır."));
     if(page==Page::FinalReset || (page==Page::Confirm && pending==SystemAction::FactoryReset)){
-        text(x,79,w,18,systemText("Erases internal files, settings and Doom saves.","Dahili dosyalar, ayarlar ve Doom kayıtları silinir."));
-        text(x,99,w,18,systemText("Firmware, SD and USB contents are kept.","Sistem, SD ve USB içeriği korunur."));
+        text(x,79,w,18,systemText("Deletes files, apps and settings","Dosyalar, uygulamalar, ayarlar"));
+        text(x,98,w,18,systemText("and internal Doom saves.","ve dahili Doom kayıtları silinir."));
+        text(x,117,w,18,systemText("Keeps firmware, SD and USB.","Sistem, SD ve USB korunur."));
     }
+    if(page==Page::Finish)text(x,86,w,20,systemText("Ready to save your settings.","Ayarlar kaydedilmeye hazır."));
     if(page==Page::Error)text(x,82,w,22,error);
     for(unsigned i=0;i<rows();++i){
         int y=rowsAt()+int(i)*32;
@@ -98,12 +108,13 @@ void draw(){
 }
 void show(Page next,unsigned selected=0){page=next;focus=selected;draw();}
 void close(){
-    if(!desktopCloseModal())enterApp(previous);
+    if(previous==APP_MENU)backToMenu();
+    else enterApp(previous);
 }
 void fail(const char *reason){error=reason;show(Page::Error);}
 void execute(){
     if(!freslestPowerCanStop()){
-        fail(systemText("Finish transfers and eject USB first.","Önce aktarımları bitir ve USB'yi çıkar."));
+        fail(systemText("Wait for startup and eject USB.","Açılışı bekleyin ve USB'yi çıkarın."));
         return;
     }
     const bool reset=pending==SystemAction::FactoryReset;
@@ -135,12 +146,14 @@ void accept(){
             break;
         case Page::Finish:
             if(focus){show(Page::Device);break;}
+            text(24,111,tft.width()-48,18,systemText("Saving settings...","Ayarlar kaydediliyor..."));
+            gfxPresent();
             if((ssid[0]&&!settingsSaveWifiForSetup(ssid,password)) || !save(true)){
                 fail(systemText("Cannot store setup settings.","Kurulum ayarları kaydedilemedi."));break;
             }
             if(ssid[0])wifiManagerRequest();
             memset(password,0,sizeof(password));
-            setupActive=false;enterApp(APP_MENU);break;
+            setupActive=false;desktopLocaleChanged();backToMenu();break;
         case Page::Error:
             if(readError)ESP.restart();
             else if(setupActive)show(Page::Welcome);
@@ -150,6 +163,7 @@ void accept(){
 }
 void open(Page initial,unsigned selected=0){
     previous=app==APP_SET_FLASHRESET?APP_SETTINGS:app;
+    if(initial==Page::Power && desktopVisible() && !desktopHasWindow())previous=APP_MENU;
     enterApp(APP_SYSTEM_ACTION);
     show(initial,selected);
 }
@@ -158,31 +172,40 @@ void open(Page initial,unsigned selected=0){
 bool systemTurkish(){return turkish;}
 const char *systemText(const char *english,const char *translated){return turkish?translated:english;}
 bool systemSetTurkish(bool enabled){
-    const bool old=turkish;
+    const bool old=turkish.load();
     turkish=enabled;
-    if(save(false))return true;
+    if(save(false)){desktopLocaleChanged();return true;}
     turkish=old;
     return false;
 }
 bool systemSetupBegin(){
     nvs_handle_t nvs;
     auto result=nvs_open(Namespace,NVS_READONLY,&nvs);
+    const bool legacyCandidate=result==ESP_ERR_NVS_NOT_FOUND;
     uint8_t complete=0, locale=0, schema=0;
     if(result==ESP_OK){
         result=nvs_get_u8(nvs,"complete",&complete);
         if(result==ESP_OK && complete)result=nvs_get_u8(nvs,"schema",&schema);
         auto lang=nvs_get_u8(nvs,"locale",&locale);
         if(lang!=ESP_OK && lang!=ESP_ERR_NVS_NOT_FOUND)result=lang;
-        if(lang==ESP_OK)turkish=locale==1;
+        if(lang==ESP_OK && locale<=1)turkish=locale==1;
+        else if(complete || lang==ESP_OK)result=ESP_ERR_INVALID_STATE;
         nvs_close(nvs);
     }
     if(result==ESP_OK && complete==1 && schema==Schema)return false;
     readError=(result!=ESP_OK && result!=ESP_ERR_NVS_NOT_FOUND)||complete>0;
-    if(!readError && result==ESP_ERR_NVS_NOT_FOUND && nvs_open("freslest",NVS_READONLY,&nvs)==ESP_OK){
-        uint8_t oldTheme=0;
-        const bool upgraded=nvs_get_u8(nvs,"dark",&oldTheme)==ESP_OK;
-        nvs_close(nvs);
-        if(upgraded && save(true))return false;
+    if(legacyCandidate){
+        auto old=nvs_open("freslest",NVS_READONLY,&nvs);
+        if(old==ESP_OK){
+            uint8_t oldTheme=0;
+            old=nvs_get_u8(nvs,"dark",&oldTheme);
+            nvs_close(nvs);
+            if(old==ESP_OK){
+                if(save(true))return false;
+                readError=true;
+            }
+        }
+        if(old!=ESP_OK && old!=ESP_ERR_NVS_NOT_FOUND)readError=true;
     }
     setupActive=true;
     error=systemText("Setup data could not be read.","Kurulum verisi okunamadı.");

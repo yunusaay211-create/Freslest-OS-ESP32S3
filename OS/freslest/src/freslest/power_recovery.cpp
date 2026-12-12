@@ -1,6 +1,7 @@
 #include "terminal.h"
 // SPDX-License-Identifier: MIT
 #include "power_recovery.h"
+#include "system_labels.h"
 #include "safety_policy.h"
 #ifdef FRESLEST_SAFETY_HOST_TEST
 #include "safety_host_platform.h"
@@ -367,6 +368,10 @@ bool freslestPowerCanStop(){
 bool freslestPowerExecute(bool sleep,bool resetPending){
   if(!resetPending && !freslestPowerCanStop())return false;
   const auto now=millis();
+  if(!resetPending && !settingsSaveChecked()){
+    freslestSafetyError("Save settings before shutdown failed.");
+    idle.begin(now);return false;
+  }
   if(sleep){
   // OK and BACK are RTC GPIOs on ESP32-S3. Restore their digital mode on wake.
   constexpr uint64_t wake=(1ULL<<BTN_OK)|(1ULL<<BTN_BACK);
@@ -375,11 +380,16 @@ bool freslestPowerExecute(bool sleep,bool resetPending){
     if(millis()-waitStart>=1800){idle.begin(now);return false;}
     delay(10);
   }
+  esp_err_t e=ESP_OK;
   for(int pin : {BTN_OK,BTN_BACK}){
-    rtc_gpio_init((gpio_num_t)pin);rtc_gpio_set_direction((gpio_num_t)pin,RTC_GPIO_MODE_INPUT_ONLY);
-    rtc_gpio_pullup_en((gpio_num_t)pin);rtc_gpio_pulldown_dis((gpio_num_t)pin);
+    const auto gpio=static_cast<gpio_num_t>(pin);
+    e=rtc_gpio_init(gpio);
+    if(e==ESP_OK)e=rtc_gpio_set_direction(gpio,RTC_GPIO_MODE_INPUT_ONLY);
+    if(e==ESP_OK)e=rtc_gpio_pullup_en(gpio);
+    if(e==ESP_OK)e=rtc_gpio_pulldown_dis(gpio);
+    if(e!=ESP_OK)break;
   }
-  esp_err_t e=esp_sleep_enable_ext1_wakeup_io(wake,ESP_EXT1_WAKEUP_ANY_LOW);
+  if(e==ESP_OK)e=esp_sleep_enable_ext1_wakeup_io(wake,ESP_EXT1_WAKEUP_ANY_LOW);
   if(e!=ESP_OK){
     for(int pin:{BTN_OK,BTN_BACK}){rtc_gpio_deinit((gpio_num_t)pin);pinMode(pin,INPUT_PULLUP);}
     freslestSafetyError("Deep-sleep wake setup failed; staying awake.");idle.begin(now);return false;
@@ -405,10 +415,9 @@ bool freslestPowerExecute(bool sleep,bool resetPending){
   if(!WiFi.mode(WIFI_OFF)){
     freslestSafetyError("Wi-Fi could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return true;
   }
-  if(!resetPending)settingsSave();
   if(sleep)freslestSafetyStage(FreslestBootStage::Sleep);
   cleanExit();
-  if(sleep){title("Deep Sleep","Press the physical OK or BACK button to wake.");gfxPresent();}
+  if(sleep){title(uiLabel("Deep Sleep"),uiLabel("Press the physical OK or BACK button to wake."));gfxPresent();}
   audioStop();for(int i=0;i<8;++i){audioUpdate(millis());delay(30);}
   LittleFS.end();tft.endWrite();backlightSet(0);Serial.flush();
   // Deep sleep resets the CPU/peripherals and turns off radio/USB/AV clocks.

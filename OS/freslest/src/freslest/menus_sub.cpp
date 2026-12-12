@@ -21,7 +21,7 @@ static void drawAppsRow(int i,bool selected){
  tft.fillRect(x-2,y-2,w-2*x+4,row,TH().bg);
  if(selected){tft.fillRoundRect(x,y,w-2*x,box,6,TH().selbg);tft.drawRoundRect(x,y,w-2*x,box,6,TH().accent);}
  tft.setTextColor(selected?TH().text:TH().dim,selected?TH().selbg:TH().bg);tft.setTextSize(2);
- tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,8));tft.print(selected?"> ":"  ");tft.print(APPS_ITEMS[i]);
+ tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,8));tft.print(selected?"> ":"  ");tft.print(uiLabel(APPS_ITEMS[i]));
 }
 
 void drawAppsMenuFull() {
@@ -92,7 +92,7 @@ void drawGameMenuFull(){
         uint16_t ink=doom?fmui::rgb(0xffe7bf):TH().text;
         tft.fillRoundRect(r.x,r.y,r.w,r.h,6,bg);
         if(selected)tft.fillRoundRect(r.x+2,r.y+5,3,r.h-10,1,doom?fmui::rgb(0xe7aa69):TH().accent);
-        const char *name=i<GAME_COUNT?GAME_ITEMS[i]:gameNames[slot];
+        const char *name=i<GAME_COUNT?uiLabel(GAME_ITEMS[i]):gameNames[slot];
         int titleH=doom?r.h*3/5:r.h;
         fmui::Rect title{r.x+13,r.y+1,r.w-90,titleH};
         if(doom)fmui::wordmark(tft,title,fmui::DoomMark,ink,bg);
@@ -101,7 +101,7 @@ void drawGameMenuFull(){
         int x=r.x+r.w-59,y=r.y+(r.h-21)/2;
         uint16_t action=doom?fmui::rgb(0x75504c):bg;
         if(doom)tft.fillRoundRect(x,y,48,21,8,action);
-        fmui::text(tft,{x,y,48,21},doom?"Play":"Open",ink,action,fmui::Center);
+        fmui::text(tft,{x,y,48,21},uiLabel(doom?"Play":"Open"),ink,action,fmui::Center);
     }
 }
 void drawGameMenuSelectionOnly(int,int){drawGameMenuFull();}

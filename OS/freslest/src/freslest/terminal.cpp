@@ -1,5 +1,6 @@
 #include "terminal.h"
 #include "terminal_io.h"
+#include "system_labels.h"
 #include "apps.h"
 #include "coreboost.h"
 #include "desktop.h"
@@ -74,7 +75,7 @@ void reportTasks(){
         const auto &t=list[i];const char *name="N/A";
         // pcTaskName is a pointer into a potentially deleted TCB after the snapshot.
         for(unsigned k=0;k<sizeof(known)/sizeof(*known);++k)if(t.xHandle==handles[k]){name=known[k];break;}
-        say("#%u %s %s core %s",unsigned(t.xTaskNumber),name,states[std::min(unsigned(t.eCurrentState),5u)],t.xCoreID==0?"0":t.xCoreID==1?"1":"any");
+        say("#%u %s %s core %s",unsigned(t.xTaskNumber),name,uiLabel(states[std::min(unsigned(t.eCurrentState),5u)]),t.xCoreID==0?"0":t.xCoreID==1?"1":"any");
     }
     heap_caps_free(list);if(!n)error=EAGAIN;
 }
@@ -97,7 +98,7 @@ void complete(){
     else if(job==Rm&&!state.req.approved){confirm=true;eraseSelected=false;emit(state.req.from);}
     else if(job>=Mkdir&&job<=Rm)emit(tr("Done","Tamamlandı"));
 }
-void usage(int i){say("%s %s",registry[i].name,registry[i].args);}
+void usage(int i){say("%s %s",registry[i].name,uiLabel(registry[i].args));}
 void execute(){
     if(!*state.cmd)return;
     if(tooLong){emit(tr("Command too long; erase and retry","Komut çok uzun; silip tekrar deneyin"));return;}
@@ -117,12 +118,14 @@ void execute(){
     }
     if(c==Ver||c==Sys||c==Info){auto *d=esp_app_get_description();say("%s %s IDF %s",d->project_name,d->version,d->idf_ver);say("%s %s",d->date,d->time);
         if(c!=Ver){say("%s rev %u / %u MHz",ESP.getChipModel(),unsigned(ESP.getChipRevision()),unsigned(getCpuFrequencyMhz()));
-            say("Flash %u KiB / PSRAM %u KiB",unsigned(systemFlashBytes()/1024),unsigned(ESP.getPsramSize()/1024));
+            if(uint32_t bytes=systemFlashBytes())say(uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+            else emit(uiLabel("Physical flash: unavailable"));
+            say("PSRAM %u KiB",unsigned(ESP.getPsramSize()/1024));
             say("%s %dx%d",freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA":"LCD",desktopWidth(),desktopHeight());}return;}
     if(c==Cpu){say("%s %u MHz",tr("Shared clock","Ortak saat"),unsigned(getCpuFrequencyMhz()));auto s=boost::sample();
         for(int k=0;k<2;++k){if(!s.sequence||millis()-s.at>22000||s.cpu[k]<0)say("Core %d: N/A",k);else say("Core %d: %d%%",k,s.cpu[k]);}return;}
     if(c==Mem){emit(tr("KiB: total / free / largest block","KiB: toplam / boş / en büyük blok"));for(int k=0;k<2;++k){
-        unsigned caps=MALLOC_CAP_8BIT|(k?MALLOC_CAP_SPIRAM:MALLOC_CAP_INTERNAL);say("%s %u / %u / %u",k?"PSRAM":"Internal",unsigned(heap_caps_get_total_size(caps)/1024),unsigned(heap_caps_get_free_size(caps)/1024),unsigned(heap_caps_get_largest_free_block(caps)/1024));}return;}
+        unsigned caps=MALLOC_CAP_8BIT|(k?MALLOC_CAP_SPIRAM:MALLOC_CAP_INTERNAL);say("%s %u / %u / %u",k?"PSRAM":uiLabel("Internal"),unsigned(heap_caps_get_total_size(caps)/1024),unsigned(heap_caps_get_free_size(caps)/1024),unsigned(heap_caps_get_largest_free_block(caps)/1024));}return;}
     if(c==Uptime){say("%llu s",(unsigned long long)(esp_timer_get_time()/1000000));return;}
     if(c==Pwd){emit(state.cwd);return;}
     if(c==Wifi){if(strcmp(p,"status"))usage(i);else if(WiFi.status()!=WL_CONNECTED)emit(tr("Disconnected","Bağlantı yok"));else say("%.32s %s %ld dBm",WiFi.SSID().c_str(),WiFi.localIP().toString().c_str(),long(WiFi.RSSI()));return;}
@@ -133,7 +136,11 @@ void execute(){
     if(c==Reset||c==Restart||c==Reboot||c==Sleep){requestSystemAction(c==Sleep?SystemAction::Sleep:c==Reset?SystemAction::FactoryReset:SystemAction::Restart);return;}
     if(c==Usb){emit(freslest_hid_status());return;}
     if(c==Vga){freslest_video_diagnostics();emit(tr("Diagnostics sent to UART","Tanılama UART'a gönderildi"));return;}
-    if(c==Tasks||c==Storage){if(c==Storage)emit(tr("Free / total","Boş / toplam"));start(c);return;}
+    if(c==Tasks||c==Storage){if(c==Storage){
+        if(uint32_t bytes=systemFlashBytes())say(uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+        else emit(uiLabel("Physical flash: unavailable"));
+        emit(tr("File volumes: free / total","Dosya alanı: boş / toplam"));
+    }start(c);return;}
     auto &r=state.req;r={};r.op=termfs::Operation(c-Ls);
     if(c==Cd&&!strcmp(p,"..")){strcpy(r.from,state.cwd);char *s=strrchr(r.from,'/');if(s==r.from)r.from[1]=0;else if(s)*s=0;}
     else if(!termfs::resolve(state.cwd,n?p:c==Cd?"/":state.cwd,r.from)){emit(tr("Invalid path","Geçersiz yol"));return;}
@@ -150,8 +157,10 @@ void draw(){
     int y=46+(capacity-1)*12;
     for(unsigned k=scroll;k<count&&y>=46;++k){
         char row[Line];portENTER_CRITICAL(&lock);memcpy(row,state.rows[(end-1-k)%Rows],Line);portEXIT_CRITICAL(&lock);
-        int len=strlen(row),last=(len?len-1:0)/cols;
-        for(int part=last;part>=0&&y>=46;--part){tft.setCursor(8,y);tft.printf("%.*s",cols,row+part*cols);y-=12;}
+        size_t split=uiPrefix(row,cols);
+        // A 77-byte line fits into at most two rows at 320 px.
+        if(row[split]){tft.setCursor(8,y);tft.print(row+split);y-=12;row[split]=0;}
+        if(y>=46){tft.setCursor(8,y);tft.print(row);y-=12;}
     }
     tft.fillRoundRect(6,h-65,w-84,30,4,TH().panel);tft.fillRoundRect(w-72,h-65,66,30,4,TH().selbg);
     tft.setTextColor(TH().text);tft.setCursor(10,h-55);

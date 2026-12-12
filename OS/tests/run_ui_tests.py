@@ -29,6 +29,7 @@ struct Pointer{int x=0,y=0;bool click=false;}usbPointer;
 bool usbInputTasks(){return false;}
 bool usbInputHit(int x,int y,int w,int h){return usbPointer.click&&usbPointer.x>=x&&usbPointer.x<x+w&&usbPointer.y>=y&&usbPointer.y<y+h;}
 
+bool systemTurkish(){return false;}
 bool darkMode=true,wifiEnabled=true,btEnabled=false,soundEnabled=true;
 constexpr int FRESLEST_DISPLAY_VGA=1;int output=0;int freslest_video_output(){return output;}
 bool gameMedia=true;unsigned frestoreInstalledPage(bool gamesOnly,unsigned off,char names[][35],char ids[][25],unsigned cap){assert(gamesOnly);unsigned n=0;while(gameMedia&&n<cap&&off+n<13){snprintf(names[n],35,"Game %u",off+n);snprintf(ids[n],25,"game%u",off+n);++n;}return n;}
@@ -62,7 +63,7 @@ AppId app=APP_MENU,tasks[]={APP_CALC,APP_NOTE,APP_CLOCK};int taskCount=3,taskSel
 void enterApp(AppId next){app=next;++entered;}
 '''
 pointer=r'''
-int menuIndex=0;constexpr int MENU_COUNT=6;
+int menuIndex=0;constexpr int MENU_COUNT=7;
 int& __appsIndex(){return appsIndex;}int& __settingsIndex(){return setIndex;}
 int& __gameIndex(){return gameIndex;}int __gameCount(){return GAME_COUNT;}
 void actualMenuPointer(){uint32_t now=0;
@@ -104,6 +105,7 @@ int main(){
  appsTop=0;app=APP_APPS;usbPointer={22,43,true};actualMenuPointer();assert(appsIndex==0&&bOk.pressed());edges();
  app=APP_SETTINGS;usbPointer={22,187,true};actualMenuPointer();assert(setIndex==6&&bOk.pressed());edges();
  puts("PASS: native 320x240 Apps/Game rows and mouse targets stay inside the body with unscaled fonts");
+ drawSettingsMenuFull();usbPointer={24,uiMenuTop(320)+7*uiSettingsRow(320)+3,true};actualMenuPointer();assert(setIndex==7&&bOk.pressed());edges();
  desktopClient=true;tft.w=480;tft.h=320;drawSettingsMenuFull();
  usbPointer={275,tileY(1)+3,true};actualMenuPointer();assert(setIndex==1&&bOk.pressed());edges();
  usbPointer={3,tileY(1)+3,true};actualMenuPointer();assert(!bOk.pressed());

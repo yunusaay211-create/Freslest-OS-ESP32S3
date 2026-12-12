@@ -1,3 +1,4 @@
+#include "src/freslest/legacy_font.h"
 #include "gfx.h"
 #include "src/freslest/coreboost.h"
 #include "screen_mirror.h"
@@ -87,7 +88,7 @@ void gfxSetCompactUi(bool enabled){
  int ow=frame.width(),oh=frame.height();compactUi=enabled;
  int w=gfxUiWidth(),h=gfxUiHeight();
  if(ow==w&&oh==h)return;
- frame.createSprite(w,h);frame.setSwapBytes(true);frame.setTextWrap(frame.width()!=320);
+ frame.createSprite(w,h);frame.setFont(&systemFont);frame.setSwapBytes(true);frame.setTextWrap(frame.width()!=320);
  if(ow&&oh){usbPointer.x=usbPointer.x*w/ow;usbPointer.y=usbPointer.y*h/oh;}
  firstPresent=true;oldPointer=false;
 #else
@@ -108,7 +109,7 @@ void gfxBegin()
   }
   frame.setPsram(true);frame.setColorDepth(16);
   if(!frame.createSprite(gfxUiWidth(),gfxUiHeight())){Serial.println("E410: UI framebuffer unavailable");return;}
-  frame.setSwapBytes(true);frame.setTextWrap(frame.width()!=320);
+  frame.setFont(&systemFont);frame.setSwapBytes(true);frame.setTextWrap(frame.width()!=320);
   presented=(uint16_t*)heap_caps_malloc(480*320*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
 
   backlightInit();
