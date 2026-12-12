@@ -61,7 +61,7 @@ void sleepTests(){
  resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);
  fakeNow=299999;freslestIdleUpdate(fakeNow);assert(!sleeps);
  fakeNow=300000;try{freslestIdleUpdate(fakeNow);assert(false);}catch(Slept&){}
- assert(sleeps==1&&wakeMask==((1ULL<<BTN_OK)|(1ULL<<BTN_BACK))&&wakeMode==ESP_EXT1_WAKEUP_ANY_LOW&&!record.policy.armed);
+ assert(sleeps==1&&wakeMask==((1ULL<<BTN_OK)|(1ULL<<BTN_BACK))&&wakeMode==ESP_EXT1_WAKEUP_ANY_LOW&&nv.at("fl_safe/clean").at(0)==1);
  for(int a:{APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_NOTE,APP_PAINT,APP_CAMERA}){
   resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);app=a;fakeNow=300000;freslestIdleUpdate(fakeNow);assert(!sleeps&&idle.last==fakeNow);
  }
@@ -82,4 +82,15 @@ void sleepTests(){
  fakeNow++;try{freslestIdleUpdate(fakeNow);assert(false);}catch(Slept&){}
  puts("PASS sleep: exact 300000 ms inactivity, button/HID activity, USB/update/editor/portal/browser/disk blockers, RTC ANY_LOW wake, clean exit marker, failed wake setup stays awake, both radio stacks stop, millis wraparound.");
 }
-int main(){bootTests();recoveryTests();validationTests();sleepTests();}
+void manualPowerTests(){
+ resetGlobals();freslestSafetyBegin();healthyBoot=true;
+ gpioInitResult=ESP_FAIL;assert(!freslestPowerExecute(true)&&!sleeps&&!radioCalls);gpioInitResult=ESP_OK;
+ terminalActive=true;assert(!freslestPowerExecute(false));terminalActive=false;
+ settingsOk=false;assert(!freslestPowerExecute(true));assert(!restarts&&!sleeps&&!radioCalls);settingsOk=true;
+ try{freslestPowerExecute(false);assert(false);}catch(Restart&){}
+ assert(restarts==1 && !sleeps);
+ resetGlobals();freslestSafetyBegin();healthyBoot=true;
+ try{freslestPowerExecute(false,true);assert(false);}catch(Restart&){}
+ assert(restarts==1 && !settingsWrites);
+}
+int main(){bootTests();recoveryTests();validationTests();sleepTests();manualPowerTests();}

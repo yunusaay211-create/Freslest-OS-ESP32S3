@@ -11,6 +11,7 @@
 #include "system_status.h"
 #include "text_entry.h"
 #include "usb_storage.h"
+#include "system_actions.h"
 #include <WiFi.h>
 #include <esp_app_desc.h>
 #include <freslest_hid.h>
@@ -41,6 +42,7 @@ constexpr Shortcut shortcuts[]={
     {"Wi-Fi Update", APP_NETWORK_UPDATE, fmui::rgb(0x447d9a), fmui::Update},
     {"System Info", APP_SYSINFO, fmui::rgb(0x657a9e), fmui::Info},
     {"Wi-Fi", APP_SET_WIFI, fmui::rgb(0x3f88ad), fmui::Wifi},
+    {"Power", APP_SYSTEM_ACTION, fmui::rgb(0x5e7690), fmui::Settings},
 };
 constexpr int Count=sizeof(shortcuts)/sizeof(*shortcuts);
 struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved; AppId headerPage{},footerPage{}; char heading[52]{},leftHint[86]{},rightHint[70]{};};
@@ -60,7 +62,7 @@ void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui:
 }
 bool fullScreen(AppId page) {
     switch (page) {
-    case APP_CAMERA: case APP_USB_TRANSFER: case APP_FRESLEST_UPDATE: case APP_NETWORK_UPDATE:
+    case APP_SYSTEM_ACTION: case APP_CAMERA: case APP_USB_TRANSFER: case APP_FRESLEST_UPDATE: case APP_NETWORK_UPDATE:
     case APP_DINO: case APP_TETRIS: case APP_SNAKE: case APP_MINES:
     case APP_2048: case APP_DOOM: case APP_NES_PLAYER: return true;
     default: return false;
@@ -148,6 +150,7 @@ void select(int index){
 void open(int i){
     taskSelection=-1;
     const bool external=i>=Count;
+    if(!external && shortcuts[i].app==APP_SYSTEM_ACTION){systemPowerMenu();dirty=true;return;}
     int slot=i-Count-installedOffset;
     if(external && (slot<0 || slot>=int(installedCount)))return;
     const char *id=external?installedIds[slot]:"";
@@ -168,7 +171,7 @@ void updateStatus(uint32_t now){
     struct tm clock{};char time[6]="--:--",temp[16]="Chip N/A",line[60];
     if(rtcGetLocal(clock))strftime(time,sizeof(time),"%H:%M",&clock);
     float c=temperatureRead();if(isfinite(c) && c>-40 && c<126)snprintf(temp,sizeof(temp),"Chip %.0fC",c);
-    snprintf(line,sizeof(line),"%s  %s  %s",WiFi.status()==WL_CONNECTED?"Wi-Fi":"Offline",temp,time);
+    snprintf(line,sizeof(line),"%s  %s  %s",WiFi.status()==WL_CONNECTED?"Wi-Fi":uiLabel("Offline"),temp,time);
     if(strcmp(line,statusLine)){strcpy(statusLine,line);statusDirty=true;}
 }
 bool hit(Rect r){return r.contains(usbPointer.x,usbPointer.y);}
@@ -234,24 +237,9 @@ bool handleShell(uint32_t now){
     return !active()||click;
 }
 
-char terminalLine[32],terminalReply[76],terminalHistory[6][76];
-unsigned terminalLength=0,terminalRows=0;
-void appendTerminal(const char *text){
-    if(terminalRows==6){memmove(terminalHistory,terminalHistory+1,5*sizeof(terminalHistory[0]));--terminalRows;}
-    snprintf(terminalHistory[terminalRows++],76,"%.75s",text);
-}
-void drawTerminal(){
-    tft.fillScreen(0x0842);drawHeader("Terminal");
-    int w=tft.width(),h=tft.height();
-    tft.setTextSize(1);tft.setTextColor(0xbff8);
-    for(unsigned i=0;i<terminalRows;++i){tft.setCursor(10,54+i*18);tft.printf("%.*s",(w-20)/6,terminalHistory[i]);}
-    tft.fillRoundRect(8,h-61,w-82,26,4,0x1084);
-    tft.setCursor(13,h-51);tft.printf("> %s_",terminalLine);
-    tft.fillRoundRect(w-68,h-61,60,26,4,Blue);tft.setCursor(w-55,h-51);tft.print("Enter");
-    drawFooter("Type help for commands","Back");
-}
 } // namespace
 
+void desktopLocaleChanged(){dirty=statusDirty=true;statusAt=0;}
 void desktopBegin() {
     if(freslest_video_output()!=FRESLEST_DISPLAY_VGA)layout={FRESLEST_LCD_WIDTH,FRESLEST_LCD_HEIGHT};
     canvas.setPsram(true);
@@ -321,6 +309,7 @@ void desktopUpdate(uint32_t now) {
     }
     appLoop(now);
     usbPointer = saved;
+    if (app == APP_SYSTEM_ACTION) {dirty=true;return;}
     if (app == APP_MENU || app == APP_APPS) closeTop();
     else rememberPage();
 }
@@ -434,7 +423,7 @@ void controls(const Window &win,bool focused){
     canvas.fillRoundRect(r.x,r.y,r.w,r.h,6,panel);
     drawIcon(r.x+4,r.y+2,h-4,windowIcon(win));
     int start=r.x+h+6,end=right-(layout.vga()?73:49);
-    caption({start,r.y,end-start,h},win.heading[0] && win.headerPage==(focused?app:win.page)?win.heading:win.name,ink,panel);
+    caption({start,r.y,end-start,h},win.heading[0] && win.headerPage==(focused?app:win.page)?win.heading:(win.shortcut<Count?uiLabel(win.name):win.name),ink,panel);
     canvas.fillRect(right-40,cy+2,8,1,ink);
     if(layout.vga())canvas.drawRoundRect(right-65,cy-4,9,8,2,ink);
     canvas.fillRoundRect(right-21,cy-7,16,14,4,fmui::rgb(0xb75265));
@@ -450,7 +439,7 @@ void taskbar(){
         uint16_t panel=front?Blue:fmui::rgb(0x243144);
         canvas.fillRoundRect(x,y+2,tw-3,h-4,5,panel);
         drawIcon(x+3,y+(h-17)/2,17,windowIcon(windows[i]));
-        if(layout.vga())caption({x+25,y,tw-30,h},windows[i].name,White,panel);
+        if(layout.vga())caption({x+25,y,tw-30,h},windows[i].shortcut<Count?uiLabel(windows[i].name):windows[i].name,White,panel);
         if(i==taskSelection)canvas.drawRoundRect(x,y+2,tw-3,h-4,5,Accent);
         if(front)canvas.fillRect(x+4,y+h-3,tw-11,2,Accent);
     }
@@ -460,7 +449,7 @@ void taskbar(){
         caption({x,y,w-right-x-16,h},win.leftHint,fmui::rgb(0xc1d3df));
         caption({w-7-right,y,right,h},win.rightHint,Accent,Dark,fmui::Right);
     }else if(!active()){
-        char page[22];snprintf(page,sizeof(page),"Page %d  >",1+selection/layout.capacity());
+        char page[22];snprintf(page,sizeof(page),uiLabel("Page %d  >"),1+selection/layout.capacity());
         caption({w-82,y,74,h},page,Accent,Dark,fmui::Right);
     }
 }
@@ -468,7 +457,7 @@ void drawNotice(const char *notice){
     if(!notice && !windowLimit && !memoryLimit)return;
     int y=layout.task()-18;
     canvas.fillRect(0,y,layout.width,18,Dark);
-    caption({6,y,layout.width-12,18},notice?notice:memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first.");
+    caption({6,y,layout.width-12,18},notice?notice:uiLabel(memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first."));
 }
 }
 bool desktopPatch(const uint16_t *pixels,const fl_damage_t &damage,fl_damage_t &screen){
@@ -502,7 +491,7 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
             int i=base+n,ext=i-Count-int(installedOffset);
             if(i>=Count && (ext<0 || ext>=int(installedCount)))continue;
             const auto &item=i<Count?shortcuts[i]:shortcuts[12];
-            const char *name=i<Count?item.name:installedNames[ext];
+            const char *name=i<Count?uiLabel(item.name):installedNames[ext];
             Rect r=layout.icon(n);
             int size=std::min(layout.vga()?46:layout.width==320?31:42,r.h-18);
             int x=r.x+(r.w-size)/2,y=r.y+std::max(2,(r.h-size-17)/2);
@@ -526,34 +515,4 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
         }
     }
     taskbar();drawNotice(notice);return true;
-}
-
-void desktopTerminalEnter() {
-    terminalLength = 0; terminalLine[0] = 0;
-    terminalRows=0;appendTerminal("Freslest OS");appendTerminal("Type help for commands.");
-    usbInputTextMode(true);
-    drawTerminal();
-}
-void desktopTerminalLoop() {
-    if (bBack.pressed()) { backToMenu(); return; }
-    bool changed = false;
-    for (int c; (c = usbInputCharacter()) >= 0;) {
-        if (c == 8 && terminalLength) --terminalLength;
-        else if (c >= 32 && c < 127 && terminalLength + 1 < sizeof(terminalLine))
-            terminalLine[terminalLength++] = char(c);
-        terminalLine[terminalLength] = 0;
-        changed = true;
-    }
-    if (bOk.pressed() || usbInputHit(tft.width()-68,tft.height()-61,60,26)) {
-        snprintf(terminalReply,sizeof(terminalReply),"> %.31s",terminalLine);appendTerminal(terminalReply);
-        if (!strcmp(terminalLine, "help")) strcpy(terminalReply, "help  info  usb  vga");
-        else if (!strcmp(terminalLine, "info"))
-            snprintf(terminalReply, sizeof(terminalReply), "Freslest OS %s / ESP32-S3", esp_app_get_description()->version);
-        else if (!strcmp(terminalLine, "usb")) snprintf(terminalReply, sizeof(terminalReply), "%s", freslest_hid_status());
-        else if (!strcmp(terminalLine, "vga")) {
-            freslest_video_diagnostics(); strcpy(terminalReply, "VGA diagnostics sent to the serial port.");
-        } else strcpy(terminalReply, "Unknown command. Type help.");
-        appendTerminal(terminalReply);terminalLength = 0; terminalLine[0] = 0; changed = true;
-    }
-    if (changed) drawTerminal();
 }

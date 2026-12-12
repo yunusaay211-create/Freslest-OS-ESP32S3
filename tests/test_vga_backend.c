@@ -5,6 +5,55 @@
 static void reset(void){
  assert(!panels);boot_read=started=first_frame_ready=false;output=FRESLEST_DISPLAY_LCD;stored_v2=0;back=1;vsyncs=presentations=0;now_us=last_vsync_us=0;frame_events=last_frame_us=0;pending=false;front=0;host_active=host_selected=host_fb;host_events=true;memset(host_snapshot,0,sizeof(host_snapshot));memset(&callbacks,0,sizeof(callbacks));driver_failure=nvs_failure=0;
 }
+// Check the physical GPIO routing as well as the bytes delivered to LCD_CAM.
+static void check_wiring(void){
+ static const int expected[][8]={
+  {41,8,13,14,2,42,40,39}, {-1,42,-1,-1,40,-1,-1,39},
+  {-1,8,-1,-1,2,-1,-1,39}, {-1,8,13,14,2,42,40,39}
+ };
+ static uint16_t pixels[640*480];
+ for(unsigned mode=0;mode<FRESLEST_VGA_WIRING_COUNT;++mode){
+  reset();stored_v2=2;stored_wiring=-1;low_pins=0;stored_fit=100;
+  assert(freslest_video_save_wiring((freslest_vga_wiring_t)mode));
+  assert(freslest_video_begin()&&freslest_video_wiring()==(freslest_vga_wiring_t)mode);
+  for(int bit=0;bit<8;++bit)assert(saved_config.data_gpio_nums[bit]==expected[mode][bit]);
+  assert((low_pins&(1ULL<<41))!=0);
+  assert(((low_pins&(1ULL<<8))!=0)==(mode==FRESLEST_VGA_39_40_42));
+  unsigned red=expected[mode][5]<0?0x80:0xe0, green=expected[mode][2]<0?0x10:0x1c;
+  unsigned blue=expected[mode][0]<0?2:3;
+  for(unsigned y=0;y<480;++y)for(unsigned x=0;x<640;++x){
+   unsigned bar=x/80;
+   uint16_t rgb=((bar&4)?0xf800:0)|((bar&2)?0x07e0:0)|((bar&1)?0x001f:0);
+   pixels[y*640+x]=__builtin_bswap16(rgb);
+  }
+  assert(freslest_video_rgb565(pixels,640,480,true,false,0,0));
+  for(unsigned n=0;n<8;++n){
+   int bus=host_selected[51*640+n*80+63];
+   assert(bus==(int)(((n&4)?red:0)|((n&2)?green:0)|((n&1)?blue:0)));
+   if(mode==FRESLEST_VGA_39_40_42){
+    assert(((bus>>7)&1)==(n>>2));       // GPIO39, R
+    assert(((bus>>4)&1)==((n>>1)&1));  // GPIO40, G
+    assert(((bus>>1)&1)==(n&1));       // GPIO42, B
+   }
+  }
+  if(mode==FRESLEST_VGA_DAC332){
+   // Dark navy (red=2, green=9, blue=7 in RGB565) stays 00/01/01 in every pixel phase.
+   uint16_t navy=__builtin_bswap16((2<<11)|(9<<5)|7);
+   for(unsigned i=0;i<640*480;++i)pixels[i]=navy;
+   host_frame();assert(freslest_video_rgb565(pixels,640,480,true,false,0,0));
+   for(int y=8;y<17;++y)for(int x=8;x<17;++x)assert(host_selected[y*640+x]==5);
+   static uint8_t patch[640*480];
+   fl_damage_t d={0};fl_damage_add(&d,8,8,9,9);
+   vga_convert_regions(patch,pixels,640,480,&d,false,0,0,100);
+   for(int y=8;y<17;++y)for(int x=8;x<17;++x)assert(patch[y*640+x]==5);
+  }
+  esp_lcd_panel_del(panel);panel=NULL;fb[0]=fb[1]=NULL;started=false;
+ }
+ reset();stored_wiring=99;assert(!freslest_video_save_wiring((freslest_vga_wiring_t)99));
+ freslest_video_boot_output();assert(freslest_video_wiring()==FRESLEST_VGA_DAC332);
+ nvs_failure=3;assert(!freslest_video_save_wiring(FRESLEST_VGA_39_40_42));
+ assert(stored_wiring==99&&freslest_video_wiring()==FRESLEST_VGA_DAC332);
+}
 int main(void){
  reset();stored_preset25175=42;assert(freslest_video_boot_output()==FRESLEST_DISPLAY_LCD);assert(!creates&&stored_preset25175==42); // legacy output=1 is NOT VGA
  boot_read=false;stored_v2=1;assert(freslest_video_boot_output()==FRESLEST_DISPLAY_LCD);
@@ -127,5 +176,7 @@ int main(void){
  host_events=false;assert(!freslest_video_color_test());host_events=true;host_frame();
  esp_lcd_panel_del(panel);panel=NULL;fb[0]=fb[1]=NULL;started=false;assert(!panels);
  reset();int previous_creates=creates;assert(!freslest_video_color_test()&&creates==previous_creates);
+ check_wiring();
+ puts("PASS: all VGA wire maps, single-color primaries, flat navy, TFT pin ownership and NVS failure");
  puts("PASS: VGA transport, conversion and direct raw test: boot shortcut, all RGB bits, return to normal frames, BACK exit, stalled DMA and LCD guard");
 }

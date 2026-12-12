@@ -32,7 +32,16 @@ OFFICIAL = {
 FMUI_INSTALLER_SHA = "34fb6c4d44dbba7607e49578a1094cd1054c264cbe6ed36b45b22bc28115342d"
 UPDATE = {"ili9488": "OS88.ZIP", "ili9341": "OS41.ZIP", "vga": "OSVGA.ZIP"}
 DOOM_UPDATE = {"ili9488": "DOOM88.ZIP", "ili9341": "DOOM41.ZIP", "vga": "DOOMVGA.ZIP"}
-WINDOWS_GUIDE = f"""Freslest OS {OS_VERSION} · FMUI ve Fres3Party · Windows x64
+SYSTEM_GUIDE = """Bu paket yerel olarak derlenen bir önizlemedir. Fiziksel kart testi bekliyor.
+Mevcut kartta önce dahili dosyaları ve oyun kayıtlarını yedekle. Tam kurulum LittleFS üzerine yazar.
+VGA adaptöründe R=GPIO39, G=GPIO40 ve B=GPIO42 kullanıyorsan Settings > Display / Ayarlar > Ekran bölümünün son satırını seç. Sol veya sağ ile VGA RGB: R39 G40 B42 ayarına gel. OK ile onaylayıp yeniden başlat. Üç renk hattı 8 renk verir. Sekiz hatlı RGB332 direnç ağında varsayılan DAC seçeneğini koru. Renk testi için VGA açıkken Ekran menüsünde FIRE tuşuna bas.
+16 MiB toplam flash kapasitesidir. Dahili dosya alanı 320 KiB olarak ayrılır. SD kart ayrı gösterilir.
+Dil için Settings > Language veya Terminal'de lang tr ve lang en komutları kullanılabilir.
+Fabrika ayarlarına dönmek dahili uygulamaları, dosyaları, ayarları ve Doom kayıtlarını siler. Bu işlem güncelleme için gerekmez.
+"""
+WINDOWS_GUIDE = f"""Freslest OS {OS_VERSION} · Windows x64
+
+{SYSTEM_GUIDE}
 
 İlk kurulum
 1. ZIP'i çıkar ve Freslest Installer.exe dosyasını aç.
@@ -48,6 +57,7 @@ Wi-Fi ile mağazayı doğrudan cihazda açabilirsin. PC'den mağaza bağlantıs�
 """
 UPDATE_GUIDE = f"""Freslest OS {OS_VERSION} · USB üzerinden A/B güncellemesi
 
+{SYSTEM_GUIDE}
 Mevcut Freslest A/B v2 kurulumunu güncellemek için bu dış ZIP'i bilgisayarda aç. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala.
 ILI9488 (480 × 320)     OS88.ZIP ve DOOM88.ZIP
 ILI9341 (320 × 240)     OS41.ZIP ve DOOM41.ZIP
@@ -55,7 +65,7 @@ VGA (640 × 480)         OSVGA.ZIP ve DOOMVGA.ZIP
 
 Kartı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. Freslest Update > OS Update ile güncelle. Bu işlem pasif OS yuvasına yazar ve kartındaki Doom, WAD ve kayıtlara dokunmaz.
 
-Kartında farklı bir ekrana ait Doom imajı varsa OS açıldıktan sonra oyun için kullanacağın çıkışı ayarlardan seç. Bu çıkışın Doom ZIP’ini belleğe kopyala ve Freslest Update > Doom Update ile kur. Bu seçim yalnızca Doom uygulama bölümünü günceller. Ayarlardan VGA'ya alınmış LCD kurulumunda OS için kurulu LCD profilinin ZIP’ini kullan. İlk kurulum için Windows Installer paketini kullan.
+Yeni VGA kablo eşlemesini ve çift çekirdekli görüntü aktarımını Doom içinde kullanmak için Doom yazılımını da güncelle. OS açıldıktan sonra oyun çıkışını seç. Bu çıkışın Doom ZIP’ini belleğe kopyala ve Freslest Update > Doom Update ile kur. Doom sürüm etiketi 6.10 olarak kalır. Bu seçim yalnızca Doom uygulama bölümünü günceller. Ayarlardan VGA'ya alınmış LCD kurulumunda OS için kurulu LCD profilinin ZIP’ini kullan. İlk kurulum için Windows Installer paketini kullan.
 """
 
 def sha(data):

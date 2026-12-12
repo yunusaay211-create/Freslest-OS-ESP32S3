@@ -11,6 +11,7 @@ int desktopContentHeight(int h){return h;}
 #include <map>
 #include <string>
 #include "coreboost.h"
+#include "system_labels.h"
 #include "usb_input.h"
 #include <freslest_hid.h>
 #include <freslest_video.h>
@@ -74,11 +75,14 @@ struct Preferences{
     uint8_t getUChar(const char*k,uint8_t d){return nvs.count(k)?nvs[k]:d;}
     size_t putUChar(const char*k,uint8_t v){if(saveFails)return 0;++writes;nvs[k]=v;return 1;}
     bool getBool(const char*k,bool d){return nvs.count(k)?bool(nvs[k]):d;}int getInt(const char*,int d){return d;}
-    String getString(const char*,String d){return d;}
-    void putBool(const char*k,bool value){nvs[k]=value;}void putInt(const char*,int){}void putString(const char*,const String&){}
+    std::map<String,String> strings;
+    String getString(const char*k,String d={}){return strings.count(k)?strings[k]:d;}
+    bool isKey(const char*k){return strings.count(k)||nvs.count(k);}
+    size_t putBool(const char*k,bool value){if(saveFails)return 0;nvs[k]=value;return 1;}
+    size_t putInt(const char*k,int v){if(saveFails)return 0;nvs[k]=v;return 4;}
+    size_t putString(const char*k,const String& s){if(saveFails)return 0;strings[k]=s;return s.length();}
 };
-struct {bool begin(bool){return true;}bool exists(const char*){return false;}void remove(const char*){}} LittleFS;
-struct {unsigned getFlashChipSize(){return 16u<<20;}} ESP;
+uint32_t systemFlashBytes(){return 16u<<20;}
 struct PartyVolume {uint64_t total,free;bool mounted;};
 PartyVolume fres3Volume(unsigned){return {100000,50000,true};}
 namespace party {struct Item{char name[35];struct{uint32_t version;}where;};

@@ -1,5 +1,7 @@
+#include "terminal.h"
 // SPDX-License-Identifier: MIT
 #include "power_recovery.h"
+#include "system_labels.h"
 #include "safety_policy.h"
 #ifdef FRESLEST_SAFETY_HOST_TEST
 #include "safety_host_platform.h"
@@ -353,43 +355,74 @@ void freslestIdleUpdate(uint32_t now) {
   bool activity=false;
   for(Button *b : {&bUp,&bDown,&bLeft,&bRight,&bOk,&bBack,&bFire})activity|=b->down()||b->pressed();
   activity|=(uint32_t)(now-usbInputLastActivity())<100u;
-  auto disk=usbStorageInfo();
-  bool blocked=app==APP_TEST_3D||screenMirrorActive()||inRecovery||!healthyBoot||usbInputDeviceMode()||app==APP_USB_TRANSFER||app==APP_FRESLEST_UPDATE||app==APP_PAINT||app==APP_NOTE||app==APP_CAMERA||wifiPortalActive()||nativeBrowserStatus().busy||frestoreBusy()||filesBusy()||disk.present();
-  if(!idle.tick(now,activity,blocked))return;
+  const bool blocked=!freslestPowerCanStop()||app==APP_TEST_3D||app==APP_PAINT||
+    app==APP_NOTE||app==APP_CAMERA||app==APP_SYSTEM_ACTION;
+  if(idle.tick(now,activity,blocked))freslestPowerExecute(true);
+}
+bool freslestPowerCanStop(){
+  return !inRecovery && healthyBoot && !screenMirrorActive() && !usbInputDeviceMode() &&
+    app!=APP_USB_TRANSFER && app!=APP_FRESLEST_UPDATE && app!=APP_NETWORK_UPDATE &&
+    !wifiPortalActive() && !nativeBrowserStatus().busy && !frestoreBusy() && !filesBusy() &&
+    !terminalBusy() && !usbStorageInfo().present();
+}
+bool freslestPowerExecute(bool sleep,bool resetPending){
+  if(!resetPending && !freslestPowerCanStop())return false;
+  const auto now=millis();
+  if(!resetPending && !settingsSaveChecked()){
+    freslestSafetyError("Save settings before shutdown failed.");
+    idle.begin(now);return false;
+  }
+  if(sleep){
   // OK and BACK are RTC GPIOs on ESP32-S3. Restore their digital mode on wake.
   constexpr uint64_t wake=(1ULL<<BTN_OK)|(1ULL<<BTN_BACK);
-  if(digitalRead(BTN_OK)==LOW||digitalRead(BTN_BACK)==LOW){idle.begin(now);return;}
-  for(int pin : {BTN_OK,BTN_BACK}){
-    rtc_gpio_init((gpio_num_t)pin);rtc_gpio_set_direction((gpio_num_t)pin,RTC_GPIO_MODE_INPUT_ONLY);
-    rtc_gpio_pullup_en((gpio_num_t)pin);rtc_gpio_pulldown_dis((gpio_num_t)pin);
+  const uint32_t waitStart=millis();
+  while(digitalRead(BTN_OK)==LOW||digitalRead(BTN_BACK)==LOW){
+    if(millis()-waitStart>=1800){idle.begin(now);return false;}
+    delay(10);
   }
-  esp_err_t e=esp_sleep_enable_ext1_wakeup_io(wake,ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_err_t e=ESP_OK;
+  for(int pin : {BTN_OK,BTN_BACK}){
+    const auto gpio=static_cast<gpio_num_t>(pin);
+    e=rtc_gpio_init(gpio);
+    if(e==ESP_OK)e=rtc_gpio_set_direction(gpio,RTC_GPIO_MODE_INPUT_ONLY);
+    if(e==ESP_OK)e=rtc_gpio_pullup_en(gpio);
+    if(e==ESP_OK)e=rtc_gpio_pulldown_dis(gpio);
+    if(e!=ESP_OK)break;
+  }
+  if(e==ESP_OK)e=esp_sleep_enable_ext1_wakeup_io(wake,ESP_EXT1_WAKEUP_ANY_LOW);
   if(e!=ESP_OK){
     for(int pin:{BTN_OK,BTN_BACK}){rtc_gpio_deinit((gpio_num_t)pin);pinMode(pin,INPUT_PULLUP);}
-    freslestSafetyError("Deep-sleep wake setup failed; staying awake.");idle.begin(now);return;
+    freslestSafetyError("Deep-sleep wake setup failed; staying awake.");idle.begin(now);return false;
   }
-  if(!usbStoragePrepareSleep()){
-    for(int pin:{BTN_OK,BTN_BACK}){rtc_gpio_deinit((gpio_num_t)pin);pinMode(pin,INPUT_PULLUP);}
-    idle.begin(now);return;
+  }
+  if(!usbStoragePrepareSleep() && !resetPending){
+    if(sleep){
+      esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
+      for(int pin:{BTN_OK,BTN_BACK}){rtc_gpio_deinit((gpio_num_t)pin);pinMode(pin,INPUT_PULLUP);}
+    }
+    idle.begin(now);return false;
   }
   if(freslestBleInfo().enabled){
     freslestBleStop();uint32_t start=millis();
     while(strcmp(freslestBleInfo().status,"Bluetooth is off.") && (uint32_t)(millis()-start)<1500u)delay(10);
   }
   if(esp_bluedroid_get_status()==ESP_BLUEDROID_STATUS_ENABLED && esp_bluedroid_disable()!=ESP_OK){
-    freslestSafetyError("Bluetooth could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return;
+    freslestSafetyError("Bluetooth could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return true;
   }
   if(esp_bt_controller_get_status()==ESP_BT_CONTROLLER_STATUS_ENABLED && esp_bt_controller_disable()!=ESP_OK){
-    freslestSafetyError("Bluetooth controller could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return;
+    freslestSafetyError("Bluetooth controller could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return true;
   }
   if(!WiFi.mode(WIFI_OFF)){
-    freslestSafetyError("Wi-Fi could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return;
+    freslestSafetyError("Wi-Fi could not stop. Recovery requested.");record.policy.recovery=1;save();ESP.restart();return true;
   }
-  settingsSave();freslestSafetyStage(FreslestBootStage::Sleep);record.policy.cleanExit();save();cleanExit();
-  title("Deep Sleep","Press the physical OK or BACK button to wake.");gfxPresent();
+  if(sleep)freslestSafetyStage(FreslestBootStage::Sleep);
+  cleanExit();
+  if(sleep){title(uiLabel("Deep Sleep"),uiLabel("Press the physical OK or BACK button to wake."));gfxPresent();}
   audioStop();for(int i=0;i<8;++i){audioUpdate(millis());delay(30);}
   LittleFS.end();tft.endWrite();backlightSet(0);Serial.flush();
   // Deep sleep resets the CPU/peripherals and turns off radio/USB/AV clocks.
   // No external drive is mounted here, and updater/MSC/unsaved editors block it.
-  esp_deep_sleep_start();
+  if(sleep)esp_deep_sleep_start();
+  else ESP.restart();
+  return true;
 }

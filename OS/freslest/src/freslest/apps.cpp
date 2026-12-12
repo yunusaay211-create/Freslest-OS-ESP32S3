@@ -20,6 +20,7 @@
 #include "task_hold.h"
 #include "app_browser.h"
 #include "desktop.h"
+#include "terminal.h"
 #include "frestore.h"
 #include "network_update.h"
 #include "text_entry.h"
@@ -28,10 +29,13 @@
 
 #include <algorithm>
 #include <esp_app_desc.h>
+#include "flash_capacity.h"
+#include "system_actions.h"
+#include "party_storage.h"
 AppId app = APP_MENU;
 
 // ======================= MENU ITEMS =======================
-static const char* MENU_ITEMS[] = { "Apps", "Settings", "System Info", "Manager", "Game", "Freslest Update" };
+static const char* MENU_ITEMS[] = { "Apps", "Settings", "System Info", "Manager", "Game", "Freslest Update", "Power" };
 static constexpr int MENU_COUNT = sizeof(MENU_ITEMS) / sizeof(MENU_ITEMS[0]);
 static int menuIndex = 0;
 
@@ -82,7 +86,7 @@ static bool isInTasksLocal(AppId a) {
   return false;
 }
 static void addTaskLocal(AppId a) {
-  if (a == APP_MENU) return;
+  if (a == APP_MENU || a == APP_SYSTEM_ACTION || a == APP_SET_FLASHRESET) return;
   if (isInTasksLocal(a)) return;
   if (taskCount < MAX_TASKS) tasks[taskCount++] = a;
 }
@@ -107,6 +111,7 @@ void appInstallNoticeUpdate(uint32_t now,bool startupReady) {
   if(installNoticeUpdate(now,startupReady,headerVisible)&&headerVisible&&!desktopVisible())drawHeaderSubtitle();
 }
 void drawHeader(const char* title) {
+  title=uiLabel(title);
   if (desktopHasWindow()) {
     desktopWindowHeader(title);
     tft.fillRect(0,0,tft.width(),uiHeaderHeight(tft.width()),TH().bg);
@@ -116,12 +121,13 @@ void drawHeader(const char* title) {
   tft.fillRect(0,0,tft.width(),uiHeaderHeight(tft.width()),TH().panel);
   tft.setTextColor(TH().text,TH().panel);
   tft.setTextSize(2);tft.setCursor(10,4);tft.print("FRESLEST");
-  snprintf(headerTitle,sizeof(headerTitle),"%.34s",title);
+  snprintf(headerTitle,sizeof(headerTitle),"%.*s",int(uiPrefix(title,34,sizeof(headerTitle)-1)),title);
   drawHeaderSubtitle();
   systemStatusDraw(true);drawBatteryTopBar(true);
 }
 
 void drawFooter(const char* leftHint, const char* rightHint) {
+  leftHint=uiLabel(leftHint); rightHint=uiLabel(rightHint);
   const int y=tft.height()-24,w=tft.width();
   if (desktopHasWindow()) {
     desktopWindowHints(leftHint,rightHint);
@@ -135,12 +141,13 @@ void drawFooter(const char* leftHint, const char* rightHint) {
   }
   tft.fillRect(0,y,w,24,TH().panel);tft.setTextColor(TH().text,TH().panel);tft.setTextSize(1);
   if(uiCompact(w)){
-    tft.setCursor(8,y+2);tft.printf("%.50s",leftHint);
+    tft.setCursor(8,y+2);tft.printf("%.*s",int(uiPrefix(leftHint,50)),leftHint);
     tft.setCursor(8,y+14);tft.printf("FPS:%lu",(unsigned long)fpsValue);
-    int n=std::min(26,(int)strlen(rightHint));tft.setCursor(w-8-n*6,y+14);tft.printf("%.*s",n,rightHint);
+    int n=uiPrefix(rightHint,26),cells=0;for(int i=0;i<n;++i)cells+=(rightHint[i]&0xc0)!=0x80;
+    tft.setCursor(w-8-cells*6,y+14);tft.printf("%.*s",n,rightHint);
   }else{
-    tft.setCursor(10,y+6);tft.print(leftHint);tft.setCursor(200,y+6);tft.print("FPS:");tft.print(fpsValue);
-    tft.setCursor(330,y+6);tft.print(rightHint);
+    tft.setCursor(10,y+6);tft.printf("%.*s",int(uiPrefix(leftHint,30)),leftHint);tft.setCursor(200,y+6);tft.print("FPS:");tft.print(fpsValue);
+    tft.setCursor(330,y+6);tft.printf("%.*s",int(uiPrefix(rightHint,24)),rightHint);
   }
   footerDirty=false;
 }
@@ -156,15 +163,13 @@ void bootScreen(){
 }
 
 // ======================= MENU (partial redraw) =======================
-static constexpr int MENU_TOPY = 54;
-static constexpr int MENU_ITEMH = 39;
 
 static void drawMenuRow(int i,bool selected){
- int w=tft.width(),row=uiMenuRowHeight(w,MENU_ITEMH),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
+ int w=tft.width(),row=uiMainRow(w),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
  tft.fillRect(x-2,y-2,w-2*x+4,row,TH().bg);tft.setTextSize(2);
  if(selected){tft.fillRoundRect(x,y,w-2*x,row-3,6,TH().selbg);tft.drawRoundRect(x,y,w-2*x,row-3,6,TH().accent);}
  tft.setTextColor(selected?TH().text:TH().dim,selected?TH().selbg:TH().bg);
- tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,9));tft.print(selected?"> ":"  ");tft.print(MENU_ITEMS[i]);
+ tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,9));tft.print(selected?"> ":"  ");tft.print(uiLabel(MENU_ITEMS[i]));
 }
 
 void drawMenuFull() {
@@ -232,10 +237,10 @@ static void drawTaskSwitcherFull() {
   if (taskCount == 0) {
     tft.setTextColor(TH().text, TH().bg);
     tft.setCursor(60, 140);
-    tft.print("No apps running");
+    tft.print(uiLabel("No apps running"));
     tft.setTextSize(1);
     tft.setCursor(60, 170);
-    tft.print("Open an app from menu.");
+    tft.print(uiLabel("Open an app from menu."));
     return;
   }
 
@@ -266,11 +271,11 @@ static void drawTaskSwitcherFull() {
     tft.setTextColor(TH().text, fill);
     tft.setCursor(x + 12, y + 18);
     tft.setTextSize(2);
-    tft.print(appName(tasks[i]));
+    tft.print(uiLabel(appName(tasks[i])));
 
     tft.setTextSize(1);
     tft.setCursor(x + 12, y + 52);
-    tft.print("OK to switch");
+    tft.print(uiLabel("OK to switch"));
   }
 
   // page dots
@@ -286,7 +291,7 @@ static void drawTaskSwitcherFull() {
   tft.setTextSize(1);
   tft.setTextColor(TH().dim, TH().bg);
   tft.setCursor(20,uiCompact(tft.width())?202:270);
-  tft.print("Tip: UP closes selected task.");
+  tft.print(uiLabel("Tip: UP closes selected task."));
 }
 
 void taskSwitcherHandle(uint32_t now) {
@@ -370,20 +375,28 @@ void drawSysInfo() {
   const int line=uiCompact(tft.width())?14:18;
   tft.setCursor(20,y);tft.printf("Freslest OS %s / FMUI 1",esp_app_get_description()->version);y+=line;
   tft.setCursor(20, y); tft.printf("CPU: %u MHz", (unsigned)getCpuFrequencyMhz()); y += line;
-  tft.setCursor(20, y); tft.printf("Flash: %u bytes", (unsigned)ESP.getFlashChipSize()); y += line;
-  tft.setCursor(20, y); tft.printf("Heap Free: %u bytes", (unsigned)ESP.getFreeHeap()); y += line;
+  tft.setCursor(20,y);
+  if(uint32_t bytes=systemFlashBytes())tft.printf(uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+  else tft.print(uiLabel("Physical flash: unavailable"));
+  y+=line;
+  const auto files=fres3Volume(0);
+  tft.setCursor(20,y);
+  if(files.mounted)tft.printf(uiLabel("Internal files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
+  else tft.print(uiLabel("Internal files: unavailable"));
+  y+=line;
+  tft.setCursor(20, y); tft.printf(uiLabel("Heap Free: %u bytes"), (unsigned)ESP.getFreeHeap()); y += line;
 
 #if defined(BOARD_HAS_PSRAM)
-  tft.setCursor(20, y); tft.printf("PSRAM Found: %s", psramFound() ? "YES" : "NO"); y += line;
-  tft.setCursor(20, y); tft.printf("PSRAM Free: %u bytes", (unsigned)ESP.getFreePsram()); y += line;
+  tft.setCursor(20, y); tft.printf(uiLabel("PSRAM Found: %s"), uiLabel(psramFound() ? "YES" : "NO")); y += line;
+  tft.setCursor(20, y); tft.printf(uiLabel("PSRAM Free: %u bytes"), (unsigned)ESP.getFreePsram()); y += line;
 #else
   tft.setCursor(20, y); tft.print("PSRAM: (board flag off)"); y += line;
 #endif
 
-  tft.setCursor(20, y); tft.printf("Theme: %s", darkMode ? "Dark" : "Light"); y += line;
-  tft.setCursor(20, y); tft.printf("Brightness(UI): %d", brightnessUI); y += line;
+  tft.setCursor(20, y); tft.printf(uiLabel("Theme: %s"), uiLabel(darkMode ? "Dark" : "Light")); y += line;
+  tft.setCursor(20, y); tft.printf(uiLabel("Brightness(UI): %d"), brightnessUI); y += line;
   freslest_hid_snapshot_t usb{};freslest_hid_peek(&usb);
-  tft.setCursor(20,y);tft.printf("Input: %u keyboard(s), %u mouse/mice",usb.keyboards,usb.mice);y+=line;
+  tft.setCursor(20,y);tft.printf(uiLabel("Input: %u keyboard(s), %u mouse/mice"),usb.keyboards,usb.mice);y+=line;
   tft.setCursor(20,y);tft.printf("%.48s",freslest_hid_status());
 }
 
@@ -434,10 +447,10 @@ void enterApp(AppId next) {
   if(app==APP_CAMERA && next!=APP_CAMERA)cameraExit();
   if(app==APP_SET_WIFI && next!=APP_SET_WIFI)setWifiExit();
   if(app==APP_SET_BT && next!=APP_SET_BT)setBtExit();
-  if(app==APP_TERMINAL && next!=APP_TERMINAL)usbInputTextMode(false);
+  if(app==APP_TERMINAL && next!=APP_TERMINAL)desktopTerminalExit();
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
   }else usbInputTextMode(false);
-  gfxSetCompactUi(next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
+  gfxSetCompactUi(next==APP_TERMINAL||next==APP_SYSTEM_ACTION||next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
   app = next;
   addTaskLocal(app==APP_TEST_3D||app==APP_TEST_BUTTONS?APP_MANAGER:app);
   footerDirty = true;
@@ -473,7 +486,7 @@ void enterApp(AppId next) {
     case APP_SET_WIFI:       setWifiEnter(); break;
     case APP_SET_BT:         setBtEnter(); break;
     case APP_SET_SOUND:      setSoundEnter(); break;
-    case APP_SET_FLASHRESET: setFlashResetEnter(); break;
+    case APP_SET_FLASHRESET: requestSystemAction(SystemAction::FactoryReset); break;
 
     case APP_DINO:        dinoEnter(); break;
     case APP_DOOM: doomEnter(); break;
@@ -500,7 +513,7 @@ void backToMenu() {
   if (app == APP_SET_WIFI) setWifiExit();
   if (app == APP_SET_BT)   setBtExit();
 
-  if(app==APP_TERMINAL)usbInputTextMode(false);
+  if(app==APP_TERMINAL)desktopTerminalExit();
   app = APP_MENU;
   footerDirty = true;
   drawMenuFull();
@@ -510,6 +523,7 @@ void backToMenu() {
 void appLoop(uint32_t now) {
   if(taskView||taskInputConsumed)return;
   if(textEntryActive()){textEntryLoop();return;}
+  if(app==APP_SYSTEM_ACTION){systemActionLoop();return;}
   if(app==APP_MANAGER){managerLoop(now);return;}
   if(app==APP_TEST_BUTTONS){buttonTesterLoop(now);return;}
   if(app==APP_TEST_3D){
@@ -528,7 +542,7 @@ void appLoop(uint32_t now) {
   if(app==APP_SET_WIFI){setWifiLoop(now);return;}
   if(app==APP_BROWSER){browserLoop(now);return;}
   int mouseRow=-1;
-  if(app==APP_MENU&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),MENU_COUNT*uiMenuRowHeight(tft.width(),39)))mouseRow=(usbPointer.y-uiMenuTop(tft.width()))/uiMenuRowHeight(tft.width(),39);
+  if(app==APP_MENU&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),MENU_COUNT*uiMainRow(tft.width())))mouseRow=(usbPointer.y-uiMenuTop(tft.width()))/uiMainRow(tft.width());
   if(app==APP_APPS&&usbInputHit(uiMenuLeft(tft.width()),uiMenuTop(tft.width()),tft.width()-2*uiMenuLeft(tft.width()),tft.height()-uiMenuTop(tft.width())-24))mouseRow=__appsMenuRowAt(usbPointer.y);
   if(app==APP_SETTINGS)mouseRow=__settingsMenuHit();
   if(app==APP_GAME_MENU){gamesRefresh(now);mouseRow=gameHit();}
@@ -591,7 +605,7 @@ void appLoop(uint32_t now) {
       drawMenuSelectionOnly(old, menuIndex);
     }
     if (bOk.pressed()) {
-      enterApp(menuToApp(menuIndex));
+      if(menuIndex==6)systemPowerMenu();else enterApp(menuToApp(menuIndex));
     }
     return;
   }
@@ -632,7 +646,7 @@ void appLoop(uint32_t now) {
       drawSettingsMenuSelectionOnly(old, idx);
     }
     if (bOk.pressed()) {
-      enterApp(settingsMenuToApp(idx));
+      if(settingsMenuToApp(idx)==APP_SYSTEM_ACTION)systemLanguageMenu();else enterApp(settingsMenuToApp(idx));
     }
 
 
@@ -682,7 +696,7 @@ void appLoop(uint32_t now) {
   if (app == APP_SET_THEME)      { setThemeLoop(now); return; }
   if (app == APP_SET_WIFI)       { setWifiLoop(now); return; }
   if (app == APP_SET_BT)         { setBtLoop(now); return; }
-  if (app == APP_SET_FLASHRESET) { setFlashResetLoop(now); return; }
+
 
   if (app == APP_CAMERA) { cameraLoop(now); return; }
 

@@ -2,6 +2,7 @@
 // LCD RGB565 framebuffer -> RGB332 VGA. Timing/pins from supplied V1.0 core.
 #include "freslest_video.h"
 #include "vga_pixels.h"
+#include "vga_wiring.h"
 #include <string.h>
 #include <stdio.h>
 #include "driver/gpio.h"
@@ -33,6 +34,7 @@
 #error Unsupported VGA preset
 #endif
 static freslest_display_t output;
+static freslest_vga_wiring_t wiring;
 static bool boot_read,started,first_frame_ready;
 static esp_lcd_panel_handle_t panel;
 static uint8_t *fb[2];
@@ -46,11 +48,19 @@ static unsigned fit_percent=90;
 static volatile uint32_t vsyncs,last_vsync_us;
 static uint32_t presentations;
 static int64_t started_us;
-bool freslest_video_save_output(freslest_display_t value){
- if(value!=FRESLEST_DISPLAY_LCD&&value!=FRESLEST_DISPLAY_VGA)return false;
+static bool save_video_byte(const char *key,uint8_t value){
  nvs_handle_t n;esp_err_t e=nvs_open("fl_video",NVS_READWRITE,&n);
- if(e==ESP_OK){e=nvs_set_u8(n,"output_v2",value);if(e==ESP_OK)e=nvs_commit(n);nvs_close(n);}
+ if(e==ESP_OK){e=nvs_set_u8(n,key,value);if(e==ESP_OK)e=nvs_commit(n);nvs_close(n);}
  return e==ESP_OK;
+}
+bool freslest_video_save_output(freslest_display_t value){
+ return (value==FRESLEST_DISPLAY_LCD||value==FRESLEST_DISPLAY_VGA)&&save_video_byte("output_v2",value);
+}
+freslest_vga_wiring_t freslest_video_wiring(void){return wiring;}
+bool freslest_video_save_wiring(freslest_vga_wiring_t value){
+ if((unsigned)value>=FRESLEST_VGA_WIRING_COUNT || !save_video_byte(FRESLEST_VGA_WIRING_KEY,value))return false;
+ if(!started)wiring=value;
+ return true;
 }
 #if FRESLEST_VGA_PRESET_ID != 0
 static bool save_preset_output(freslest_display_t value){
@@ -66,12 +76,13 @@ static bool save_preset_output(freslest_display_t value){
 #endif
 freslest_display_t freslest_video_boot_output(void){
  if(boot_read)return output;
- boot_read=true;uint8_t value=0;nvs_handle_t n;
+ boot_read=true;wiring=FRESLEST_VGA_DAC332;uint8_t value=0;nvs_handle_t n;
 #if FRESLEST_VGA_PRESET_ID != 0
  bool preset_seen=false;
  puts(VGA_PRESET_MARKER);
 #endif
  if(nvs_open("fl_video",NVS_READONLY,&n)==ESP_OK){nvs_get_u8(n,"output_v2",&value);
+  wiring=vga_read_wiring(n);
   uint8_t fit=90;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
 #if FRESLEST_VGA_PRESET_ID != 0
   uint8_t seen=0;preset_seen=nvs_get_u8(n,VGA_PRESET_KEY,&seen)==ESP_OK&&seen==1;
@@ -98,10 +109,8 @@ freslest_display_t freslest_video_output(void){return output;}
 unsigned freslest_video_fit(void){return fit_percent;}
 bool freslest_video_save_fit(unsigned percent){
  if(percent<80||percent>100||percent%5)return false;
- nvs_handle_t n;esp_err_t e=nvs_open("fl_video",NVS_READWRITE,&n);
- if(e==ESP_OK){e=nvs_set_u8(n,"fit_pct",percent);if(e==ESP_OK)e=nvs_commit(n);nvs_close(n);}
- if(e==ESP_OK)fit_percent=percent;
- return e==ESP_OK;
+ if(!save_video_byte("fit_pct",percent))return false;
+ fit_percent=percent;return true;
 }
 static bool IRAM_ATTR on_vsync(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_event_data_t *event,void *ctx){
  (void)p;(void)event;(void)ctx;vsyncs++;last_vsync_us=(uint32_t)esp_timer_get_time();return false;
@@ -112,14 +121,16 @@ static bool IRAM_ATTR on_frame(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_
 bool freslest_video_begin(void){
  if(freslest_video_boot_output()!=FRESLEST_DISPLAY_VGA)return true;
  if(started)return true;
- // Keep SPI LCD deselected; never attach LCD backlight LEDC to shared GPIO41.
- gpio_config_t bl={.pin_bit_mask=(1ULL<<41)|(1ULL<<10),.mode=GPIO_MODE_OUTPUT};
- gpio_config(&bl);gpio_set_level(41,0);gpio_set_level(10,1);
+ const int8_t *pins=vga_data_pins[wiring];
+ vga_park_tft(pins);
+#ifdef FRESLEST_FMUI_VGA
+ vga_os_color_depth(pins[2]<0,pins[0]<0);
+#endif
  esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=8;c.bits_per_pixel=8;c.num_fbs=2;c.bounce_buffer_size_px=VGA_WIDTH*20;
  // ESP-IDF 5.4 derives internal and external alignment from this burst size.
  c.dma_burst_size=64;
  c.hsync_gpio_num=47;c.vsync_gpio_num=48;c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
- const int pins[]={41,8,13,14,2,42,40,39};for(int i=0;i<8;i++)c.data_gpio_nums[i]=pins[i];
+ for(int i=0;i<8;i++)c.data_gpio_nums[i]=pins[i];
  c.timings.pclk_hz=FRESLEST_VGA_PCLK_HZ;c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
  c.timings.hsync_pulse_width=96;c.timings.hsync_back_porch=48;c.timings.hsync_front_porch=16;
  c.timings.vsync_pulse_width=2;c.timings.vsync_back_porch=33;c.timings.vsync_front_porch=10;
@@ -144,7 +155,7 @@ bool freslest_video_begin(void){
  gpio_config_t keys={.pin_bit_mask=1ULL<<7,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&keys);
  if(!gpio_get_level(7))freslest_video_color_test();
- ESP_LOGW("video","VGA V1.0 RGB332 640x480 59.94 Hz, target PCLK %u Hz, native 8-bit RGB332; double PSRAM frames + 20-line bounce",(unsigned)FRESLEST_VGA_PCLK_HZ);return true;
+ ESP_LOGW("video","VGA 640x480 59.94 Hz, PCLK %u Hz, wiring %d",(unsigned)FRESLEST_VGA_PCLK_HZ,(int)wiring);return true;
 fail:
  if(panel){esp_lcd_panel_del(panel);panel=NULL;}fb[0]=fb[1]=NULL;pending=false;
  ESP_LOGE("video","VGA init failed. Hold BACK during reset for LCD.");return false;
@@ -246,15 +257,15 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
  if(target&&vga_convert_doom(target,indices,cursor,x,y,fit_percent))publish_frame(target);
 }
 void freslest_video_diagnostics(void){
- ESP_LOGW("video","output=%s RGB332 PCLK=25.175MHz 640x480 59.94Hz started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%%; D0..7=41,8,13,14,2,42,40,39 H=47 V=48",
+ ESP_LOGW("video","output=%s RGB332 PCLK=25.175MHz 640x480 59.94Hz started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=47 V=48",
  output==FRESLEST_DISPLAY_LCD?"LCD":"VGA",started,(unsigned long)vsyncs,(unsigned long)presentations,
- (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent);
+ (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring);
 #ifdef ESP_PLATFORM
  if(started){
-  const int pins[]={41,8,13,14,2,42,40,39};
+  const int8_t *pins=vga_data_pins[wiring];
   uint64_t mask=(1ULL<<47)|(1ULL<<48);
   for(unsigned bit=0;bit<8;++bit){
-   int pin=pins[bit];mask|=1ULL<<pin;
+   int pin=pins[bit];if(pin<0)continue;mask|=1ULL<<pin;
    printf("VGA ROUTE: D%u GPIO%d signal=%u expected=%u invert=%u\n",bit,pin,
      (unsigned)GPIO.func_out_sel_cfg[pin].func_sel,(unsigned)(LCD_DATA_OUT0_IDX+bit),
      (unsigned)GPIO.func_out_sel_cfg[pin].inv_sel);

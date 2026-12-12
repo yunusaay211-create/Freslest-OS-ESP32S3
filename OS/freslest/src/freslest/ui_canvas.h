@@ -1,4 +1,5 @@
 #pragma once
+#include "system_labels.h"
 // Legacy app geometry on a native canvas. Text glyphs are never resampled.
 #include <algorithm>
 #include <cstdio>
@@ -21,9 +22,12 @@ static inline void uiCanvasTextSize(unsigned n){uiCanvasFont=uiCanvasCompact()?s
 static inline void uiCanvasPrint(const char*s){
  if(!uiCanvasCompact()){tft.print(s);return;}
  int capacity=std::max<int>(0,(tft.width()-uiCanvasTextX)/(6*uiCanvasFont));
- size_t length=strlen(s),n=std::min<size_t>(length,capacity);char line[81];
- n=std::min(n,sizeof(line)-1);memcpy(line,s,n);line[n]=0;
- if(length>n&&n>=3)memcpy(line+n-3,"...",3);
- tft.print(line);uiCanvasTextX+=n*6*uiCanvasFont;
+ size_t length=strlen(s);char line[121];
+ size_t n=uiPrefix(s,capacity,sizeof(line)-1);
+ if(length>n && capacity>=3){
+    n=uiPrefix(s,capacity-3,sizeof(line)-4);memcpy(line,s,n);memcpy(line+n,"...",4);n+=3;
+ }else{memcpy(line,s,n);line[n]=0;}
+ tft.print(line);
+ for(size_t i=0;i<n;i++)if((line[i]&0xc0)!=0x80)uiCanvasTextX+=6*uiCanvasFont;
 }
 template<class...T>static inline void uiCanvasPrintf(const char*f,T...args){char line[256];snprintf(line,sizeof(line),f,args...);uiCanvasPrint(line);}

@@ -1,3 +1,4 @@
+#include "system_labels.h"
 #include "app_doom.h"
 #include "apps.h"
 #include "audio_manager.h"
@@ -21,18 +22,18 @@ static constexpr const char *doomOptions[] = {
 static constexpr int doomX=30, doomY=101, doomWidth=420, doomStep=28, doomHeight=24;
 static void doomStatus(const char *text,bool error=false){
   tft.fillRect(20,221,440,28,TH().bg);tft.setTextSize(1);
-  tft.setTextColor(error?TFT_RED:TH().text,TH().bg);tft.setCursor(24,226);tft.print(text);
+  tft.setTextColor(error?TFT_RED:TH().text,TH().bg);tft.setCursor(24,226);tft.print(uiLabel(text));
 }
 static void drawDoomMenu() {
   tft.fillScreen(TH().bg);drawHeader("Doom");clearBody();drawFooter("UP/DOWN Select | OK Open", "BACK Games");
   tft.setTextSize(1);tft.setTextColor(TH().text,TH().bg);
-  tft.setCursor(28,54);tft.print("D-pad: move | FIRE: shoot | OK: use");
-  tft.setCursor(28,68);tft.print("USB: WASD move | mouse turn/fire | E use");
-  tft.setCursor(28,82);tft.print("Quit Game returns to Freslest OS.");
+  tft.setCursor(28,54);tft.print(uiLabel("D-pad: move | FIRE: shoot | OK: use"));
+  tft.setCursor(28,68);tft.print(uiLabel("USB: WASD move | mouse turn/fire | E use"));
+  tft.setCursor(28,82);tft.print(uiLabel("Quit Game returns to Freslest OS."));
   for (int i=0; i<4; ++i) {
     const int y=doomY+i*doomStep;
     tft.fillRoundRect(doomX,y,doomWidth,doomHeight,5,i==doomChoice?TH().selbg:TH().panel);
-    tft.setCursor(doomX+10,y+8);tft.print(doomOptions[i]);
+    tft.setCursor(doomX+10,y+8);tft.print(uiLabel(doomOptions[i]));
   }
 }
 void doomEnter() {

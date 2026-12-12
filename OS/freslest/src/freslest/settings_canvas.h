@@ -1,4 +1,5 @@
 #pragma once
+#include "system_labels.h"
 // Compact settings adapter: geometry maps into the body; glyphs stay native.
 #if FRESLEST_LCD_MODEL == 9341
 static inline bool settingCompact(){return tft.width()==320;}

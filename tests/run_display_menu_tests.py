@@ -16,7 +16,10 @@ bool usbInputViewerMode(){return viewerRole;}
 bool usbInputSwitchViewer(bool on){if(!saveOk)return false;viewerRole=on;viewerSwitches++;return true;}
 static freslest_display_t active;
 static unsigned fit=90,fitSaves;
-static unsigned rawTests,invalidations;
+static unsigned rawTests,invalidations,wiringSaves;
+static freslest_vga_wiring_t wiring=FRESLEST_VGA_DAC332;
+freslest_vga_wiring_t freslest_video_wiring(){return wiring;}
+bool freslest_video_save_wiring(freslest_vga_wiring_t v){++wiringSaves;if(saveOk)wiring=v;return saveOk;}
 bool freslest_video_color_test(){++rawTests;return true;}
 void gfxInvalidate(){++invalidations;}
 unsigned freslest_video_fit(){return fit;}
@@ -38,7 +41,7 @@ void enterApp(int a){assert(a==APP_SETTINGS);entered++;}
 '''
 test=r'''
 void edges(){bUp=bDown=bLeft=bRight=bOk=bFire={};hitY=-1;}
-void choose(int row){int y=58+row*31+10;hitY=tft.width()==320?36+(y-44)*5/7:y;setDisplayLoop(0);edges();assert(displayChoice==row);}
+void choose(int row){int y=58+row*DisplayStep+10;hitY=tft.width()==320?36+(y-44)*5/7:y;setDisplayLoop(0);edges();assert(displayChoice==row);}
 void ok(){bOk.edge=true;setDisplayLoop(0);edges();}
 int main(){
  const int loaded=tft.width()==320?1:0;
@@ -59,6 +62,12 @@ int main(){
  bLeft.edge=true;setDisplayLoop(0);edges();assert(fit==85&&displayChoice==4&&fitSaves==1&&!displayConfirm);
  saveOk=false;bRight.edge=true;setDisplayLoop(0);edges();assert(fit==85&&displaySaveError);
  saveOk=true;ok();assert(fit==90&&!displayConfirm);
+ setDisplayEnter();choose(5);choose(5);assert(wiringChoice==FRESLEST_VGA_39_40_42&&wiringSaves==0);
+ ok();assert(displayConfirm&&!wiringSaves);saveOk=false;ok();assert(displaySaveError&&wiringSaves==1&&restarts==2);
+ saveOk=true;ok();assert(wiring==FRESLEST_VGA_39_40_42&&restarts==3&&saves==3);
+ active=FRESLEST_DISPLAY_LCD;setDisplayEnter();choose(5);
+ bLeft.edge=true;setDisplayLoop(0);edges();assert(wiringChoice==FRESLEST_VGA_DAC332);
+ ok();ok();assert(wiring==FRESLEST_VGA_DAC332&&restarts==3&&saves==3);
  puts("PASS: both LCD models listed; unavailable profile never falsely applied; LCD/VGA/Viewer switching, native/legacy bounds, TV size, NVS failure and restart");
 }
 '''
