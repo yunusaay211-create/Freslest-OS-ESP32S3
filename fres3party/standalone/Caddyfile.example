@@ -1,0 +1,6 @@
+# Replace this host and set publicOrigin in server.json to the same HTTPS origin.
+store.example.com {
+    reverse_proxy 127.0.0.1:8787 {
+        header_up X-Real-IP {remote_host}
+    }
+}

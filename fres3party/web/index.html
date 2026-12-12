@@ -7,12 +7,29 @@
 <section id="catalog"><div class="heading"><h1 id="catalog-title">All applications</h1><span id="total"></span></div>
 <form id="search-form" role="search"><label for="search">Search applications</label><div class="row"><input type="search" id="search" placeholder="Name or application ID"><button>Search</button></div></form>
 <div id="cards" class="cards" aria-live="polite"></div><div class="pager"><button id="prev">Previous</button><output id="page"></output><button id="next">Next</button></div></section>
-<section id="device" hidden><h1>Device manager</h1><p id="device-state">Connect the native USB/OTG port to view this device.</p><div id="metrics" class="metrics"></div><h2>Installed applications</h2><div id="installed"></div><button id="refresh-device">Refresh device</button></section>
+<section id="device" hidden><h1>Device manager</h1><p id="device-state">Connect the native USB/OTG port to view this device.</p><aside class="store-link">
+<div><h2>Store connection</h2><p id="store-address"></p>
+<p class="key-line">Store key <code id="store-key">Loading…</code></p></div>
+<button type="button" id="store-link" disabled>Link store</button>
+<p id="store-progress" role="status">Link a store once from this device. Requires Freslest OS 1.5.4 or later.</p>
+</aside><div id="metrics" class="metrics"></div><h2>Installed applications</h2><div id="installed"></div><button id="refresh-device">Refresh device</button></section>
 <section id="publish" hidden><h1>Publish an app</h1>
 <div class="publisher-account"><p id="account-status" role="status">Checking publisher account…</p>
-<a id="publisher-login" class="button" href="/signin-with-chatgpt?return_to=%2F%23publish" target="_top" hidden>Sign in with ChatGPT</a>
-<div id="publisher-profile" hidden><label>Your publisher ID <input id="publisher-id" readonly></label>
-<a href="/signout-with-chatgpt?return_to=%2F%23publish" target="_top">Sign out</a></div></div>
+<div id="publisher-login" hidden>
+<form id="signin" aria-labelledby="signin-title">
+<h2 id="signin-title">Sign in to Fres3Party</h2>
+<label>Username<input name="username" minlength="3" maxlength="28" required autocomplete="username"
+ autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,27}"></label>
+<label>Password<input name="password" type="password" maxlength="128" required autocomplete="current-password"></label>
+<small id="password-tip" hidden>Choose 12–128 characters. Each account can publish once every seven days unless the store owner grants unlimited access.</small>
+<p id="login-status" role="alert" hidden></p>
+<div class="row"><button id="login-submit" class="accent">Sign in</button>
+<button id="login-switch" type="button">Create account</button></div></form>
+</div>
+<div id="publisher-profile" hidden>
+<div class="account-row"><strong id="account-name"></strong><button type="button" id="signout">Sign out</button></div>
+<label>Publisher ID<input id="publisher-id" readonly></label>
+</div></div>
 <div id="publisher-tools" hidden><form id="publish-form"><label>Application ZIP<input type="file" name="package" required accept=".zip"></label>
 <p>Use a Freslest card manifest and its assets. You can review and edit release details before publishing.</p>
 <fieldset id="metadata" disabled><legend>Release details</legend>

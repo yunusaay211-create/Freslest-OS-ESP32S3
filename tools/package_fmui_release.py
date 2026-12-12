@@ -29,11 +29,15 @@ OFFICIAL = {
     VIEWER: "4b20e6a50dc26478b34997a2f0ccb9949f9dbcc91cfa8c8f48fae25dd31173c6",
 }
 # The immediately prior FMUI package and its original Windows base share one runtime.
+GPIO_INSTALLER_SHA = "21f3f17d5a8ce080ce7b0ae142c8622e15acae64794134e988a569996e27e630"
 OTA_INSTALLER_SHA = "f514dc96dd71a5a1f3871a0a913037c416a717f4e4ddbf21cfd9f8fe30155201"
 FMUI_INSTALLER_SHA = "34fb6c4d44dbba7607e49578a1094cd1054c264cbe6ed36b45b22bc28115342d"
 UPDATE = {"ili9488": "OS88.ZIP", "ili9341": "OS41.ZIP", "vga": "OSVGA.ZIP"}
 DOOM_UPDATE = {"ili9488": "DOOM88.ZIP", "ili9341": "DOOM41.ZIP", "vga": "DOOMVGA.ZIP"}
 SYSTEM_GUIDE = """Bu paket yerel olarak derlenen bir önizlemedir. Fiziksel kart testi bekliyor.
+Fres3Party bağımsız mağazasını bağlamak için kartta Fres3Party > USB ekranını aç.
+Tarayıcıda Device manager > Connect device > Link store seç. Mağaza adresini ve anahtarını
+kontrol edip kartın OK düğmesine bas. Bu ayar Wi-Fi Update adresinden bağımsızdır.
 Mevcut kartta önce dahili dosyaları ve oyun kayıtlarını yedekle. Tam kurulum LittleFS üzerine yazar.
 GPIO pinleri yalnızca tam kurulumda değiştirilebilir. Önce ekranı seç. Varsayılan bağlantı için devam et.
 Üç renkli VGA bağlantın R=39, G=40, B=42 ise Özel > VGA > RGB111 · 39 / 40 / 42 seç.
@@ -122,7 +126,7 @@ def pack(source, profiles, output, previous_usb=None):
               for p in PROFILES}
     doom = {p: checked_image(profiles / p / (DOOM_PROJECT + ".bin"), DOOM_PROJECT, DOOM_SLOT_SIZE, profile=p)
             for p in PROFILES}
-    require(sha((source / INSTALLER).read_bytes()) in {OFFICIAL[INSTALLER], FMUI_INSTALLER_SHA, OTA_INSTALLER_SHA},
+    require(sha((source / INSTALLER).read_bytes()) in {OFFICIAL[INSTALLER], FMUI_INSTALLER_SHA, OTA_INSTALLER_SHA, GPIO_INSTALLER_SHA},
             "Unexpected base release: " + INSTALLER)
     require(sha((source / VIEWER).read_bytes()) == OFFICIAL[VIEWER], "Unexpected base release: " + VIEWER)
     check_archive(source / INSTALLER, require_sd_audio=True)

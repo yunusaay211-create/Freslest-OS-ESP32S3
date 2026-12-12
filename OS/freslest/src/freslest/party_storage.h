@@ -17,6 +17,8 @@ struct Location {
 };
 struct Item { Location where; char name[35]; uint8_t category; };
 const char *centralOrigin();
+bool saveServer(const FreStoreTrust &server);
+bool proposeServer(const char *origin,const char *key);
 const Publisher &publisher(unsigned which);
 void loadPublishers();
 bool isConfigured();

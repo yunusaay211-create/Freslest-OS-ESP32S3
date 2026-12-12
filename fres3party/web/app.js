@@ -50,11 +50,12 @@ async function route(){
     const visible=state.route in filters?"catalog":state.route;
     for(const section of sections)$(section).hidden=section!==visible;
     for(const a of document.querySelectorAll("nav a")){if(a.hash==="#"+state.route)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}
-    if(visible==="catalog")await catalog();else {state.serial++;if(visible==="device")devicePanel();if(visible==="publish")await publisherProfile();}
+    if(visible==="catalog")await catalog();else {state.serial++;if(visible==="device"){devicePanel();await storeProfile();}if(visible==="publish")await publisherProfile();}
 }
 function devicePanel(){
     const d=state.device;$("connect").textContent=d?"Disconnect":"Connect device";
     $("device-state").textContent=d?d.model+" · Freslest OS "+d.os+" · F3DP "+d.protocol:"On your device select Fres3Party → USB → Enable USB transfer. Connect the native USB/OTG port, then choose Connect device.";
+    $("store-link").disabled=!d || !storeInfo || !!state.transfer;
     $("refresh-device").disabled=!d || !!state.transfer;$("metrics").replaceChildren();$("installed").replaceChildren();
     if(!d)return;
     function metric(title,value){const el=node("div",undefined,"metric");el.append(node("strong",title),node("p",value));$("metrics").append(el);}
@@ -83,7 +84,33 @@ async function connect(){
     // requestPort is called in the click handler before any network operation.
     state.device=await board.open();await refresh();message("Device connected.");
     if(state.route==="updates")await catalog();
+    else if(state.route==="device")await storeProfile();
 }
+let storeInfo=null;
+async function storeProfile(){
+    const info=await api("/api/store");
+    if(info.fingerprint!==await fingerprint())throw Error("Store key mismatch. Reload and try again.");
+    storeInfo=info;
+    $("store-address").textContent=info.origin==="USB"?"Local store · USB transfers only":info.origin;
+    $("store-key").textContent=info.fingerprint;
+    $("store-link").disabled=!state.device||!!state.transfer;
+    $("store-progress").textContent=state.device?.key===info.fingerprint?
+        "The store key matches. Link again only if the server address changed.":
+        "On the card, open Fres3Party → USB and stay on that screen. Requires OS 1.5.4 or later.";
+}
+$("store-link").onclick=guard(async()=>{
+    if(!state.device||state.transfer)return;
+    $("store-link").disabled=true;
+    try{
+        await storeProfile();
+        $("store-link").disabled=true;
+        const proposal=await queryDevice("STORE "+storeInfo.origin+" "+storeInfo.key);
+        if(!proposal?.pending)throw Error("The card did not accept the request.");
+        $("store-progress").textContent="Compare the address and key with the card. Press the physical OK button within 60 seconds to save and restart. Then reconnect.";
+    }catch(e){
+        $("store-progress").textContent=e.message;
+    }finally{$("store-link").disabled=!state.device||!!state.transfer;}
+});
 async function fingerprint(){
     const response=await fetch("/v1/publisher.pub");if(!response.ok)throw Error("Publisher key unavailable.");
     const der=Uint8Array.from(atob((await response.text()).trim()),c=>c.charCodeAt(0));
@@ -108,7 +135,7 @@ async function details(id){
 }
 async function chooseTarget(info){
     if(!state.device)throw Error("Connect a device first.");
-    if(!state.device.key || state.device.key!==await fingerprint())throw Error("The firmware needs this catalog's public signing key. Contact the project owner.");
+    if(!state.device.key || state.device.key!==await fingerprint())throw Error("Open Device manager and select Link store on Freslest OS 1.5.4 or later.");
     state.device=await board.command("HELLO");
     const p=await queryDevice("PLAN "+[info.size,info.asset_size,info.target_mask,info.min_os].join(" "));
     const box=$("targets");box.replaceChildren(node("h3","Select installation location"));
@@ -144,12 +171,45 @@ async function publisherProfile(){
     $("publisher-tools").hidden=$("publisher-profile").hidden=!p.signed_in;
     $("publisher-admin").hidden=p.role!=="owner";
     if(!p.signed_in){$("account-status").textContent="Sign in to publish an application or update an existing release.";return;}
+    $("account-name").textContent="@"+p.username;
     $("publisher-id").value=p.publisher_id;
     const next=p.next_publication*1000;
     $("account-status").textContent=p.role==="owner"?"Project owner · Unlimited app publications":
         p.role==="privileged"?"Publisher · Unlimited app publications":
         "Publisher · One new app or version every seven days. "+(next>Date.now()?"Next publication: "+new Date(next).toLocaleString():"You can publish now.");
 }
+const signin=$("signin");
+let register=false;
+function loginMode(create){
+    register=create;
+    $("signin-title").textContent=create?"Create a Fres3Party account":"Sign in to Fres3Party";
+    $("login-submit").textContent=create?"Create account":"Sign in";
+    $("login-switch").textContent=create?"Sign in instead":"Create account";
+    $("password-tip").hidden=!create;
+    $("login-status").hidden=true;
+    const password=signin.elements.password;
+    password.value="";password.minLength=create?12:1;
+    password.autocomplete=create?"new-password":"current-password";
+}
+$("login-switch").onclick=()=>loginMode(!register);
+signin.onsubmit=async e=>{
+    e.preventDefault();
+    $("login-submit").disabled=$("login-switch").disabled=true;
+    try{
+        const body=JSON.stringify({username:signin.elements.username.value,password:signin.elements.password.value});
+        await api(register?"/api/register":"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body});
+        signin.reset();loginMode(false);message("");await publisherProfile();
+    }catch(error){
+        $("login-status").hidden=false;
+        $("login-status").textContent=error.message;
+    }finally{$("login-submit").disabled=$("login-switch").disabled=false;}
+};
+$("signout").onclick=guard(async()=>{
+    await api("/api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    form.reset();metadata.disabled=true;previewSeq++;$("publish-btn").disabled=true;
+    $("receipt").replaceChildren();$("publisher-id").value="";$("account-name").textContent="";
+    $("withdraw").reset();$("privilege-form").reset();message("");loginMode(false);await publisherProfile();
+});
 $("privilege-form").onsubmit=guard(async e=>{
     e.preventDefault();
     const id=e.target.elements.publisher.value.trim(),unlimited=e.submitter.value==="yes";

@@ -1,14 +1,10 @@
 const week=604800;
-async function identity(request,env){
-    const id=request.headers.get("oai-authenticated-user-id");
-    const email=request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
-    if(!id||!email)return null;
-    return {id:"f3-"+await digest(encoder.encode(id)),owner:!!env.FRESLEST_OWNER_EMAIL &&
-        email===env.FRESLEST_OWNER_EMAIL.trim().toLowerCase()};
-}
+// Only the standalone server can populate this value, after looking up
+// an active, local session. Never accept user IDs or roles from HTTP headers.
+function identity(request,env){return env.publisher || null;}
 async function actor(request,env){
     const user=await identity(request,env);
-    if(!user)fail(401,"Sign in with ChatGPT to publish or manage applications.");
+    if(!user)fail(401,"Sign in to Fres3Party to publish or manage applications.");
     if(request.headers.get("Origin")!==new URL(request.url).origin || request.headers.get("X-Fres3Party-Request")!=="1")
         fail(403,"Use the publisher portal to make this change.");
     return user;
@@ -26,7 +22,7 @@ async function profile(bucket,user){
         const a=await account(bucket,user.id);
         if(!a.object && !await saveAccount(bucket,a))continue;
         const role=user.owner?"owner":a.data.unlimited?"privileged":"regular";
-        return {signed_in:true,publisher_id:user.id,role,next_publication:role==="regular" && a.data.last?a.data.last+week:0};
+        return {signed_in:true,username:user.username,publisher_id:user.id,role,next_publication:role==="regular" && a.data.last?a.data.last+week:0};
     }
     fail(409,"Publisher account changed. Retry.");
 }

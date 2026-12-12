@@ -13,10 +13,10 @@ Open **Manager** from the desktop or Start menu. CoreBoost 1.0 starts at boot. A
 ## What's new in 1.5
 
 - **FMUI.** The desktop, taskbar, window controls and application list adapt to the active screen. Installed games also appear in Games.
-- **Fres3Party.** Browse and publish signed application cards in the public store. Use Wi-Fi on the device, or open **Fres3Party → USB → Enable USB transfer** and choose **Connect device** on the website. The installer offers the compatible volumes with enough free space. [Public store](https://fres3party.cladthrush8.chatgpt.site/)
+- **Fres3Party.** Run your own signed app store with local accounts and no third-party sign-in. Pair it once over native USB in **Device manager → Connect device → Link store**. Use USB locally or Wi-Fi with your HTTPS domain. [Server setup and migration](fres3party/standalone/OKU-BENI.md)
 - **Bluetooth.** BLE stores HID maps and bond-list buffers in PSRAM and checks the remaining internal RAM before pairing. It waits for 2,500 KiB of free PSRAM at startup and reconnects to remembered keyboards and mice.
 - **Doom saves.** The Doom launcher exports verified `.dsg` saves to an SD card, USB drive or a PC over native USB. The original saves stay available in Doom.
-- **Wi-Fi Update.** Freslest OS 1.5.3 checks the signed update channel on the desktop after Wi-Fi and time sync. No pairing code is required. The card downloads and stages an OS image only after you choose **Update**. Previously paired 1.5.2 clients can still check for updates.
+- **Wi-Fi Update.** Freslest OS 1.5.3 and later check the signed update channel on the desktop after Wi-Fi and time sync. No pairing code is required. The card downloads and stages an OS image only after you choose **Update**. Previously paired 1.5.2 clients can still check for updates.
 - **Display and input.** VGA frame submission handles delayed DMA without blocking the shell. USB Boot HID releases held keyboard and mouse input on disconnect.
 
 ## Earlier 1.5 downloads
@@ -37,7 +37,7 @@ The ESP32-S3 firmware sources are included directly in this repository:
 | [OS/components](OS/components) | Bundled and modified Arduino, LovyanGFX, TinyUSB, Nofrendo and other dependencies |
 | [Doom](Doom) | ESP-IDF Doom project, PrBoom engine and ESP32-S3 platform code |
 | [common](common) | Update package validation and flash writer |
-| [fres3party](fres3party) | Public catalog, publishing, web client, native USB transport and hosted service |
+| [fres3party](fres3party) | Standalone store, publisher accounts, web client and native USB transport |
 | [frestore-server](frestore-server) | Optional personal OS publisher, legacy cards and OS update mirroring |
 | [shared_components](shared_components) | Shared HID, OTA, VGA video and USB host components |
 | [installer](installer) / [viewer](viewer) | Python sources for the separate Windows PC applications |

@@ -1,4 +1,6 @@
 #include "party_storage.h"
+#include "party_origin.h"
+#include <nvs.h>
 #include "frestore_starter.h"
 #include "storage_init.h"
 #include "usb_storage.h"
@@ -22,7 +24,10 @@
 
 namespace {
 using namespace party;
-Publisher owners[3]{};
+// Keep the former signing key for already installed, read-only cards.
+constexpr char previousKey[]="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQBHDmuceMytFchUxoDaPiYv/icEruJsz23ZYC8SEXazkaHLClZ08enwdQ1tJeSNqOW9Duz+dBp3dZEK+Pm5k1g==";
+Publisher owners[4]{};
+FreStoreTrust central{CONFIG_FRES3PARTY_ORIGIN,CONFIG_FRES3PARTY_PUBLIC_KEY};
 FreStoreTrust oldTrust{};
 Item *published = nullptr;
 unsigned registered = 0;
@@ -134,12 +139,32 @@ PartyVolume fres3Volume(unsigned index) {
     return lock.ok ? volumeUnlocked(index) : PartyVolume{};
 }
 namespace party {
-const char *centralOrigin(){return CONFIG_FRES3PARTY_ORIGIN;}
+static bool validServer(const FreStoreTrust &server){
+    char fingerprint[17];
+    return !server.origin[sizeof(server.origin)-1] && !server.key[sizeof(server.key)-1] &&
+           validStoreOrigin(server.origin) && frestore::fingerprint(server.key,fingerprint);
+}
+bool saveServer(const FreStoreTrust &server){
+    nvs_handle_t n;
+    if(!validServer(server) || nvs_open("fl_store",NVS_READWRITE,&n)!=ESP_OK)return false;
+    const bool saved=nvs_set_blob(n,"f3_store_v1",&server,sizeof(server))==ESP_OK && nvs_commit(n)==ESP_OK;
+    nvs_close(n);
+    return saved;
+}
+const char *centralOrigin(){loadPublishers();return central.origin;}
 void loadPublishers(){
     static const bool loaded=[](){
         frestoreReadTrust(oldTrust);
-        const char *keys[]={CONFIG_FRES3PARTY_PUBLIC_KEY,oldTrust.key,FreStoreStarter.key};
-        for(unsigned i=0;i<3;++i) {
+        nvs_handle_t n;
+        if(nvs_open("fl_store",NVS_READONLY,&n)==ESP_OK){
+            FreStoreTrust saved{};
+            size_t len=sizeof(saved);
+            if(nvs_get_blob(n,"f3_store_v1",&saved,&len)==ESP_OK && len==sizeof(saved) && validServer(saved))
+                central=saved;
+            nvs_close(n);
+        }
+        const char *keys[]={central.key,oldTrust.key,FreStoreStarter.key,previousKey};
+        for(unsigned i=0;i<4;++i) {
             owners[i].key=keys[i];
             if(!frestore::fingerprint(keys[i],owners[i].fingerprint)) owners[i].fingerprint[0]=0;
         }
@@ -181,7 +206,7 @@ bool scanRegistry() {
     bool ok=true;
     for(unsigned v=0;v<Volumes && ok;++v){
         Disk disk(v);if(!disk.ok) continue;
-        for(unsigned i=0;i<3 && ok;++i){
+        for(unsigned i=0;i<4 && ok;++i){
             if(!owners[i].fingerprint[0])continue;
             bool duplicate=false;
             for(unsigned j=0;j<i;++j) if(!strcmp(owners[j].fingerprint,owners[i].fingerprint))duplicate=true;

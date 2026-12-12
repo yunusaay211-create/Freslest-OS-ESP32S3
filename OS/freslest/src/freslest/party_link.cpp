@@ -84,6 +84,12 @@ void partyLinkCommand(const char *line,char *reply,size_t capacity){
     }
     if(op("ABORT",2)){stop();ok("{}");return;}
     if(partyLocalBusy()){err("Device is busy. Retry shortly.");return;}
+    if(op("STORE",4)){
+        if(session.running || !proposeServer(args[2],args[3])){
+            err("Open Fres3Party > USB on the card, then check the store address and key.");
+        }else ok("{\"pending\":true}");
+        return;
+    }
     if(op("LIST",3)){
         uint32_t pos;Item item{};
         if(!integer(args[2],pos)){err("Invalid page.");return;}

@@ -11,31 +11,21 @@ Masaüstündeki **Manager** simgesinden veya Start menüsünden açılır. CoreB
 ## 1.5 yenilikleri
 
 - **FMUI.** Masaüstü, görev çubuğu, pencereler ve uygulama listesi etkin ekranın boyutlarına göre yerleşir. Kurulu oyunları Games menüsünde de görebilirsin.
-- **Fres3Party.** Mağaza üzerinden imzalı uygulama kartları yayımlayabilir, Wi-Fi veya tarayıcı ve native USB üzerinden kurabilirsin. Cihaz, yeterli boş alanı olan uyumlu depolama birimlerini gösterir. [Mağazayı aç](https://fres3party.cladthrush8.chatgpt.site/)
+- **Fres3Party.** Mağazayı kendi bilgisayarında çalıştır. Yayıncılar mağaza hesabıyla giriş yapar. **Device manager → Connect device → Link store** üzerinden kartı eşleştir. Yerel kullanımda USB ile, kendi HTTPS adresinle Wi-Fi üzerinden uygulama kurabilirsin. [Sunucu kurulumu ve taşıma](fres3party/standalone/OKU-BENI.md)
 - **Bluetooth.** HID eşlemleri ve eşleşme listesi tamponları PSRAM kullanır. BLE açılışta 2.500 KiB boş PSRAM bekler, bağlantıdan önce dahili RAM’i kontrol eder ve kayıtlı cihazlara yeniden bağlanır.
 - **Doom kayıtları.** Başlatma menüsünde SD, USB bellek ve native USB üzerinden PC’ye `.dsg` kopyalama seçenekleri var.
-- **Wi-Fi Update.** Wi-Fi Update ekranında **FIRE** ile güvenilir OS yayıncısını eşleştirip daha yeni, imzalı OS imajlarını denetleyebilirsin. İkinci router arkasındaki Pi, `mirror-os` ile imzalı yayını kopyalayabilir. Kurulum onayla başlar ve A/B deneme açılışını kullanır.
+- **Wi-Fi Update.** 1.5.3 ve sonraki sürümlerde masaüstü Wi-Fi bağlantısı ve saat eşitlemesi hazır olduğunda OS güncellemelerini otomatik denetler. Güncelleme sen onayladığında başlar. Mağaza hesabı veya eşleştirme kodu gerekmez.
 - **VGA ve USB.** Geciken VGA kareleri yeniden eşitlenir. USB klavye veya fare ayrılınca basılı girişler bırakılır. NES, Doom, ses ve Recovery yolları korunur.
 
-## Önceki 1.5 sürümünü indir ve kur
+## 1.5.4 kurulumu ve USB güncellemesi
+
+[Kurulum ve ekran profili kılavuzu](docs/FMUI_FRES3PARTY_1_5_TR.md) doğru OS ve Doom dosyasını gösterir. 1.5.3 yüklü bir cihazı bağımsız mağazaya bağlamak için yalnızca kurulu profiline ait OS ZIP’ini kullan. Doom’u yeniden yüklemen gerekmez. [USB güncelleme biçimi](UPDATE_FORMAT.md)
+
+## Önceki 1.5 sürümü
 
 - [Freslest 1.5 test paketi](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/actions/runs/42897905512/artifacts/13802621454)
 - [Windows x64 Installer ve USB Viewer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/actions/runs/42897905512/artifacts/13802406945)
 - [Derleme ve test sonuçları](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/actions/runs/42897905512)
-
-Dış arşivi aç. Kurulu firmware profiline uygun iç ZIP’i **açmadan** FAT16/FAT32 USB belleğin köküne kopyala.
-
-| Kurulu profil | OS Update dosyası |
-| --- | --- |
-| ILI9488 | `UPD88.ZIP` |
-| ILI9341 | `UPD41.ZIP` |
-| Özel VGA derlemesi | `UPDVGA.ZIP` |
-
-**Freslest Update → OS Update** ile yükle ve sağlıklı açılışı bekle. Ayarlardan VGA’ya alınan bir LCD kurulumunda OS Update için kurulu LCD profilinin ZIP’i kullanılır. Doom güncellemesi için **Doom Update** menüsünde LCD’de aynı LCD ZIP’ini, VGA’da `DOOMVGA.ZIP` seç. [USB güncelleme biçimi](UPDATE_FORMAT.md)
-
-## Pi ve ağ güncellemesi
-
-Kişisel OS yayıncını tanıtmak için **Wi-Fi Update** ekranında **FIRE** düğmesine bas, HTTPS adresini gir ve gösterilen anahtar parmak izini yayıncınla doğrula. Mağazanın kendi yayın anahtarı yazılıma dahildir. [Pi kurulumu, publish-os ve mirror-os komutları](docs/FRESLEST_1_5_TR.md)
 
 ## Ekran ve SD bağlantıları
 

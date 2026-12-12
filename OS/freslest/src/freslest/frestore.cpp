@@ -1,5 +1,6 @@
 #include "frestore.h"
 #include "party_link.h"
+#include "party_origin.h"
 #include "party_storage.h"
 #include "../../gfx.h"
 #include "../../input.h"
@@ -23,7 +24,10 @@
 namespace {
 using namespace frestore;
 enum class Job { Idle, Scan, Catalog, Install, Open, Remove };
-enum class View { List, Detail, Destination, Card, ConfirmRemove, Usb };
+enum class View { List, Detail, Destination, Card, ConfirmRemove, Usb, Trust };
+EXT_RAM_BSS_ATTR FreStoreTrust candidate;
+char candidateId[17];
+uint32_t proposedAt=0;
 Job job=Job::Idle;
 View view=View::List;
 std::atomic<bool> done{false},cancelled{false};
@@ -50,7 +54,7 @@ constexpr const char *cats[]={"All","Tools","Education","Media","Games"};
 bool fail(const char *reason){workerMessage=reason;return false;}
 bool download(const char *route,size_t limit,size_t &received,bool asset=false){
     received=0;
-    if(!party::isConfigured())return fail("Public catalog is not configured in this build.");
+    if(!party::isConfigured())return fail("Open USB to link your store.");
     if(WiFi.status()!=WL_CONNECTED)return fail("Connect to Wi-Fi to browse the catalog.");
     struct tm clock{};if(!rtcGetLocal(clock))return fail("Waiting for the clock to sync for HTTPS.");
     char url[360];if(snprintf(url,sizeof(url),"%s%s",party::centralOrigin(),route)>=(int)sizeof(url))return fail("Catalog URL is too long.");
@@ -181,8 +185,14 @@ void draw(){
         if(job==Job::Install || job==Job::Catalog)button(12,125,76,"Cancel");
         return;
     }
-    if(view==View::Usb){
-        wrap(usbInputViewerMode()?"Native USB transfer is ready. Connect the USB/OTG port to the website. Choose Host to restore USB peripherals.":"Connect over native USB/OTG. Switching roles restarts the device and releases USB Host peripherals.",12,46,5);
+    if(view==View::Trust){
+        fmui::label({12,46,w-24,20},"Trust this Fres3Party store?",TH().accent,TH().bg);
+        wrap(candidate.origin,12,68,3);
+        fmui::format({12,106,w-24,18},TH().text,TH().bg,"Key  %s",candidateId);
+        wrap("Compare the key with your server. Physical OK saves and restarts.",12,128,3);
+        button(12,h-74,140,"OK Save & restart",true);
+    }else if(view==View::Usb){
+        wrap(usbInputViewerMode()?"Connect USB/OTG. In Device manager choose Link store. Check the key on this screen.":"Connect over native USB/OTG. Switching roles restarts the device and releases USB Host peripherals.",12,46,5);
         button(12,h-74,140,usbInputViewerMode()?"Return to USB Host":"Enable USB transfer");
     }else if(view==View::Card){
         fmui::label({12,44,w-24,20},card.name,TH().accent,TH().bg);
@@ -253,7 +263,16 @@ bool frestoreReadTrust(FreStoreTrust &out){
     }
     return !strncmp(out.origin,"https://",8) && out.key[0];
 }
-bool partyLocalBusy(){return job!=Job::Idle;}
+// The USB request can only display a proposal. Save after physical confirmation.
+bool party::proposeServer(const char *origin,const char *key){
+    if(app!=APP_FRESTORE || view!=View::Usb || job!=Job::Idle || !usbInputViewerMode() ||
+       !validStoreOrigin(origin) || strlen(key)>=sizeof(candidate.key) ||
+       !frestore::fingerprint(key,candidateId))return false;
+    candidate={};strcpy(candidate.origin,origin);strcpy(candidate.key,key);
+    proposedAt=millis();message="";view=View::Trust;dirty=true;
+    return true;
+}
+bool partyLocalBusy(){return job!=Job::Idle || view==View::Trust;}
 bool frestoreBusy(){return partyLocalBusy() || partyLinkBusy();}
 const char *fres3Activity(){
     if(partyLinkBusy())return "USB transfer";
@@ -296,10 +315,13 @@ void frestoreEnter(bool localOnly){
     installedOnly=localOnly;view=View::List;selected=top=category=page=0;query[0]=0;edit=false;
     if(usbInputHostMode())usbStorageBegin();
     // An initial background registry scan can finish after opening the storefront.
-    if(localOnly)partyRefreshRegistry();else {count=0;pages=0;pendingCatalog=!start(Job::Catalog);}
+    if(localOnly)partyRefreshRegistry();
+    else if(!party::isConfigured()){
+        count=pages=0;pendingCatalog=false;view=View::Usb;message="";
+    }else {count=0;pages=0;pendingCatalog=!start(Job::Catalog);}
     draw();
 }
-void frestoreExit(){pendingCatalog=false;if(edit)textEntryCancel();edit=false;queuedId[0]=0;}
+void frestoreExit(){if(view==View::Trust)view=View::Usb;pendingCatalog=false;if(edit)textEntryCancel();edit=false;queuedId[0]=0;}
 void frestoreLoop(){
     static unsigned shown=101;
     partyStoreTick(millis());
@@ -313,6 +335,16 @@ void frestoreLoop(){
     int h=tft.height(),w=tft.width();
     int step=bDown.pressed() || usbPointer.wheel<0?1:bUp.pressed() || usbPointer.wheel>0?-1:0;
     bool ok=bOk.pressed(),back=bBack.pressed();bool changed=true;
+    if(view==View::Trust){
+        const uint32_t age=millis()-proposedAt;
+        if(back || age>60000){view=View::Usb;message="Store unchanged.";draw();return;}
+        if(ok && age>=1000 && digitalRead(BTN_OK)==LOW){
+            if(party::saveServer(candidate)){ESP.restart();return;}
+            view=View::Usb;message="Cannot save store.";dirty=true;
+        }
+        if(dirty)draw();
+        return;
+    }
     if(back){
         if(view==View::List){enterApp(APP_APPS);return;}
         view=(view==View::Card || view==View::Destination || view==View::ConfirmRemove)?View::Detail:View::List;
@@ -355,7 +387,7 @@ void frestoreLoop(){
 }
 
 const char *fres3Connection(){
-    if(!party::isConfigured())return "Not configured";
+    if(!party::isConfigured())return party::publisher(0).fingerprint[0]?"USB only":"Not configured";
     if(WiFi.status()!=WL_CONNECTED)return "Offline";
     return catalogVerified.load()?"Catalog verified":"Not checked";
 }
