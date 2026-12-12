@@ -2,12 +2,14 @@
 #include "../../gfx.h"
 #include "settings.h"
 #include "apps.h"   // for footer/header helpers
+#include "fmui_controls.h"
 #include "audio_manager.h"
 static bool gameOverSoundPlayed = false;
 DinoGame game;
 
 void DinoGame::reset() {
   running = true;
+  gameOverSoundPlayed = false;
   dinoY = groundY;
   v = 0;
   obsX = 480;
@@ -73,30 +75,22 @@ void DinoGame::drawFramePartial() {
 
   // score update
   if (score != prevScore) {
-    tft.fillRect(340, 60, 130, 30, TH().bg);
-    tft.setTextColor(TH().text, TH().bg);
-    tft.setTextSize(2);
-    tft.setCursor(360, 70);
-    tft.print(score);
+    char value[18];snprintf(value,sizeof(value),"%d",int(score));
+    fmui::panel({330,60,138,32},TH().panel);
+    fmui::readout({330,60,138,32},value,TH().text,TH().panel);
     prevScore = score;
   }
 
   // game over overlay
-if (!running) {
-  tft.fillRect(110, 120, 260, 90, TH().bg);
-  tft.setTextColor(TH().text, TH().bg);
-  tft.setTextSize(2);
-  tft.setCursor(140, 150);
-  tft.print("GAME OVER");
-  tft.setTextSize(1);
-  tft.setCursor(150, 180);
-  tft.print("OK to restart");
-
-  if (!gameOverSoundPlayed) {
-    audioGameOver();
-    gameOverSoundPlayed = true;
+  if (!running) {
+    fmui::panel({110,120,260,90},TH().panel);
+    fmui::label({110,130,260,28},"Game over",TH().text,TH().panel,fmui::Center);
+    fmui::button({144,166,192,30},"OK to restart",true);
+    if (!gameOverSoundPlayed) {
+      audioGameOver();
+      gameOverSoundPlayed = true;
+    }
   }
-}
 
   prevDinoY = dinoY;
   prevObsX  = obsX;

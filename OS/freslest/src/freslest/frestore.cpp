@@ -5,6 +5,7 @@
 #include "../../input.h"
 #include "../../usb_input.h"
 #include "apps.h"
+#include "fmui_controls.h"
 #include "coreboost.h"
 #include "system_status.h"
 #include "storage_init.h"
@@ -157,23 +158,26 @@ void showLocal(const char *id){
 }
 int rows(){return std::max<int>(1,(tft.height()-116)/23);}
 void button(int x,int y,int w,const char *s,bool on=false){
-    tft.fillRoundRect(x,y,w,20,4,on?TH().selbg:TH().panel);
-    tft.setCursor(x+4,y+6);tft.printf("%.*s",(w-8)/6,s);
+    if(w>180)fmui::row({x,y,w,20},s,on);
+    else fmui::button({x,y,w,20},s,on);
 }
 void wrap(const char *s,int x,int y,int maxRows){
-    int width=std::max<int>(1,(tft.width()-2*x)/6);
-    size_t len=strlen(s);
-    for(int i=0;i<maxRows && i*width<(int)len;++i){tft.setCursor(x,y+12*i);tft.printf("%.*s",width,s+width*i);}
+    int width=tft.width()-2*x;
+    for(int i=0;i<maxRows && *s;++i){
+        fmui::mono({x,y+12*i,width,12},s,TH().text,TH().bg);
+        s+=uiPrefix(s,width/6);
+    }
 }
 void draw(){
     int w=tft.width(),h=tft.height();dirty=false;
     tft.fillScreen(TH().bg);drawHeader(installedOnly?"Installed Apps":"Fres3Party");
-    drawFooter("OK Select   FIRE Refresh","BACK Return");tft.setTextSize(1);tft.setTextColor(TH().text);
+    drawFooter("OK Select   FIRE Refresh","BACK Return");
     if(job!=Job::Idle){
-        tft.setCursor(12,53);tft.print(fres3Activity());
-        if(job==Job::Install){int width=w-28;tft.drawRect(12,78,width,10,TH().panel);
-            tft.fillRect(13,79,(width-2)*progress.load()/100,8,TH().accent);
-            tft.setCursor(12,98);tft.printf("%u%%",progress.load());}
+        fmui::label({12,49,w-24,22},fres3Activity(),TH().text,TH().bg);
+        if(job==Job::Install){
+            fmui::meter({12,78,w-24,10},progress.load(),100);
+            fmui::format({12,94,w-24,16},TH().accent,TH().bg,"%u%%",unsigned(progress.load()));
+        }
         if(job==Job::Install || job==Job::Catalog)button(12,125,76,"Cancel");
         return;
     }
@@ -181,7 +185,7 @@ void draw(){
         wrap(usbInputViewerMode()?"Native USB transfer is ready. Connect the USB/OTG port to the website. Choose Host to restore USB peripherals.":"Connect over native USB/OTG. Switching roles restarts the device and releases USB Host peripherals.",12,46,5);
         button(12,h-74,140,usbInputViewerMode()?"Return to USB Host":"Enable USB transfer");
     }else if(view==View::Card){
-        wrap(card.name,12,44,1);
+        fmui::label({12,44,w-24,20},card.name,TH().accent,TH().bg);
         for(unsigned i=lineTop;i<card.count && i-lineTop<(unsigned)((h-100)/14);++i)wrap(card.lines[i],12,66+14*(i-lineTop),1);
     }else if(view==View::ConfirmRemove){
         wrap("Remove this installed application from the selected storage?",12,48,3);
@@ -198,11 +202,11 @@ void draw(){
         }
         button(12,h-74,80,"Install");button(99,h-74,80,"Cancel");
     }else if(view==View::Detail){
-        wrap(installedOnly?local.name:choice.name,12,44,1);
-        tft.setCursor(12,61);
-        if(installedOnly)tft.printf("Version %lu   %s",(unsigned long)local.where.version,party::targetName(local.where.volume));
+        fmui::label({12,44,w-24,15},installedOnly?local.name:choice.name,TH().text,TH().bg);
+        fmui::Rect info{12,59,w-24,16};
+        if(installedOnly)fmui::format(info,TH().accent,TH().bg,"Version %lu   %s",(unsigned long)local.where.version,party::targetName(local.where.volume));
         else{
-            tft.printf("v%lu   %llu B   OS %s+",(unsigned long)choice.version,
+            fmui::format(info,TH().accent,TH().bg,"v%lu   %llu B   OS %s+",(unsigned long)choice.version,
                        (unsigned long long)choice.size+choice.assetSize,choice.minimumOs);
             wrap(choice.developer,12,77,1);wrap(choice.description,12,93,3);
         }
@@ -211,9 +215,9 @@ void draw(){
         if(local.where.version){button(92,h-74,80,"Remove");if(!installedOnly)button(180,h-74,70,"Open");}
     }else{
         if(!installedOnly){
-            button(8,40,64,query[0]?query:"Search");button(74,40,62,cats[category]);
-            button(138,40,52,"USB");button(192,40,47,"Prev");button(241,40,47,"Next");
-        } else button(8,40,98,"Refresh");
+            button(8,44,64,query[0]?query:"Search");button(74,44,62,cats[category]);
+            button(138,44,52,"USB");button(192,44,47,"Prev");button(241,44,47,"Next");
+        } else button(8,44,98,"Refresh");
         for(int i=0;i<rows();++i){
             unsigned n=top+i;party::Item row{};
             if(installedOnly?!localRow(n,row):n>=count)break;
@@ -221,7 +225,7 @@ void draw(){
         }
     }
     if(message && *message)wrap(message,10,h-48,2);
-    else if(view==View::List && !installedOnly){tft.setCursor(10,h-45);tft.printf("Page %u / %u",pages?page+1:0,pages);}
+    else if(view==View::List && !installedOnly){fmui::format({10,h-46,w-20,18},TH().dim,TH().bg,"Page %u / %u",pages?page+1:0,pages);}
 }
 void catalog(unsigned next){page=next;selected=top=0;count=0;start(Job::Catalog);}
 void destination(){
@@ -331,14 +335,14 @@ void frestoreLoop(){
         else if(!installedOnly && local.where.version && (bRight.pressed() || usbInputHit(180,h-74,70,20)))start(Job::Open);
         else if(ok || usbInputHit(12,h-74,74,20)){if(installedOnly)start(Job::Open);else destination();}
         else changed=false;
-    }else if(!installedOnly && (usbInputHit(8,40,64,20) || (bFire.pressed() && bRight.down()))){
+    }else if(!installedOnly && (usbInputHit(8,44,64,20) || (bFire.pressed() && bRight.down()))){
         textEntryBegin("Search Fres3Party",query,sizeof(query)-1);edit=true;return;
-    }else if(!installedOnly && (usbInputHit(74,40,62,20) || (bFire.pressed() && bUp.down()))){
+    }else if(!installedOnly && (usbInputHit(74,44,62,20) || (bFire.pressed() && bUp.down()))){
         category=(category+1)%(CategoryCount+1);catalog(0);
-    }else if(!installedOnly && (usbInputHit(138,40,52,20) || (bFire.pressed() && bLeft.down()))){view=View::Usb;
-    }else if(!installedOnly && (usbInputHit(192,40,47,20) || bLeft.pressed())){if(page)catalog(page-1);
-    }else if(!installedOnly && (usbInputHit(241,40,47,20) || bRight.pressed())){if(page+1<pages)catalog(page+1);
-    }else if(bFire.pressed() || (installedOnly && usbInputHit(8,40,98,20))){
+    }else if(!installedOnly && (usbInputHit(138,44,52,20) || (bFire.pressed() && bLeft.down()))){view=View::Usb;
+    }else if(!installedOnly && (usbInputHit(192,44,47,20) || bLeft.pressed())){if(page)catalog(page-1);
+    }else if(!installedOnly && (usbInputHit(241,44,47,20) || bRight.pressed())){if(page+1<pages)catalog(page+1);
+    }else if(bFire.pressed() || (installedOnly && usbInputHit(8,44,98,20))){
         if(installedOnly)start(Job::Scan);else catalog(page);
     }else if(ok || usbInputHit(10,66,w-20,rows()*23)){
         unsigned n=ok?selected:top+(usbPointer.y-66)/23;

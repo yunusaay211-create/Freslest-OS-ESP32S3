@@ -1,4 +1,4 @@
-"""Render actual Calculator/Note/Clock code and check native bounds and input."""
+"""Exercise the FMUI clients, controls, input and game overlays on host canvases."""
 from pathlib import Path
 import os,subprocess,tempfile
 r=Path(__file__).resolve().parents[1];a=r/'OS/freslest/src/freslest'
@@ -11,7 +11,7 @@ pre=r'''
 #include <cstring>
 #include <cstdio>
 #include <cstdint>
-int desktopContentHeight(int h){return h;}
+int desktopContentHeight(int h){return h-60;}
 #include <ctime>
 #include <string>
 #include <algorithm>
@@ -38,6 +38,7 @@ struct Screen{bool full=false;int imageX=-1,imageY=-1;int w=320,x=0,y=0,size=1;i
  template<class T,std::enable_if_t<std::is_arithmetic_v<T>,int> =0>void print(T n){print(std::to_string(n).c_str());}
  template<class...T>void printf(const char*f,T...n){char b[180];snprintf(b,sizeof(b),f,n...);print(b);}
 }tft;
+void desktopWindowHints(const char*,const char*){}
 void drawHeader(const char*){}void drawFooter(const char*,const char*){}void clearBody(){}
 struct Button{bool state=false,edge=false,pressedEdge=false;bool down(){return state;}bool pressed(){return edge||pressedEdge;}}bUp,bDown,bLeft,bRight,bOk,bBack,bFire;
 struct {int x=0,y=0;bool click=false,left=false,visible=true;}usbPointer;
@@ -61,7 +62,7 @@ h=(a/'apps.h').read_text();enum=h[h.index('enum AppId'):h.index('};')+2]
 pre+=enum+'\nstatic bool nativeApp(AppId next){return '+expr+';}\n#include "ui_canvas.h"\n'
 cases={}
 s=(a/'app_calc.cpp').read_text();cases['calc']=(s[s.index('namespace {'):],r'''
-int main(){assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)&&nativeApp(APP_PAINT)&&nativeApp(APP_CAMERA)&&nativeApp(APP_FILES)&&nativeApp(APP_BROWSER));for(int w:{320,480}){
+int main(){assert(fmui::prepareAtlas());assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)&&nativeApp(APP_PAINT)&&nativeApp(APP_CAMERA)&&nativeApp(APP_FILES)&&nativeApp(APP_BROWSER));for(int w:{320,480}){
  tft.full=true;tft.w=w;calcEnter();input(0);input(12);input(15);input(13);input(19);assert(!strcmp(number,"3"));
  input(3);input(16);input(19);assert(!strcmp(error,"Cannot divide by zero"));input(0);input(17);input(13);assert(!strcmp(number,"0.2"));
  selected=0;bRight.edge=true;calcLoop(0);edges();assert(selected==1);
@@ -69,7 +70,7 @@ int main(){assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)
  puts("PASS: calculator bounds, arithmetic, decimal input, zero division and both input methods");}
 ''')
 s=(a/'app_note.cpp').read_text();g=s[s.index('static String noteText'):s.index('static void loadNote(')];body=g+s[s.index('static bool continuation('):];cases['note']=(body,r'''
-int main(){for(int w:{320,480}){tft.w=w;noteText=String(std::string(240,'N'));noteEnter();assert(cursor==240);drawNote();
+int main(){assert(fmui::prepareAtlas());for(int w:{320,480}){tft.w=w;noteText=String(std::string(240,'N'));noteEnter();assert(cursor==240);drawNote();
  bLeft.edge=true;noteLoop(0);edges();assert(cursor==239);bRight.edge=true;noteLoop(1);edges();assert(cursor==240);
  usbPointer={16,76,true};noteLoop(2);edges();assert(cursor==0);
  noteText=String("AéB");cursor=3;bLeft.edge=true;noteLoop(3);edges();assert(cursor==1);bRight.edge=true;noteLoop(4);edges();assert(cursor==3);
@@ -78,14 +79,19 @@ int main(){for(int w:{320,480}){tft.w=w;noteText=String(std::string(240,'N'));no
  puts("PASS: Notepad 240-byte document, multiline hit mapping, UTF-8 cursor boundaries and read-only protection");}
 ''')
 s=(a/'app_clock.cpp').read_text();cases['clock']=(s[s.index('static uint32_t lastDraw'):],r'''
-int main(){for(int w:{320,480}){tft.w=w;clockEnter();bOk.edge=true;clockLoop(0);edges();assert(editing);drawClock();
+int main(){assert(fmui::prepareAtlas());for(int w:{320,480}){tft.w=w;clockEnter();bOk.edge=true;clockLoop(0);edges();assert(editing);drawClock();
  if(w==320){usbPointer={230,150,true};clockLoop(1);edges();assert(field==5);}
  saveClock=false;bOk.edge=true;clockLoop(2);edges();assert(editing);saveClock=true;bOk.edge=true;clockLoop(3);edges();assert(!editing);
  validClock=false;clockEnter();validClock=true;bUp.edge=true;clockLoop(4);edges();}
  assert(syncs==2);puts("PASS: actual Clock native/legacy date/time, six edit boxes, pointer selection, invalid save and NTP");}
 ''')
 s=(a/'app_paint.cpp').read_text();cases['paint']=(s[s.index('static constexpr int CW'):],r'''
-int main(){for(int w:{320,480}){tft.w=w;paintEnter();for(int i=0;i<48;i++){bRight.edge=true;paintLoop(i);edges();}bOk.state=true;paintLoop(100);bOk.state=false;paintLoop(700);paintEnter();}
+int main(){assert(fmui::prepareAtlas());for(int w:{320,480}){tft.w=w;paintEnter();for(int i=0;i<48;i++){bRight.edge=true;paintLoop(i);edges();}bOk.state=true;paintLoop(100);bOk.state=false;paintLoop(700);paintEnter();
+ usbPointer={paintX()+CW*paintCell()+14,paintY()+26,true};paintLoop(701);edges();assert(pen==1);
+ usbPointer={paintX()+1,paintY()+1,false,true};paintLoop(702);
+ usbPointer={paintX()+CW*paintCell()+14,paintY()+51,true};paintLoop(703);edges();assert(pen==2);
+ usbPointer={paintX()+paintCell()+1,paintY()+1,false,true};paintLoop(704);
+ usbPointer={};paintEnter();assert(canvas[0][0]==2 && canvas[0][1]==3);}
  puts("PASS: actual Paint native/legacy canvas, cell/cursor bounds and color indicator");}
 ''')
 s=(r/'OS/freslest/camera.cpp').read_text();cases['camera']=(r'''static int drawX=0,drawY=0;static unsigned frameLen=20;static uint8_t jpgBuf[20]{};
@@ -95,16 +101,41 @@ struct Decoder{unsigned scale=1,used=0;bool valid=true;int getJpgSize(uint16_t*w
  void setJpgScale(unsigned s){scale=s;}void drawJpg(int x,int y,const uint8_t*,unsigned){uint16_t b[256]{};used=scale;assert(tft_output(x,y,16,16,b));}
 }TJpgDec;
 '''+''.join(fn(s,n) for n in ['bool tft_output(','static void cameraDrawStatus(','static void cameraDrawBar(','static bool cameraDecodeFrame(']),r'''
-int main(){tft.full=true;uint16_t pixels[16*16]{};for(int w:{320,480}){tft.w=w;assert(tft_output(12,30,16,16,pixels));assert(tft.imageX==12&&tft.imageY==30);cameraDrawStatus("Connecting WiFi...","Please wait");cameraDrawBar();assert(cameraDecodeFrame());assert(TJpgDec.used==(w==320?4u:2u)&&TJpgDec.scale==1);TJpgDec.valid=false;assert(!cameraDecodeFrame());TJpgDec.valid=true;}
+int main(){assert(fmui::prepareAtlas());tft.full=true;uint16_t pixels[16*16]{};for(int w:{320,480}){tft.w=w;assert(tft_output(12,30,16,16,pixels));assert(tft.imageX==12&&tft.imageY==30);cameraDrawStatus("Connecting WiFi...","Please wait");cameraDrawBar();assert(cameraDecodeFrame());assert(TJpgDec.used==(w==320?4u:2u)&&TJpgDec.scale==1);TJpgDec.valid=false;assert(!cameraDecodeFrame());TJpgDec.valid=true;}
  puts("PASS: actual Camera text/bar and JPEG tile coordinates on native/legacy canvas");}
 ''')
 s=(a/'text_entry.cpp').read_text();body=__import__('re').sub(r'^#include[^\n]*\n','',s,flags=__import__('re').MULTILINE);cases['editor']=('#include "text_entry.h"\n'+body,r'''
-int main(){for(int w:{320,480}){tft.w=w;textEntryBegin("Edit",std::string(240,'X').c_str(),240,false);assert(textEntryActive());textEntryLoop();bRight.edge=true;textEntryLoop();edges();usbPointer={uiCanvasX(326),uiCanvasY(254),true};textEntryLoop();edges();assert(!textEntryActive());char out[241];assert(textEntryTakeResult(out,sizeof(out))==TextEntryResult::Accepted&&strlen(out)==240);}
+int main(){assert(fmui::prepareAtlas());for(int w:{320,480}){tft.w=w;textEntryBegin("Edit",std::string(240,'X').c_str(),240,false);assert(textEntryActive());textEntryLoop();bRight.edge=true;textEntryLoop();edges();usbPointer={uiCanvasX(326),uiCanvasY(254),true};textEntryLoop();edges();assert(!textEntryActive());char out[241];assert(textEntryTakeResult(out,sizeof(out))==TextEntryResult::Accepted&&strlen(out)==240);}
  assert(compactRequests==2);puts("PASS: actual screen keyboard native/legacy text viewport, key/action bounds and cancellation");}
+''')
+
+# All three physical profiles use the 480x320 full-screen game canvas.
+def without_includes(name):
+ return '\n'.join(line for line in (a/name).read_text().splitlines() if not line.startswith(('#pragma','#include')))
+cases['games']=(r'''
+int gameSounds=0;
+void audioGameOver(){++gameSounds;}
+void audioGame(){}void audioSnake(){}void audioWin(){}void audioTetris(){}void audioDino(){}
+int random(int lo,int hi){assert(hi>lo);return lo+std::rand()%(hi-lo);}
+'''+without_includes('game.h')+'\n'+without_includes('game.cpp')+'\n'+without_includes('games_pack.cpp'),r'''
+int main(){
+ assert(fmui::prepareAtlas());tft.w=480;std::srand(13);
+ dinoEnter();
+ for(int i=0;i<2;++i){
+   game.obsX=game.prevObsX=72;game.running=false;
+   game.drawFramePartial();game.drawFramePartial();
+   assert(gameSounds==i+1);game.jump();assert(game.running && game.score==0);
+ }
+ snakeEnter();foodX=13;foodY=8;snakeLoop(141);assert(snLen==4);snAlive=false;drawSnakeFull();
+ g2048Enter();g[0][0]=2048;g[0][1]=2;g[1][2]=128;gOver=true;draw2048();
+ minesEnter();mnFlag[1][1]=1;mnVal[3][2]=9;mnOpen[3][2]=1;mnDead=true;drawMines();
+ tetrisEnter();tScore=123456;tDead=true;drawTetris();
+ puts("PASS: Dino audio and restart, Snake length, 2048, Mines and Tetris FMUI bounds");
+}
 ''')
 with tempfile.TemporaryDirectory() as d:
  for name,(body,test) in cases.items():
   if len(__import__('sys').argv)>1 and name not in __import__('sys').argv[1:]:continue
   p=Path(d)/(name+'.cpp');p.write_text(pre+body+test);exe=p.with_suffix('')
-  subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror=misleading-indentation','-Wno-unused-function','-Wno-unused-variable','-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(a),str(p),'-o',str(exe)],check=True)
+  subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror=misleading-indentation','-Wno-unused-function','-Wno-unused-variable','-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(a),str(p),str(a/'fmui_atlas.cpp'),'-lz','-o',str(exe)],check=True)
   subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

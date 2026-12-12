@@ -24,7 +24,7 @@ for name,sources in [('usb_disk',[app/'nes_usb_disk.cpp',base/'test_usb_disk.cpp
  run(['g++','-std=c++17','-DFRESLEST_INPUT_HOST_TEST','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(app),*sources,'-o',build/('test_'+name)])
  run([build/('test_'+name)],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 
-run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(app),base/'test_usb_transfer.cpp',app/'nes_usb_disk.cpp','-pthread','-o',build/'test_usb_transfer'])
+run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(app),base/'test_usb_transfer.cpp',app/'nes_usb_disk.cpp',app/'fmui_atlas.cpp','-lz','-pthread','-o',build/'test_usb_transfer'])
 run([build/'test_usb_transfer'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 run([sys.executable,base/'run_usb_scheduler_tests.py'])
 run([sys.executable,base/'run_ui_tests.py'])
@@ -38,7 +38,7 @@ run(['gcc','-std=gnu17','-g','-fsanitize=address,undefined','-I'+str(hid/'includ
 run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(hid/'include'),base/'test_usb_input.cpp',build/'hid_input.o','-o',build/'test_usb_input'])
 run([build/'test_usb_input'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 
-run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(app),base/'test_files_ui.cpp',app/'file_browser.cpp','-o',build/'test_files_ui'])
+run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(app),base/'test_files_ui.cpp',app/'file_browser.cpp',app/'fmui_atlas.cpp','-lz','-o',build/'test_files_ui'])
 run([build/'test_files_ui'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 run([sys.executable,base/'run_pointer_tests.py'])
 

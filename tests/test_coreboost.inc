@@ -1,4 +1,5 @@
 int main(){
+    assert(fmui::prepareAtlas());
     using boost::Mode;using boost::Work;
     assert(boost::decode(5)==Mode::Automatic&&boost::busyPercent(250000,1000000)==75);
     assert(boost::busyPercent(3000000,1000000)==-1);

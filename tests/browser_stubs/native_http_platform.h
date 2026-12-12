@@ -2,7 +2,6 @@
 #include "browser_host_platform.h"
 #include <map>
 #include <functional>
-inline void *heap_caps_calloc(size_t n,size_t s,int){return calloc(n,s);}
 enum {HTTP_EVENT_ON_HEADER=1};
 struct esp_http_client_event_t {int event_id;void*user_data;char*header_key;char*header_value;};
 inline int esp_crt_bundle_attach(void*){return 0;}

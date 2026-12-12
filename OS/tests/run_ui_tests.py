@@ -51,6 +51,7 @@ struct Display {
  void print(const char* text){words.emplace_back(text);cursorX+=strlen(text)*6*size;assert(cursorX<=w);}
  template<class... T>void printf(const char* fmt,T...values){char text[80];snprintf(text,sizeof(text),fmt,values...);print(text);}
 }tft;
+#include "fmui_controls.h"
 void gfxTrackChanges(bool){}
 void drawHeader(const char*){}void drawFooter(const char*,const char*){}void clearBody(){}void drawAppsMenuFull();
 bool desktopClient=false;bool desktopHasWindow(){return desktopClient;}

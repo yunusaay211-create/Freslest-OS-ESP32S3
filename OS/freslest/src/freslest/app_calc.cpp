@@ -1,6 +1,7 @@
 #include "apps.h"
 #include "desktop.h"
 #include "../../gfx.h"
+#include "fmui_controls.h"
 #include "../../input.h"
 #include "../../usb_input.h"
 #include <cmath>
@@ -14,7 +15,8 @@ char op=0;
 bool replace=true;
 int selected=0;
 int keyWidth(){return (tft.width()-12)/4;}
-int keyHeight(){return (desktopContentHeight(tft.height())-92)/5;}
+int keyHeight(){return (desktopContentHeight(tft.height())-64)/5;}
+fmui::Rect keyBox(int i){return {6+i%4*keyWidth(),60+i/4*keyHeight(),keyWidth()-4,keyHeight()-3};}
 void display(double value){
     if(!std::isfinite(value)){strcpy(error,"Value out of range");return;}
     snprintf(number,sizeof(number),"%.12g",value);
@@ -39,16 +41,20 @@ void input(int i){
 }
 void draw(){
     tft.fillScreen(TH().bg);
-    tft.fillRoundRect(6,5,tft.width()-12,51,5,TH().panel);
-    tft.setTextSize(2);tft.setTextColor(TH().text);const char *value=error[0]?error:number;
-    tft.setCursor(tft.width()-12-strlen(value)*12,22);tft.print(value);
+    const int w=tft.width();
+    fmui::panel({6,4,w-12,50},TH().panel);
+    char operation[]={op,0};
+    fmui::label({16,4,20,50},operation,TH().accent,TH().panel);
+    fmui::readout({38,4,w-56,50},error[0]?error:number,error[0]?TFT_RED:TH().text,TH().panel,fmui::Right);
     for(int i=0;i<20;++i){
-        int x=6+i%4*keyWidth(),y=60+i/4*keyHeight();
-        tft.fillRoundRect(x,y,keyWidth()-3,keyHeight()-2,4,i%4==3?TH().selbg:TH().panel);
-        if(i==selected)tft.drawRoundRect(x,y,keyWidth()-3,keyHeight()-2,4,TH().accent);
-        tft.setTextSize(1);tft.setCursor(x+keyWidth()/2-5,y+keyHeight()/2-5);tft.print(i==1?"+/-":keys[i]);
+        auto r=keyBox(i);
+        uint16_t bg=i==selected?TH().accent:i==19||i%4==3?TH().selbg:TH().panel;
+        fmui::panel(r,bg);
+        uint16_t ink=i==selected?TH().bg:(i<3||i%4==3)?TH().accent:TH().text;
+        if(keys[i][0]>='0' && keys[i][0]<='9')fmui::readout(r,keys[i],ink,bg);
+        else fmui::label(r,i==1?"+/-":keys[i],ink,bg,fmui::Center);
     }
-    drawFooter("Arrows select   OK press","Back");
+    desktopWindowHints("Arrows select   OK press","Back");
 }
 }
 void calcEnter(){draw();}
@@ -56,6 +62,9 @@ void calcLoop(uint32_t){
     int d=bRight.pressed()?1:bLeft.pressed()?-1:bUp.pressed()?-4:bDown.pressed()?4:0;
     if(d){selected=(selected+d+20)%20;draw();}
     bool press=bOk.pressed();
-    for(int i=0;i<20;++i)if(usbInputHit(6+i%4*keyWidth(),60+i/4*keyHeight(),keyWidth()-3,keyHeight()-2)){selected=i;press=true;break;}
+    for(int i=0;i<20;++i){
+        auto r=keyBox(i);
+        if(usbInputHit(r.x,r.y,r.w,r.h)){selected=i;press=true;break;}
+    }
     if(press){input(selected);draw();}
 }

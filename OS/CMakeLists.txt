@@ -6,5 +6,6 @@ project(freslest_os_s3)
 
 target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE -flto)
 
-# Optimize the included Arduino service code with the OS application.
+# Link the OS UI and graphics stack together to fit the fixed A/B slots.
 target_compile_options(__idf_arduino PRIVATE -flto)
+target_compile_options(__idf_LovyanGFX PRIVATE -flto)

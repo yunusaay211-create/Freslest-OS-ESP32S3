@@ -3,6 +3,7 @@
 #include "../../gfx.h"
 #include "../../input.h"
 #include "settings.h"
+#include "fmui_controls.h"
 #include "../../usb_input.h"
 
 static constexpr int CW = 40;   // columns
@@ -16,54 +17,43 @@ static uint8_t canvas[CH][CW];
 static int cx = CW/2;
 static int cy = CH/2;
 
-static uint16_t penColor = 0xFFFF; // white
-static uint16_t bgColor = 0x0000;  // black-ish body background uses theme
+static constexpr uint16_t palette[]={0xFFFF,0x07FF,0xFFE0,0xF81F,0x07E0};
+static constexpr uint16_t paper=0x1084;
+static unsigned pen=0;
+static void swatches(){
+  int x=paintX()+CW*paintCell()+7;
+  for(int i=0;i<5;++i){
+    int y=paintY()+i*25;
+    fmui::panel({x,y,22,22},unsigned(i)==pen?TH().accent:TH().panel);
+    fmui::panel({x+4,y+4,14,14},palette[i]);
+  }
+}
 
 static uint32_t okDownAt = 0;
 static bool okWasDown = false;
 
 static void drawCell(int x, int y) {
-  uint16_t c = canvas[y][x] ? penColor : TH().bg;
+  uint16_t c = canvas[y][x] ? palette[canvas[y][x]-1] : paper;
   tft.fillRect(paintX() + x*paintCell(), paintY() + y*paintCell(), paintCell(), paintCell(), c);
 }
 
 static void drawCursor(bool on) {
   int x = paintX() + cx*paintCell();
   int y = paintY() + cy*paintCell();
-  uint16_t c = on ? TH().accent : TH().dim;
+  if(!on){drawCell(cx,cy);return;}
+  uint16_t c=TH().accent;
   tft.drawRect(x, y, paintCell(), paintCell(), c);
 }
 
 static void drawPaintFull() {
-  // no full screen clear (avoids flash)
-  drawHeader("Apps: Paint");
-  drawFooter("D-Pad Move", "OK Draw  Hold OK Color  BACK Menu");
+  drawHeader("Paint");
+  drawFooter("OK Draw   Hold OK Color","BACK Menu");
   clearBody();
-
-  // canvas area
-  tft.fillRoundRect(paintX()-4, paintY()-4, CW*paintCell()+8, CH*paintCell()+8, 10, TH().panel);
-  tft.drawRoundRect(paintX()-4, paintY()-4, CW*paintCell()+8, CH*paintCell()+8, 10, TH().dim);
-
-  for (int y=0;y<CH;y++){
-    for(int x=0;x<CW;x++){
-      if (canvas[y][x]) drawCell(x,y);
-    }
-  }
+  fmui::panel({paintX()-4,paintY()-4,CW*paintCell()+8,CH*paintCell()+8},TH().panel);
+  tft.fillRect(paintX(),paintY(),CW*paintCell(),CH*paintCell(),paper);
+  for(int y=0;y<CH;++y)for(int x=0;x<CW;++x)if(canvas[y][x])drawCell(x,y);
+  swatches();
   drawCursor(true);
-
-  tft.setTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  tft.setCursor(uiCompact(tft.width())?12:20,uiCompact(tft.width())?40:48);
-  tft.print(uiCompact(tft.width())?"Hold OK: change pen color":"Hold OK: cycle pen color (white/cyan/yellow/pink/green)");
-}
-
-static void cycleColor() {
-  // simple 5-color cycle
-  if (penColor == 0xFFFF) penColor = 0x07FF;      // cyan
-  else if (penColor == 0x07FF) penColor = 0xFFE0; // yellow
-  else if (penColor == 0xFFE0) penColor = 0xF81F; // pink
-  else if (penColor == 0xF81F) penColor = 0x07E0; // green
-  else penColor = 0xFFFF;
 }
 
 void paintEnter() {
@@ -73,8 +63,18 @@ void paintEnter() {
 
 void paintLoop(uint32_t now) {
   bool moved=false;
-  if(usbPointer.visible&&usbPointer.left&&usbPointer.x>=paintX()&&usbPointer.x<paintX()+CW*paintCell()&&usbPointer.y>=paintY()&&usbPointer.y<paintY()+CH*paintCell()){drawCell(cx,cy);cx=(usbPointer.x-paintX())/paintCell();cy=(usbPointer.y-paintY())/paintCell();canvas[cy][cx]=1;drawCell(cx,cy);drawCursor(true);}
-
+  for(int i=0;i<5;++i){
+    if(usbInputHit(paintX()+CW*paintCell()+7,paintY()+i*25,22,22)){pen=i;swatches();return;}
+  }
+  const fmui::Rect area{paintX(),paintY(),CW*paintCell(),CH*paintCell()};
+  if(usbPointer.visible && usbPointer.left && area.contains(usbPointer.x,usbPointer.y)){
+    drawCell(cx,cy);
+    cx=(usbPointer.x-area.x)/paintCell();
+    cy=(usbPointer.y-area.y)/paintCell();
+    canvas[cy][cx]=pen+1;
+    drawCell(cx,cy);
+    drawCursor(true);
+  }
 
   if (bLeft.pressed())  { drawCursor(false); cx = (cx-1+CW)%CW; moved=true; }
   if (bRight.pressed()) { drawCursor(false); cx = (cx+1)%CW; moved=true; }
@@ -92,17 +92,12 @@ void paintLoop(uint32_t now) {
     uint32_t held = now - okDownAt;
     okWasDown = false;
     if (held >= 500) {
-      cycleColor();
-      // small color indicator
-      tft.fillRect(tft.width()-84,uiCompact(tft.width())?40:48,72,14,TH().bg);
-      tft.setTextColor(penColor, TH().bg);
-      tft.setCursor(tft.width()-84,uiCompact(tft.width())?40:48);
-      tft.setTextSize(1);
-      tft.print("PEN");
+      pen=(pen+1)%5;
+      swatches();
       return;
     } else {
       // short press -> toggle pixel
-      canvas[cy][cx] ^= 1;
+      canvas[cy][cx]=canvas[cy][cx]==pen+1?0:pen+1;
       drawCell(cx, cy);
       drawCursor(true);
     }

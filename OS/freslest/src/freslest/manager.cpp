@@ -8,8 +8,8 @@
 #include "party_storage.h"
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
-#include "desktop.h"
 #include "../../gfx.h"
+#include "fmui_controls.h"
 #include "../../input.h"
 #include "../../usb_input.h"
 #include <freslest_video.h>
@@ -19,8 +19,9 @@
 #include <cstring>
 
 namespace {
-constexpr uint16_t Bg=0x0863, Panel=0x10e5, Ink=0xef7d, Muted=0xa5b6;
-constexpr uint16_t Green=0x47e9, Yellow=0xff42, Red=0xfaca, Focus=0x3b91;
+constexpr uint16_t Red=0xfaca;
+uint16_t good(){return darkMode?0x47e9:0x034a;}
+uint16_t warning(){return darkMode?0xff42:0x9300;}
 enum class Page { Dashboard, Overview, Memory, Tasks, CpuTest, RamTest, Storage };
 Page page;
 int focus, lastBars[4];
@@ -34,30 +35,40 @@ int half() { return tft.width()/2; }
 void box(int x,int y,int w,int h,uint16_t bg) {
     tft.fillRect(x,y,w,h,bg); gfxDamage(x,y,w,h);
 }
-void label(int x,int y,const char *text,uint16_t color=Ink,int size=1) {
-    text=uiLabel(text);
-    tft.setTextSize(size); tft.setTextColor(color);
-    tft.setCursor(x,y); tft.print(text);
-    gfxDamage(x,y,strlen(text)*6*size,8*size);
+void label(int x,int y,const char *text,uint16_t color=TH().text,int size=1) {
+    const int h=size==2?14:10;
+    const fmui::Rect r{x,y,tft.width()-x,h};
+    if(size==2)fmui::label(r,uiLabel(text),color,TH().bg);
+    else fmui::mono(r,uiLabel(text),color,TH().bg);
+    gfxDamage(x,y,r.w,h);
 }
-void line(unsigned slot,int x,int y,int width,const char *text,uint16_t color=Ink) {
+void key(int x,int y,int w,int h,const char *text,uint16_t foreground,uint16_t background){
+    fmui::panel({x,y,w,h},background);
+    if(h>=14)fmui::label({x+4,y,w-8,h},uiLabel(text),foreground,background,fmui::Center);
+    else fmui::mono({x+5,y,w-10,h},uiLabel(text),foreground,background);
+    gfxDamage(x,y,w,h);
+}
+void line(unsigned slot,int x,int y,int width,const char *text,uint16_t color=TH().text) {
     const int capacity=std::min(int(sizeof(lines[slot])-1),width/6);
     text=uiLabel(text);
     int bytes=uiPrefix(text,capacity,sizeof(lines[slot])-1);
     if (!strncmp(lines[slot],text,bytes) && !lines[slot][bytes] && lineColors[slot]==color) return;
     snprintf(lines[slot],sizeof(lines[slot]),"%.*s",bytes,text); lineColors[slot]=color;
-    box(x,y,width,9,Bg); label(x,y,lines[slot],color);
+    const bool metric=page==Page::Dashboard && slot<3;
+    const int height=metric?14:10;
+    const uint16_t bg=metric?TH().panel:TH().bg;
+    box(x,y,width,height,bg);
+    if(metric)fmui::label({x,y,width,height},lines[slot],color,bg);
+    else fmui::mono({x,y,width,height},lines[slot],color,bg);
 }
 void clear() {
-    tft.fillScreen(Bg); gfxDamage(0,0,tft.width(),tft.height());
+    tft.fillScreen(TH().bg); gfxDamage(0,0,tft.width(),tft.height());
     memset(lines,0,sizeof(lines));
     for (int &v:lastBars) v=-2;
 }
 void tile(int id,int x,int y,int w,int h,const char *text,bool checked=false) {
-    const uint16_t background=id==focus?Focus:Panel;
-    box(x,y,w,h,background);
-    if (checked) box(x,y,3,h,Green);
-    label(x+7,y+(h-8)/2,text,checked?Green:Ink);
+    key(x,y,w,h,text,checked?good():TH().text,id==focus?TH().selbg:TH().panel);
+    if (checked) box(x,y+2,3,h-4,good());
 }
 bool hit(int x,int y,int w,int h) { return usbInputHit(x,y,w,h); }
 bool control(int id,bool draw) {
@@ -67,7 +78,7 @@ bool control(int id,bool draw) {
     bool checked=false;
     if (id<5) {
         static const char *const modes[]={"Eco Mode","Balanced Mode","Performance Mode","Game Boost Mode","Automatic Mode"};
-        y=Y(151+19*id); height=Y(18); text=modes[id]; checked=int(boost::selected())==id;
+        y=Y(154+19*id); height=Y(18); text=modes[id]; checked=int(boost::selected())==id;
     } else if (id<7) {
         x=col+3; y=Y(206+(id-5)*20); height=Y(18); text=id==5?"Memory details":"FreeRTOS tasks";
     } else {
@@ -78,10 +89,10 @@ bool control(int id,bool draw) {
     return hit(x,y,width,height);
 }
 void title(const char *s) {
-    label(8,Y(6),s,Ink,tft.width()==320?1:2);
+    label(8,Y(3),s,TH().text,2);
     if (!desktopHasWindow()) {
         int x=tft.width()-24;
-        box(x,0,24,Y(23),Panel); label(x+9,Y(7),"X");
+        key(x,0,24,Y(23),"X",TH().text,TH().panel);
     }
 }
 void bar(int index,int value) {
@@ -89,19 +100,19 @@ void bar(int index,int value) {
     lastBars[index]=value;
     const int x=8+(index%2)*half(), y=Y(55+(index/2)*32), w=half()-19;
     char text[16]="N/A";
-    uint16_t color=value<0?Muted:value>=90?Red:value>=75?Yellow:Green;
+    uint16_t color=value<0?TH().dim:value>=90?Red:value>=75?warning():good();
     if (value>=0) snprintf(text,sizeof(text),"%d%%",value);
-    box(x+w-28,y-10,30,9,Bg); label(x+w-28,y-10,text,color);
-    box(x,y,w,Y(6),Panel);
+    box(x+w-28,y-10,30,10,TH().bg); label(x+w-28,y-10,text,color);
+    box(x,y,w,Y(6),TH().panel);
     if (value>0) box(x,y,w*value/100,Y(6),color);
 }
 void overview() {
     clear(); title("FRESLEST COREBOOST");
-    label(8,Y(29),uiLabel("Background System Engine v1.0"),Muted);
+    if(desktopContentHeight(tft.height())>=240)label(8,Y(27),uiLabel("Background System Engine v1.0"),TH().dim);
     const char *const names[]={"CPU CORE 0","CPU CORE 1","INTERNAL RAM","PSRAM"};
     for (int i=0;i<4;++i) label(8+(i%2)*half(),Y(55+(i/2)*32)-10,names[i]);
-    label(8,Y(133),uiLabel("PERFORMANCE MODE"),Muted); label(half()+3,Y(133),uiLabel("SYSTEM SERVICES"),Muted);
-    label(8,Y(259),uiLabel("HARDWARE TESTING"),Muted);
+    label(8,Y(136),uiLabel("PERFORMANCE MODE"),TH().dim); label(half()+3,Y(136),uiLabel("SYSTEM SERVICES"),TH().dim);
+    label(8,Y(259),uiLabel("HARDWARE TESTING"),TH().dim);
     for(int i=0;i<9;++i) control(i,true);
 }
 void refreshOverview(uint32_t now) {
@@ -110,7 +121,7 @@ void refreshOverview(uint32_t now) {
     int usage[]={s.cpu[0],s.cpu[1],s.internal.percent(),s.external.percent()};
     for(int i=0;i<4;++i) bar(i,valid?usage[i]:-1);
     int badge=tft.width()-90;
-    line(0,badge,Y(8),60,live?"[ ACTIVE ]":boost::active()?"[ GUARD ]":"[ OFF ]",live?Green:Yellow);
+    line(0,badge,Y(8),60,live?"[ ACTIVE ]":boost::active()?"[ GUARD ]":"[ OFF ]",live?good():warning());
     char text[68];
     if (valid && s.heap.total) snprintf(text,sizeof(text),uiLabel("CPU %u MHz   Free heap %u KiB"),unsigned(getCpuFrequencyMhz()),unsigned(s.heap.free/1024));
     else snprintf(text,sizeof(text),"CPU %u MHz   Free heap --",unsigned(getCpuFrequencyMhz()));
@@ -118,10 +129,10 @@ void refreshOverview(uint32_t now) {
     const char *status=saveError?"Save failed":!boost::active()?"Offline":!live?"Service timeout/fault":
                        !s.sequence?"Sampling":s.critical?"Low memory/stack":"Normal";
     snprintf(text,sizeof(text),uiLabel("Status %s   Profile %s"),uiLabel(status),boost::name(boost::effective()));
-    line(2,8,Y(115),tft.width()-16,text,saveError||s.critical?Red:Ink);
+    line(2,8,Y(118),tft.width()-16,text,saveError||s.critical?Red:TH().text);
     int x=half()+3, w=half()-10;
-    line(3,x,Y(153),w,freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA PRIORITY     ON":"VGA PRIORITY    LCD");
-    line(4,x,Y(170),w,valid&&s.external.total?"MEMORY OPTIMIZATION  ON":"MEMORY OPTIMIZATION  --");
+    line(3,x,Y(151),w,freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA PRIORITY     ON":"VGA PRIORITY    LCD");
+    line(4,x,Y(169),w,valid&&s.external.total?"MEMORY OPTIMIZATION  ON":"MEMORY OPTIMIZATION  --");
     line(5,x,Y(187),w,live?"SMART TASK MANAGEMENT  ON":"SMART TASK MANAGEMENT OFF");
 }
 void detailsBase() {
@@ -129,8 +140,8 @@ void detailsBase() {
     tile(-1,8,Y(279),half()-14,Y(28),"Back to Manager");
     if (page==Page::Tasks) {
         tile(-1,half()+3,Y(279),half()-12,Y(28),"Refresh (OK)");
-        label(8,Y(250),uiLabel("UP/DOWN or wheel to scroll"),Muted);
-        label(8,Y(267),uiLabel("Free stack in bytes, runtime in ms"),Muted);
+        label(8,Y(241),uiLabel("UP/DOWN or wheel to scroll"),TH().dim);
+        label(8,Y(259),uiLabel("Free stack in bytes, runtime in ms"),TH().dim);
     }
 }
 void memory() {
@@ -138,7 +149,7 @@ void memory() {
     if (!s.heap.total||!boost::healthy(millis())) {
         if (strcmp(lines[0],"Telemetry unavailable")) {
             detailsBase();
-            line(0,8,Y(36),tft.width()-16,"Telemetry unavailable",Yellow);
+            line(0,8,Y(36),tft.width()-16,"Telemetry unavailable",warning());
         }
         return;
     }
@@ -147,12 +158,12 @@ void memory() {
     char text[68]; int width=tft.width()-16;
     for(int i=0;i<3;++i){
         const auto &p=pools[i]; int y=36+i*60;
-        line(i*3,8,Y(y),width,names[i],Green);
+        line(i*3,8,Y(y),width,names[i],good());
         snprintf(text,sizeof(text),uiLabel("Used %u   Free %u   Total %u KiB"),unsigned(p.used()/1024),unsigned(p.free/1024),unsigned(p.total/1024));
-        line(i*3+1,8,Y(y+16),width,text);
+        line(i*3+1,8,Y(y+18),width,text);
         if (p.free) snprintf(text,sizeof(text),"Largest %uK  Min %uK  Fragmentation %d%%",unsigned(p.largest/1024),unsigned(p.minimum/1024),p.fragmentation());
         else snprintf(text,sizeof(text),"Largest 0K   Min %uK  Fragmentation N/A",unsigned(p.minimum/1024));
-        line(i*3+2,8,Y(y+32),width,text,Muted);
+        line(i*3+2,8,Y(y+36),width,text,TH().dim);
     }
     snprintf(text,sizeof(text),"CoreBoost CPU %u us / %u us",unsigned(s.serviceUs),unsigned(s.windowUs));
     line(9,8,Y(222),width,text);
@@ -163,7 +174,7 @@ void tasks(bool refresh) {
     if (refresh) { taskCount=boost::captureTasks(); taskOffset=0; }
     char text[66];
     snprintf(text,sizeof(text),uiLabel("%u tasks   ID / name / state / core / priority"),taskCount);
-    line(0,8,Y(34),tft.width()-16,taskCount?text:"Task snapshot unavailable",Muted);
+    line(0,8,Y(34),tft.width()-16,taskCount?text:"Task snapshot unavailable",TH().dim);
     for(unsigned i=0;i<6;++i){
         text[0]=0;
         if(taskOffset+i<taskCount){
@@ -186,14 +197,20 @@ void dashboardButton(int id,bool draw,bool &pressed){
     int x=8,y=Y(174),w=tft.width()-16,h=Y(27);
     if(id>=1 && id<=3){w=(tft.width()-20)/3;x+= (id-1)*(w+2);y=Y(211);}
     if(id>=4){w=(tft.width()-18)/2;x+= (id-4)*(w+2);y=Y(248);}
-    if(draw){box(x,y,w,h,id==dashboardFocus?Focus:id==0&&boost::active()?Green:Panel);label(x+5,y+(h-8)/2,buttons[id],id==0&&boost::active()&&id!=dashboardFocus?Bg:Ink);}
+    if(draw){
+        fmui::button({x,y,w,h},uiLabel(buttons[id]),id==dashboardFocus);
+        if(id==0 && boost::active())box(x+6,y+4,3,h-8,good());
+        gfxDamage(x,y,w,h);
+    }
     else if(hit(x,y,w,h))pressed=true;
 }
 void dashboard(uint32_t now,bool full){
     if(full){
-        clear();title("Freslest CoreBoost");label(8,Y(31),"ESP32-S3 N16R8",Muted);
+        clear();title("Freslest CoreBoost");label(8,Y(31),"ESP32-S3 N16R8",TH().dim);
         const char *names[]={"CPU","PSRAM","FLASH"};
-        for(int i=0;i<3;++i){int w=(tft.width()-20)/3,x=8+i*(w+2);box(x,Y(51),w,Y(63),Panel);label(x+4,Y(59),names[i],Muted);}
+        for(int i=0;i<3;++i){int w=(tft.width()-20)/3,x=8+i*(w+2);fmui::panel({x,Y(51),w,Y(63)},TH().panel);
+            fmui::mono({x+4,Y(58),w-8,10},names[i],TH().dim,TH().panel);
+        }
         for(int i=0;i<6;++i){bool unused=false;dashboardButton(i,true,unused);}
     }
     char msg[68];const unsigned mhz=getCpuFrequencyMhz();
@@ -219,27 +236,27 @@ const char *const volumes[]={"Internal","SD Card","USB"};
 void storagePage(){
     clear();title("Storage Manager");
     int w=(tft.width()-16)/3;
-    for(unsigned i=0;i<3;++i){int x=8+i*w;box(x,Y(38),w-2,Y(28),volume==i?Focus:Panel);label(x+6,Y(48),volumes[i]);}
+    for(unsigned i=0;i<3;++i){int x=8+i*w;key(x,Y(38),w-2,Y(28),volumes[i],TH().text,volume==i?TH().selbg:TH().panel);}
     auto v=fres3Volume(volume);char text[80];
     if(volume==0){
         if(uint32_t bytes=systemFlashBytes())snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
         else strcpy(text,"Physical flash: unavailable");
     }
     else snprintf(text,sizeof(text),"%s: %s",uiLabel(volumes[volume]),uiLabel(v.mounted?"Mounted":"Unavailable"));
-    label(8,Y(78),text,v.mounted?Green:Muted);
+    label(8,Y(78),text,v.mounted?good():TH().dim);
     if(v.mounted){
         snprintf(text,sizeof(text),uiLabel("Files: %llu KiB free of %llu KiB"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
-    }else if(volume==0)label(8,Y(98),uiLabel("File storage unavailable"),Muted);
+    }else if(volume==0)label(8,Y(98),uiLabel("File storage unavailable"),TH().dim);
     snprintf(text,sizeof(text),"Fres3Party: %.28s",fres3Connection());label(8,Y(119),text);
-    snprintf(text,sizeof(text),"%.30s   %u%%",fres3Activity(),fres3Progress());label(8,Y(138),text,Muted);
+    snprintf(text,sizeof(text),"%.30s   %u%%",fres3Activity(),fres3Progress());label(8,Y(138),text,TH().dim);
     party::Item items[VolumeRows+1]{};
     volumeCount=v.mounted?party::volumePage(volume,volumeOffset,items,VolumeRows+1):0;
     if(!volumeCount && volumeOffset){volumeOffset=0;storagePage();return;}
-    label(8,Y(162),uiLabel("Installed applications"),Muted);
+    label(8,Y(162),uiLabel("Installed applications"),TH().dim);
     for(unsigned n=0;n<std::min(volumeCount,VolumeRows);++n){
         snprintf(text,sizeof(text),"%.32s  v%u",items[n].name,unsigned(items[n].where.version));label(8,Y(181+n*18),text);
     }
-    if(!volumeCount)label(8,Y(181),v.mounted?"No verified apps":"Storage unavailable",Muted);
+    if(!volumeCount)label(8,Y(181),v.mounted?"No verified apps":"Storage unavailable",TH().dim);
     tile(-1,8,Y(279),half()-14,Y(28),uiLabel("Back"));
     tile(-1,half()+3,Y(279),half()-12,Y(28),volumeCount>VolumeRows?"Next apps":"First page");
 }
@@ -250,7 +267,7 @@ void beginTest(Page target){
         if(!testBuffer)testResult="Not enough free memory";
     }
     clear();title(target==Page::RamTest?"RAM Test":"CPU Test");
-    label(8,Y(75),target==Page::RamTest?"Private 8 KiB pattern check":"Integer workload, measured execution time",Muted);
+    label(8,Y(75),target==Page::RamTest?"Private 8 KiB pattern check":"Integer workload, measured execution time",TH().dim);
     tile(-1,8,Y(279),half()-14,Y(28),"Cancel / Back");
 }
 void runTest(){
@@ -352,11 +369,11 @@ void managerLoop(uint32_t now) {
 }
 void buttonTesterEnter() {
     clear(); title("BUTTON TESTER");
-    label(8,Y(39),"PHYSICAL GPIO",Muted); label(8,Y(117),"HID KEYBOARD / MOUSE",Muted);
+    label(8,Y(36),"PHYSICAL GPIO",TH().dim); label(8,Y(117),"HID KEYBOARD / MOUSE",TH().dim);
     std::fill_n(previousInputs,17,-1);
     wasBack=false;
     tile(-1,8,Y(279),half()-14,Y(28),"Back to Manager");
-    label(half(),Y(288),"Hold ESC/BACK to exit",Muted);
+    label(half(),Y(288),"Hold ESC/BACK to exit",TH().dim);
 }
 void buttonTesterLoop(uint32_t now) {
     if(hit(8,Y(279),half()-14,Y(28))||(!desktopHasWindow()&&hit(tft.width()-24,0,24,Y(23)))){
@@ -378,8 +395,7 @@ void buttonTesterLoop(uint32_t now) {
         if(previousInputs[i]==value)continue;
         previousInputs[i]=value;
         int n=i<7?i:i-7, x=8+(n%4)*width,y=Y((i<7?55:135)+(n/4)*27);
-        box(x,y,width-3,Y(23),value==1?Green:Panel);
-        label(x+4,y+(Y(23)-8)/2,names[i],value==2?Muted:value==1?Bg:Ink);
+        key(x,y,width-3,Y(23),names[i],value==2?TH().dim:value==1?TH().bg:TH().text,value==1?good():TH().panel);
     }
     char text[54];
     snprintf(text,sizeof(text),"Keyboards %u   Mice %u   USB interfaces %u",hid.keyboards,hid.mice,hid.usb_interfaces);
@@ -387,5 +403,5 @@ void buttonTesterLoop(uint32_t now) {
     int usage=255;
     while(usage>=0&&!freslest_hid_key(hid.keys,usage))--usage;
     if(usage>=0)snprintf(text,sizeof(text),"Held HID usage 0x%02X",usage);else strcpy(text,"Held HID usage --");
-    line(1,8,Y(246),tft.width()-16,text,Muted);
+    line(1,8,Y(246),tft.width()-16,text,TH().dim);
 }

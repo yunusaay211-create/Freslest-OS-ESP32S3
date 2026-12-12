@@ -114,6 +114,7 @@ struct Canvas {
     void setCursor(int x,int y){px=x;py=y;}void setTextSize(int n){scale=n;}void setTextColor(int,int=0){}
     void print(const char*s){int w=strlen(s)*scale*6;rect(px,py,w,8*scale);px+=w;}
     template<class... T>void printf(const char* fmt,T... args){char text[160];snprintf(text,sizeof(text),fmt,args...);print(text);}
+    void fillRoundRect(int x,int y,int w,int h,int,int){rect(x,y,w,h);}
     void fillScreen(int){}void fillRect(int x,int y,int w,int h,int){rect(x,y,w,h);}
     void drawLine(int,int,int,int,int){}
     void fillTriangle(int,int,int,int,int,int,int){++triangles;}

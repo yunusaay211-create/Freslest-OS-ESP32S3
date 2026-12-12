@@ -76,7 +76,7 @@ void systemStatusDraw(bool){++headerStatuses;}
 void drawBatteryTopBar(bool){++headerStatuses;}
 uint32_t fpsValue=30;
 bool footerDirty=true;
-struct Theme {int bg=0,panel=1,text=2,accent=3,dim=4;};
+struct Theme {int bg=0,panel=1,text=2,accent=3,dim=4,selbg=5;};
 Theme TH(){return {};}
 struct SerialType{void println(const char*){}} Serial;
 freslest_display_t output=FRESLEST_DISPLAY_LCD;
@@ -122,6 +122,8 @@ uint16_t LGFX_Sprite::pixels[640*480];
 using LGFXBase = LGFX_Sprite;
 }
 lgfx::LGFX_Sprite tft;
+#include "fmui_controls.h"
+bool usbInputDoomExportMode(){return false;}
 bool desktopHasWindow();
 bool desktopVisible();
 '''

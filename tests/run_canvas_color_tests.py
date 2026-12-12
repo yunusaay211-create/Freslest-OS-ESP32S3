@@ -18,25 +18,28 @@ struct Screen{
  void setCursor(int,int){}void setTextSize(int){}void print(const char*){}
 }tft;
 struct {int x=0,y=0;}usbPointer;bool usbInputHit(int,int,int,int){return false;}
+struct Theme{uint16_t bg=0,panel=1,text=2,dim=3,selbg=4,accent=5;};
+Theme th;Theme& TH(){return th;}
 #include "ui_canvas.h"
 #include "settings_canvas.h"
 int main(){
  for(uint16_t c:{uint16_t(0),uint16_t(0xffff),uint16_t(0x07e0),uint16_t(0xf800),uint16_t(0x10a2),uint16_t(0xa514),uint16_t(0x2104),uint16_t(0x07ff)}){
   auto expected=tft.converter.convert(c);
-  uiCanvasFillRect(20,80,100,30,c);assert(tft.raw==expected);
-  uiCanvasRoundRect(20,80,100,30,5,c);assert(tft.raw==expected);
-  uiCanvasOutline(20,80,100,30,5,c);assert(tft.raw==expected);
-  uiCanvasRect(20,80,100,30,c);assert(tft.raw==expected);
-  uiCanvasLine(20,80,40,100,c);assert(tft.raw==expected);
-  settingFillRect(20,80,100,30,c);assert(tft.raw==expected);
-  settingFillRoundRect(20,80,100,30,5,c);assert(tft.raw==expected);
-  settingDrawRoundRect(20,80,100,30,5,c);assert(tft.raw==expected);
+  auto a=uiBox(20,80,100,30),b=settingBox(20,80,100,30);
+  assert(a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h);
+  fmui::panel(a,c);assert(tft.raw==expected);
+  th.panel=th.accent=c;
+  fmui::button(b,"",false);assert(tft.raw==expected);
+  fmui::button(b,"",true);assert(tft.raw==expected);
+  fmui::meter(b,24,100);assert(tft.raw==expected);
+  uint16_t colors[8];fmui::palette(colors,0,c);
+  assert(tft.converter.convert(colors[7])==expected);
  }
- uint32_t rgb=0x55cc33;uiCanvasFillRect(20,80,100,30,rgb);assert(tft.raw==tft.converter.convert(rgb));
+ uint32_t rgb=0x55cc33;tft.fillRect(20,80,100,30,rgb);assert(tft.raw==tft.converter.convert(rgb));
 }
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'colors.cpp';p.write_text(code);exe=p.with_suffix('')
- subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(r/'OS/components/LovyanGFX/src'),'-I'+str(r/'OS/freslest/src/freslest'),str(p),'-o',str(exe)],check=True)
+ subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(r/'OS/components/LovyanGFX/src'),'-I'+str(r/'OS/freslest/src/freslest'),str(p),str(r/'OS/freslest/src/freslest/fmui_atlas.cpp'),'-lz','-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
-print('PASS: real LovyanGFX converter preserves RGB565 and explicit RGB888 through app/settings adapters')
+print('PASS: real LovyanGFX converter preserves RGB565 in FMUI controls and handles explicit RGB888')

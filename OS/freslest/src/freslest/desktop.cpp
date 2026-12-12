@@ -277,18 +277,17 @@ void desktopWindowHints(const char *left,const char *right){
     snprintf(win.rightHint,sizeof(win.rightHint),"%s",right);dirty=true;
 }
 int desktopContentHeight(int original){
-    if(!layout.vga() && desktopHasWindow() && tft.width()==layout.width && (app==APP_MANAGER || app==APP_CALC))
+    if(!layout.vga() && desktopHasWindow() && tft.width()==layout.width && (app==APP_MANAGER || app==APP_CALC || app==APP_TEST_BUTTONS))
         return layout.client(windows[count-1].box).h;
     return original;
 }
 static Rect clientSource(const Window &win){
     int w=tft.width(),h=tft.height();
-    if(!textEntryActive()){
-        if(win.headerPage==app && layout.vga()){int top=uiHeaderHeight(w);return {0,top,w,h-top};}
-        if(!layout.vga() && w==layout.width){
-            if(win.headerPage==app && win.footerPage==app){int top=uiHeaderHeight(w);return {0,top,w,h-top-24};}
-            h=desktopContentHeight(h);
-        }
+    // Keyboard input uses the same header, footer and client as its parent.
+    if(win.headerPage==app && layout.vga()){int top=uiHeaderHeight(w);return {0,top,w,h-top};}
+    if(!layout.vga() && w==layout.width){
+        if(win.headerPage==app && win.footerPage==app){int top=uiHeaderHeight(w);return {0,top,w,h-top-24};}
+        h=desktopContentHeight(h);
     }
     return {0,0,w,h};
 }

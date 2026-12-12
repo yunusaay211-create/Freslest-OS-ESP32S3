@@ -10,6 +10,7 @@
 #include "text_entry.h"
 #include "usb_storage.h"
 #include "../../gfx.h"
+#include "fmui_controls.h"
 #include "../../input.h"
 #include "../../usb_input.h"
 #include <WiFi.h>
@@ -150,7 +151,8 @@ void execute(){
 }
 void draw(){
     int w=tft.width(),h=tft.height(),cols=(w-18)/6,capacity=std::max(1,(h-120)/12);
-    tft.fillScreen(TH().bg);drawHeader("Terminal");tft.setTextColor(TH().text,TH().bg);tft.setTextSize(1);
+    tft.fillScreen(TH().bg);drawHeader("Terminal");
+    fmui::panel({5,44,w-10,h-116},TH().panel);
     unsigned end,count;
     portENTER_CRITICAL(&lock);end=sequence;count=kept;portEXIT_CRITICAL(&lock);
     drawn=end;scroll=std::min(scroll,count?count-1:0);
@@ -159,15 +161,17 @@ void draw(){
         char row[Line];portENTER_CRITICAL(&lock);memcpy(row,state.rows[(end-1-k)%Rows],Line);portEXIT_CRITICAL(&lock);
         size_t split=uiPrefix(row,cols);
         // A 77-byte line fits into at most two rows at 320 px.
-        if(row[split]){tft.setCursor(8,y);tft.print(row+split);y-=12;row[split]=0;}
-        if(y>=46){tft.setCursor(8,y);tft.print(row);y-=12;}
+        if(row[split]){fmui::mono({9,y,w-18,12},row+split,TH().text,TH().panel);y-=12;row[split]=0;}
+        if(y>=46){fmui::mono({9,y,w-18,12},row,TH().text,TH().panel);y-=12;}
     }
-    tft.fillRoundRect(6,h-65,w-84,30,4,TH().panel);tft.fillRoundRect(w-72,h-65,66,30,4,TH().selbg);
-    tft.setTextColor(TH().text);tft.setCursor(10,h-55);
-    if(confirm)tft.print(tr("Delete this entry?","Bu öğe silinsin mi?"));
-    else if(busy.load())tft.print(tr("Working...","Çalışıyor..."));
-    else tft.printf("> %s_",state.cmd+std::max(0,int(strlen(state.cmd))-(w-104)/6));
-    tft.setCursor(w-67,h-55);tft.print(confirm?(eraseSelected?tr("Delete","Sil"):tr("Cancel","İptal")):busy.load()?tr("Cancel","İptal"):tr("Run","Çalıştır"));
+    fmui::Rect prompt{6,h-65,w-84,30};
+    fmui::panel(prompt,TH().selbg);
+    auto field=fmui::inset(prompt,6);
+    if(confirm || busy.load())
+        fmui::label(field,confirm?tr("Delete this entry?","Bu öğe silinsin mi?"):tr("Working...","Çalışıyor..."),TH().text,TH().selbg);
+    else
+        fmui::format(field,TH().text,TH().selbg,"> %s_",state.cmd+std::max(0,int(strlen(state.cmd))+3-field.w/6));
+    fmui::button({w-72,h-65,66,30},confirm?(eraseSelected?tr("Delete","Sil"):tr("Cancel","İptal")):busy.load()?tr("Cancel","İptal"):tr("Run","Çalıştır"),true);
     drawFooter(confirm?tr("L/R choose  OK confirm","L/R seç  OK onayla"):tr("Up/down history  Fire edit","Geçmiş: U/D  Yaz: Fire"),tr("L/R scroll  Back","L/R kaydır  Geri"));
 }
 }

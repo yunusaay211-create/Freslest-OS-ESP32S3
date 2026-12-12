@@ -9,6 +9,7 @@
 #include "../../battery.h"
 #include "../../input.h"
 #include "settings.h"
+#include "fmui_controls.h"
 #include "audio_manager.h"
 #include "game.h"
 #include "nes_library.h"
@@ -99,10 +100,17 @@ static void removeTaskAt(int idx) {
 
 // ======================= DRAW HELPERS =======================
 static char headerTitle[35]="Main Menu";
+static bool useAppControls(){
+  return app!=APP_DOOM && !(app==APP_USB_TRANSFER && usbInputDoomExportMode());
+}
 static void drawHeaderSubtitle() {
   const char* notice=installNoticeText();
   int y=uiCompact(tft.width())?22:24;
   tft.fillRect(0,y,232,uiCompact(tft.width())?14:20,TH().panel);
+  if(useAppControls()){
+    fmui::label({8,y,220,uiHeaderHeight(tft.width())-y},notice?notice:headerTitle,notice?TH().accent:TH().dim,TH().panel);
+    return;
+  }
   tft.setTextSize(1);tft.setTextColor(notice?TH().accent:TH().dim,TH().panel);
   tft.setCursor(uiCompact(tft.width())?8:10,uiCompact(tft.width())?24:28);tft.print(notice?notice:headerTitle);
 }
@@ -119,8 +127,11 @@ void drawHeader(const char* title) {
     return;
   }
   tft.fillRect(0,0,tft.width(),uiHeaderHeight(tft.width()),TH().panel);
-  tft.setTextColor(TH().text,TH().panel);
-  tft.setTextSize(2);tft.setCursor(10,4);tft.print("FRESLEST");
+  if(useAppControls())fmui::wordmark(tft,{8,1,100,22},fmui::FMUIMark,TH().text,TH().panel);
+  else {
+    tft.setTextColor(TH().text,TH().panel);
+    tft.setTextSize(2);tft.setCursor(10,4);tft.print("FRESLEST");
+  }
   snprintf(headerTitle,sizeof(headerTitle),"%.*s",int(uiPrefix(title,34,sizeof(headerTitle)-1)),title);
   drawHeaderSubtitle();
   systemStatusDraw(true);drawBatteryTopBar(true);
@@ -140,7 +151,12 @@ void drawFooter(const char* leftHint, const char* rightHint) {
     return;
   }
   tft.fillRect(0,y,w,24,TH().panel);tft.setTextColor(TH().text,TH().panel);tft.setTextSize(1);
-  if(uiCompact(w)){
+  if(useAppControls()){
+    const int right=std::min(w/3,fmui::textWidth(rightHint));
+    fmui::mono({8,y,w-right-78,24},leftHint,TH().text,TH().panel);
+    fmui::format({w-right-64,y,52,24},TH().dim,TH().panel,"%lu FPS",(unsigned long)fpsValue);
+    fmui::label({w-right-8,y,right,24},rightHint,TH().text,TH().panel,fmui::Right);
+  }else if(uiCompact(w)){
     tft.setCursor(8,y+2);tft.printf("%.*s",int(uiPrefix(leftHint,50)),leftHint);
     tft.setCursor(8,y+14);tft.printf("FPS:%lu",(unsigned long)fpsValue);
     int n=uiPrefix(rightHint,26),cells=0;for(int i=0;i<n;++i)cells+=(rightHint[i]&0xc0)!=0x80;
@@ -166,10 +182,7 @@ void bootScreen(){
 
 static void drawMenuRow(int i,bool selected){
  int w=tft.width(),row=uiMainRow(w),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
- tft.fillRect(x-2,y-2,w-2*x+4,row,TH().bg);tft.setTextSize(2);
- if(selected){tft.fillRoundRect(x,y,w-2*x,row-3,6,TH().selbg);tft.drawRoundRect(x,y,w-2*x,row-3,6,TH().accent);}
- tft.setTextColor(selected?TH().text:TH().dim,selected?TH().selbg:TH().bg);
- tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,9));tft.print(selected?"> ":"  ");tft.print(uiLabel(MENU_ITEMS[i]));
+ fmui::row({x,y,w-2*x,row-3},uiLabel(MENU_ITEMS[i]),selected);
 }
 
 void drawMenuFull() {
@@ -207,6 +220,9 @@ static const char* appName(AppId a) {
     case APP_SET_BRIGHTNESS: return "Bright";
     case APP_SET_THEME: return "Theme";
     case APP_SET_WIFI: return "WiFi";
+    case APP_SET_SOUND: return "Sound";
+    case APP_NETWORK_UPDATE: return "Wi-Fi Update";
+    case APP_USB_TRANSFER: return "USB Transfer";
     case APP_SET_BT: return "BT";
     case APP_SET_FLASHRESET: return "Reset";
     case APP_DINO: return "Dino";
@@ -225,6 +241,26 @@ static const char* appName(AppId a) {
   }
 }
 
+static fmui::Icon taskIcon(AppId id) {
+  switch (id) {
+    case APP_CALC: return fmui::Calculator;
+    case APP_NOTE: return fmui::Note;
+    case APP_PAINT: return fmui::Paint;
+    case APP_CLOCK: return fmui::Clock;
+    case APP_CAMERA: return fmui::Camera;
+    case APP_FILES: return fmui::Files;
+    case APP_BROWSER: return fmui::Browser;
+    case APP_SETTINGS: return fmui::Settings;
+    case APP_SET_WIFI: return fmui::Wifi;
+    case APP_SYSINFO: return fmui::Info;
+    case APP_MANAGER: return fmui::Manager;
+    case APP_FRESTORE: return fmui::Party;
+    case APP_TERMINAL: return fmui::Terminal;
+    case APP_FRESLEST_UPDATE: case APP_NETWORK_UPDATE: return fmui::Update;
+    default: return id>=APP_GAME_MENU && id<=APP_NES_PLAYER?fmui::Games:fmui::Apps;
+  }
+}
+
 // ======================= TASK SWITCHER UI =======================
 static void drawTaskSwitcherFull() {
   gfxSetCompactUi(true);
@@ -232,15 +268,9 @@ static void drawTaskSwitcherFull() {
   drawHeader("Task Switcher");
   drawFooter("L/R Select  OK Switch", "UP Close  BACK Exit");
 
-  tft.setTextSize(2);
-
   if (taskCount == 0) {
-    tft.setTextColor(TH().text, TH().bg);
-    tft.setCursor(60, 140);
-    tft.print(uiLabel("No apps running"));
-    tft.setTextSize(1);
-    tft.setCursor(60, 170);
-    tft.print(uiLabel("Open an app from menu."));
+    fmui::label({12,112,tft.width()-24,24},uiLabel("No apps running"),TH().text,TH().bg,fmui::Center);
+    fmui::label({12,140,tft.width()-24,24},uiLabel("Open an app from menu."),TH().dim,TH().bg,fmui::Center);
     return;
   }
 
@@ -265,21 +295,13 @@ static void drawTaskSwitcherFull() {
     bool sel = (i == taskSel);
     uint16_t fill = sel ? TH().selbg : TH().panel;
 
-    tft.fillRoundRect(x, y, cardW, cardH, 14, fill);
-    tft.drawRoundRect(x, y, cardW, cardH, 14, sel ? TH().accent : TH().dim);
-
-    tft.setTextColor(TH().text, fill);
-    tft.setCursor(x + 12, y + 18);
-    tft.setTextSize(2);
-    tft.print(uiLabel(appName(tasks[i])));
-
-    tft.setTextSize(1);
-    tft.setCursor(x + 12, y + 52);
-    tft.print(uiLabel("OK to switch"));
+    fmui::panel({x,y,cardW,cardH},fill);
+    fmui::symbol(x+cardW/2-12,y+6,taskIcon(tasks[i]),sel?TH().accent:TH().dim,fill);
+    fmui::label({x+4,y+32,cardW-8,20},uiLabel(appName(tasks[i])),TH().text,fill,fmui::Center);
+    if(sel)fmui::label({x+4,y+53,cardW-8,18},uiLabel("OK to switch"),TH().accent,fill,fmui::Center);
   }
 
   // page dots
-  tft.setTextSize(2);
   int dotsY = uiCompact(tft.width())?190:250;
   int dotsW = totalPages * 14;
   int dotsX = (tft.width() - dotsW) / 2;
@@ -288,10 +310,7 @@ static void drawTaskSwitcherFull() {
     tft.fillCircle(dotsX + p * 14, dotsY, 4, c);
   }
 
-  tft.setTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  tft.setCursor(20,uiCompact(tft.width())?202:270);
-  tft.print(uiLabel("Tip: UP closes selected task."));
+  fmui::label({12,tft.height()-43,tft.width()-24,18},uiLabel("Tip: UP closes selected task."),TH().dim,TH().bg,fmui::Center);
 }
 
 void taskSwitcherHandle(uint32_t now) {
@@ -368,36 +387,33 @@ void drawSysInfo() {
   drawFooter("OK Refresh", "BACK Menu");
   clearBody();
 
-  tft.setTextColor(TH().text, TH().bg);
-  tft.setTextSize(1);
-
-  int y = uiCompact(tft.width())?54:70;
-  const int line=uiCompact(tft.width())?14:18;
-  tft.setCursor(20,y);tft.printf("Freslest OS %s / FMUI 1",esp_app_get_description()->version);y+=line;
-  tft.setCursor(20, y); tft.printf("CPU: %u MHz", (unsigned)getCpuFrequencyMhz()); y += line;
-  tft.setCursor(20,y);
-  if(uint32_t bytes=systemFlashBytes())tft.printf(uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
-  else tft.print(uiLabel("Physical flash: unavailable"));
-  y+=line;
+  const int w=tft.width()-24,top=uiHeaderHeight(tft.width())+5;
+  const int step=(tft.height()-top-27)/11;
+  int y=top;
+  auto detail=[&](const char *key,const char *value){
+    fmui::row({12,y,w,step-1},uiLabel(key),false,value);y+=step;
+  };
+  char buf[68];
+  auto number=[&](const char *key,unsigned n,const char *unit){
+    snprintf(buf,sizeof(buf),"%u %s",n,unit);detail(key,buf);
+  };
+  detail("Freslest OS / FMUI",esp_app_get_description()->version);
+  number("CPU",getCpuFrequencyMhz(),"MHz");
+  if(uint32_t bytes=systemFlashBytes())number("Physical flash",bytes>>20,"MiB");
+  else detail("Physical flash","--");
   const auto files=fres3Volume(0);
-  tft.setCursor(20,y);
-  if(files.mounted)tft.printf(uiLabel("Internal files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
-  else tft.print(uiLabel("Internal files: unavailable"));
-  y+=line;
-  tft.setCursor(20, y); tft.printf(uiLabel("Heap Free: %u bytes"), (unsigned)ESP.getFreeHeap()); y += line;
-
-#if defined(BOARD_HAS_PSRAM)
-  tft.setCursor(20, y); tft.printf(uiLabel("PSRAM Found: %s"), uiLabel(psramFound() ? "YES" : "NO")); y += line;
-  tft.setCursor(20, y); tft.printf(uiLabel("PSRAM Free: %u bytes"), (unsigned)ESP.getFreePsram()); y += line;
-#else
-  tft.setCursor(20, y); tft.print("PSRAM: (board flag off)"); y += line;
-#endif
-
-  tft.setCursor(20, y); tft.printf(uiLabel("Theme: %s"), uiLabel(darkMode ? "Dark" : "Light")); y += line;
-  tft.setCursor(20, y); tft.printf(uiLabel("Brightness(UI): %d"), brightnessUI); y += line;
+  if(files.mounted)snprintf(buf,sizeof(buf),"%u / %u KiB",unsigned(files.free>>10),unsigned(files.total>>10));
+  else strcpy(buf,"--");
+  detail("Internal files free",buf);
+  number("Heap free",ESP.getFreeHeap()>>10,"KiB");
+  detail("PSRAM",uiLabel(psramFound()?"YES":"NO"));
+  number("PSRAM free",ESP.getFreePsram()>>10,"KiB");
+  detail("Theme",uiLabel(darkMode?"Dark":"Light"));
+  number("Brightness",brightnessUI,"/ 255");
   freslest_hid_snapshot_t usb{};freslest_hid_peek(&usb);
-  tft.setCursor(20,y);tft.printf(uiLabel("Input: %u keyboard(s), %u mouse/mice"),usb.keyboards,usb.mice);y+=line;
-  tft.setCursor(20,y);tft.printf("%.48s",freslest_hid_status());
+  snprintf(buf,sizeof(buf),"%u keyboard   %u mouse",usb.keyboards,usb.mice);
+  detail("USB",buf);
+  fmui::mono({12,y,w,step},freslest_hid_status(),TH().dim,TH().bg);
 }
 
 // ======================= NAV =======================
@@ -450,7 +466,7 @@ void enterApp(AppId next) {
   if(app==APP_TERMINAL && next!=APP_TERMINAL)desktopTerminalExit();
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
   }else usbInputTextMode(false);
-  gfxSetCompactUi(next==APP_TERMINAL||next==APP_SYSTEM_ACTION||next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
+  gfxSetCompactUi(next==APP_NES_LIBRARY||next==APP_FRESLEST_UPDATE||next==APP_TERMINAL||next==APP_SYSTEM_ACTION||next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
   app = next;
   addTaskLocal(app==APP_TEST_3D||app==APP_TEST_BUTTONS?APP_MANAGER:app);
   footerDirty = true;

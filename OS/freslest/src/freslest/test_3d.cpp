@@ -4,6 +4,8 @@
 #include <esp_timer.h>
 #include <algorithm>
 #include "../../gfx.h"
+#include "settings.h"
+#include "fmui_controls.h"
 #include "../../input.h"
 #include "audio_manager.h"
 #include <Arduino.h>
@@ -76,19 +78,21 @@ static void drawHud(uint32_t now){
   lastHud=now;
   auto s=boost::sample();
   tft.fillRect(0,0,tft.width(),46,TFT_BLACK);
-  tft.setTextSize(1);tft.setTextColor(TFT_WHITE,TFT_BLACK);tft.setCursor(4,2);
+  int w=tft.width()-12;
+  fmui::panel({2,0,w+8,46},TH().panel);
   if(frames.last){
     unsigned fps=10000000u/frames.last,avg=frames.average10();
-    tft.printf("FPS %u.%u  Avg %u.%u  Min %u  Max %u  Frame %u.%u ms",fps/10,fps%10,
+    fmui::format({6,2,w,14},TH().accent,TH().panel,"FPS %u.%u  Avg %u.%u  Min %u  Max %u  %u.%u ms",fps/10,fps%10,
       avg/10,avg%10,unsigned(1000000u/frames.longest),unsigned(1000000u/frames.shortest),
       unsigned(frames.last/1000),unsigned(frames.last/100%10));
-  }else tft.print("FPS / Avg / Min / Max / Frame time: sampling");
+  }else fmui::mono({6,2,w,14},"FPS / Avg / Min / Max / Frame time: sampling",TH().accent,TH().panel);
   char cpu[2][16]={"N/A","N/A"};
   for(int c=0;c<2;++c)if(boost::healthy(now)&&s.cpu[c]>=0)snprintf(cpu[c],sizeof(cpu[c]),"%d%%",s.cpu[c]);
-  tft.setCursor(4,16);tft.printf("Core 0 %s   Core 1 %s",cpu[0],cpu[1]);
-  if(boost::healthy(now)&&s.external.total)tft.printf("   RAM %d%%   PSRAM %d%%",s.internal.percent(),s.external.percent());
-  else tft.print("   Memory N/A");
-  tft.setCursor(4,30);tft.printf("%s | %s | %s | %s",shape==SHAPE_CUBE?"Cube":"Pyramid",levels[level],
+  char memory[36]="Memory N/A";
+  if(boost::healthy(now)&&s.external.total)
+    snprintf(memory,sizeof(memory),"RAM %d%%   PSRAM %d%%",s.internal.percent(),s.external.percent());
+  fmui::format({6,16,w,14},TH().text,TH().panel,"Core 0 %s   Core 1 %s   %s",cpu[0],cpu[1],memory);
+  fmui::format({6,30,w,14},TH().dim,TH().panel,"%s | %s | %s | %s",shape==SHAPE_CUBE?"Cube":"Pyramid",levels[level],
     boost::name(boost::effective()),autoRot?"Rotating":"Paused");
   gfxDamage(0,0,tft.width(),46);
 }
@@ -196,8 +200,8 @@ void test3dLoop(uint32_t now){
     gfxDamage(x-radius,y-radius,2*radius+1,2*radius+1);
   }
   if(now-lastHud>=1000){
-    tft.setTextSize(1);tft.setTextColor(TFT_WHITE,TFT_BLACK);tft.setCursor(5,height-18);
-    tft.print("FIRE Load   OK Pause / Hold Shape");tft.setCursor(width-53,height-18);tft.print("< Back");
+    fmui::mono({6,height-22,width-62,22},"FIRE Load   OK Pause / Hold Shape",TFT_WHITE,TFT_BLACK);
+    fmui::label({width-54,height-22,48,22},"< Back",TFT_WHITE,TFT_BLACK,fmui::Right);
     gfxDamage(0,height-22,width,22);
   }
   drawHud(now);repaint=false;drawn|=render;

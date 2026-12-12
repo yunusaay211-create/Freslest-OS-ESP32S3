@@ -25,6 +25,7 @@ static std::vector<uint8_t> installed(){
 static void ejectAndImport(){assert(startStop(0,false,true));assert(!accepting&&!storage().media);nesUsbLoop(millis());assert(state==QUIESCING);delay(200);nesUsbLoop(millis());assert(state==DONE);}
 static void begin(){nesUsbEnter();assert(state==TRANSFERRING&&storage().media&&testAllocations==1&&testUsbConnected);}
 int main(){
+ assert(fmui::prepareAtlas());
  testRoot=std::filesystem::temp_directory_path()/("freslest_usb_"+std::to_string(getpid()));std::filesystem::create_directories(testRoot);
  std::ofstream(testRoot/"note.txt")<<"Keep my note";
  auto original=romData(0x33),replacement=romData(0x44);

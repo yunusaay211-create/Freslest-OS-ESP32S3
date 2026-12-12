@@ -3,6 +3,7 @@
 #include "../../input.h"
 #include "../../usb_input.h"
 #include "apps.h"
+#include "fmui_controls.h"
 #include "system_labels.h"
 #include "audio_manager.h"
 #include "desktop.h"
@@ -150,13 +151,13 @@ void worker(void *installing) {
     vTaskDelete(nullptr);
 }
 
-void text(int y, const char *message) {
-    const int columns = (tft.width() - 40) / 6;
+void text(int y,const char *message,int end=0) {
+    if(!end)end=tft.height()-60;
     message=uiLabel(message);
-    while(*message && y+8<tft.height()-60){
-        int bytes=uiPrefix(message,columns);
-        tft.setCursor(20,y);tft.printf("%.*s",bytes,message);
-        message+=bytes;
+    int width=tft.width()-40;
+    while(*message && y+12<=end){
+        fmui::mono({20,y,width,12},message,TH().text,TH().bg);
+        message+=uiPrefix(message,width/6);
         y+=12;
     }
 }
@@ -174,41 +175,33 @@ void draw() {
     tft.fillScreen(TH().bg);
     drawHeader("Wi-Fi Update");
     drawFooter(active() ? "Network update in progress" : "OK Select", "BACK Close / Cancel");
-    tft.setTextSize(1);
-    tft.setTextColor(TH().text, TH().bg);
-    tft.setCursor(20, 54);
-    tft.printf(uiLabel("Installed OS: %s  |  Profile: %s"), esp_app_get_description()->version, Profile);
+    int w=tft.width()-40;
+    fmui::panel({16,46,w+8,28},TH().panel);
+    fmui::format({22,46,w-4,28},TH().accent,TH().panel,uiLabel("Installed OS: %s  |  Profile: %s"),esp_app_get_description()->version,Profile);
     if (active()) {
         drawnPercent = percent.load();
         drawnTransfer = transfer.load();
         text(94, page == Page::FetchKey ? "Reading update publisher key..." : page == Page::Checking ? "Checking for signed updates..." :
                  drawnTransfer == Transfer::Flash ? "Verifying and installing. Keep power connected." :
                  drawnTransfer == Transfer::Cancelled ? "Cancelling download..." : "Downloading verified release...");
-        const int width = tft.width() - 40;
-        tft.drawRect(20, 124, width, 16, TH().dim);
-        tft.fillRect(22, 126, (width - 4) * drawnPercent / 100, 12, TH().accent);
-        tft.setCursor(20, 150); tft.printf("%u%%", drawnPercent);
+        fmui::meter({20,126,w,10},drawnPercent,100);
+        fmui::format({20,140,w,20},TH().accent,TH().bg,"%u%%",unsigned(drawnPercent));
         return;
     }
     if (page == Page::ConfirmKey) {
-        text(82,candidate.origin);
-        tft.setCursor(20,115);tft.printf(uiLabel("Publisher fingerprint: %s"),fingerprint);
+        text(78,candidate.origin,114);
+        fmui::format({20,115,w,16},TH().accent,TH().bg,uiLabel("Publisher fingerprint: %s"),fingerprint);
         text(135,"Confirm the fingerprint with your OS update publisher.");
     } else if (page == Page::Available) {
-        tft.setCursor(20, 88); tft.printf(uiLabel("Freslest OS %s is available."), offer.version);
-        tft.setCursor(20, 106); tft.printf(uiLabel("Publisher SHA-256: %s"), fingerprint);
-        text(122, trust.origin);
+        fmui::format({20,84,w,16},TH().text,TH().bg,uiLabel("Freslest OS %s is available."),offer.version);
+        fmui::format({20,103,w,16},TH().accent,TH().bg,uiLabel("Publisher SHA-256: %s"),fingerprint);
+        text(122,trust.origin);
     } else if (page == Page::Error) text(88, error);
     else text(88, "Check your trusted OS publisher for a signed release.");
 
     const int y = tft.height() - 60;
-    tft.fillRoundRect(20, y, 154, 27, 4, TH().selbg);
-    tft.setTextColor(TH().text, TH().selbg);
-    tft.setCursor(30, y + 9);
-    tft.print(uiLabel(page == Page::ConfirmKey ? "Trust publisher" : page == Page::Available ? "Install and restart" : "Check for updates"));
-    if(page!=Page::ConfirmKey){
-        tft.setCursor(184,y+9);tft.setTextColor(TH().text,TH().bg);tft.print(uiLabel("FIRE: Publisher"));
-    }
+    fmui::button({20,y,154,27},uiLabel(page==Page::ConfirmKey?"Trust publisher":page==Page::Available?"Install and restart":"Check for updates"),true);
+    if(page!=Page::ConfirmKey)fmui::button({178,y,125,27},uiLabel("FIRE: Publisher"));
 }
 
 void start(bool installing, bool pairing=false) {

@@ -4,6 +4,7 @@
 #include "gfx.h"
 #include "src/freslest/apps.h"
 #include "input.h"
+#include "src/freslest/fmui_controls.h"
 // ================= WIFI =================
 static const char* ssid = "FRESLEST_CAM";
 static const char* password = "12345678";
@@ -51,25 +52,21 @@ static bool uiDrawn = false;
 // ================= UI =================
 static void cameraDrawStatus(const char* line1, const char* line2 = nullptr)
 {
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextSize(1);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setCursor(10, 10);
-  tft.print(line1);
-  if (line2)
-  {
-    tft.setCursor(10, 30);
-    tft.print(line2);
-  }
+  int w=tft.width(),y=tft.height()/2-49;
+  tft.fillScreen(TH().bg);
+  fmui::panel({12,y,w-24,98},TH().panel);
+  fmui::symbol(26,y+10,fmui::Camera,TH().accent,TH().panel);
+  fmui::label({58,y+8,w-84,28},"Wi-Fi Camera",TH().accent,TH().panel);
+  fmui::label({26,y+40,w-52,22},line1,TH().text,TH().panel);
+  if(line2)fmui::label({26,y+65,w-52,22},line2,TH().dim,TH().panel);
 }
 
 static void cameraDrawBar()
 {
-  tft.fillRect(0,tft.height()-25,tft.width(),25,TFT_DARKGREY);
-  tft.setTextSize(1);
-  tft.setTextColor(TFT_WHITE, TFT_DARKGREY);
-  tft.setCursor(10,tft.height()-20);
-  tft.print("WIFI CAMERA");
+  int y=tft.height()-25,w=tft.width();
+  tft.fillRect(0,y,w,25,TH().panel);
+  fmui::label({12,y,w-94,25},"Wi-Fi Camera",TH().text,TH().panel);
+  fmui::label({w-82,y,70,25},"BACK",TH().accent,TH().panel,fmui::Right);
 }
 
 // ================= RESET HELPERS =================

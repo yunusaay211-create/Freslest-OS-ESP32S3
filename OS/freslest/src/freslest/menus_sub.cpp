@@ -5,6 +5,7 @@
 #include "ui_layout.h"
 #include "../../gfx.h"
 #include "settings.h"
+#include "fmui_controls.h"
 
 // ===== Apps menu =====
 static const char* APPS_ITEMS[] = { "Calculator", "Note", "Paint", "Clock", "Camera", "Files", "Browser", "Settings", "Fres3Party", "Installed Apps", "Wi-Fi Update" };
@@ -17,11 +18,11 @@ static void appsScroll(){if(appsIndex<appsTop)appsTop=appsIndex;if(appsIndex>=ap
 static void drawAppsRow(int i,bool selected){
  if(i<appsTop||i>=appsTop+appsVisible())return;
  int w=tft.width(),row=uiMenuRowHeight(w,34),x=uiMenuLeft(w),y=uiMenuTop(w,54)+(i-appsTop)*row;
- int box=uiCompact(w)?row-2:30;
- tft.fillRect(x-2,y-2,w-2*x+4,row,TH().bg);
- if(selected){tft.fillRoundRect(x,y,w-2*x,box,6,TH().selbg);tft.drawRoundRect(x,y,w-2*x,box,6,TH().accent);}
- tft.setTextColor(selected?TH().text:TH().dim,selected?TH().selbg:TH().bg);tft.setTextSize(2);
- tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,8));tft.print(selected?"> ":"  ");tft.print(uiLabel(APPS_ITEMS[i]));
+ using Icon=fmui::RowIcon;
+ static constexpr Icon icons[]={Icon::Calculator,Icon::Note,Icon::Paint,Icon::Clock,Icon::Camera,
+                                Icon::Files,Icon::Browser,Icon::Settings,Icon::Party,Icon::Apps,Icon::Update};
+ static_assert(sizeof(icons)/sizeof(*icons)==APPS_COUNT);
+ fmui::row({x,y,w-2*x,row-3},uiLabel(APPS_ITEMS[i]),selected,nullptr,icons[i]);
 }
 
 void drawAppsMenuFull() {

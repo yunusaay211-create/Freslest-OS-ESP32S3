@@ -2,9 +2,9 @@
 #include "../../gfx.h"
 #include "../../input.h"
 #include "../../usb_input.h"
-#include "settings_canvas.h"
 #include "apps.h"
 #include "settings.h"
+#include "settings_canvas.h"
 #include "text_entry.h"
 #include "power_recovery.h"
 #include <WebServer.h>
@@ -134,35 +134,24 @@ void drawMain() {
   drawHeader("Wi-Fi");
   clearBody();
   drawFooter("UP/DOWN Select OK Open", "BACK Settings");
-  settingTextSize(1);
   bool connected=WiFi.status()==WL_CONNECTED;
-  uint16_t badge=connected?0x22e8:TH().panel;
-  settingFillRoundRect(18,47,444,27,5,badge);
-  tft.setTextColor(connected?0xffff:TH().text,badge);settingCursor(27,52);
-  if(connected){
-    tft.printf(settingCompact()?"%.13s   %s   %ld dBm":"%.30s   %s   %ld dBm",
-               WiFi.SSID().c_str(),WiFi.localIP().toString().c_str(),long(WiFi.RSSI()));
-  }else tft.print(uiLabel(wifiEnabled?"Wi-Fi on   No connection":"Wi-Fi off"));
+  char status[88];
+  if(connected)snprintf(status,sizeof(status),settingCompact()?"%.13s   %s   %ld dBm":"%.30s   %s   %ld dBm",
+                        WiFi.SSID().c_str(),WiFi.localIP().toString().c_str(),long(WiFi.RSSI()));
+  else snprintf(status,sizeof(status),"%s",uiLabel(wifiEnabled?"Wi-Fi on   No connection":"Wi-Fi off"));
+  auto badge=settingBox(18,47,444,27);
+  fmui::panel(badge,TH().selbg);
+  fmui::mono(fmui::inset(badge,7),status,TH().text,TH().selbg);
   const char *names[] = {"Wi-Fi:", "Available networks",
                          "Connect saved network", "Add network manually",
                          "Phone setup portal:"};
   for (int i = 0; i < 5; i++) {
     int y = 78 + i * 34;
-    bool sel = i == row;
-    settingFillRoundRect(18, y, 444, 30, 5, sel ? TH().selbg : TH().panel);
-    tft.setTextColor(TH().text, sel ? TH().selbg : TH().panel);
-    settingCursor(28, y + 10);
-    tft.print(uiLabel(names[i]));
-    if (i == 0)
-      tft.print(uiLabel(wifiEnabled ? " ON" : " OFF"));
-    if (i == 4)
-      tft.print(uiLabel(portalOn ? " ON (192.168.4.1)" : " OFF"));
+    const char *value=i==0?uiLabel(wifiEnabled?" ON":" OFF"):i==4?uiLabel(portalOn?" ON (192.168.4.1)":" OFF"):nullptr;
+    fmui::row(settingBox(18,y,444,30),uiLabel(names[i]),i==row,value);
   }
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(20, 258);
-  tft.printf("%.48s",uiLabel(wifiMessage));
-  settingCursor(20, 279);
-  tft.print(uiLabel("Wi-Fi stays connected when you leave this page."));
+  settingHint(256,uiLabel(wifiMessage));
+  settingHint(276,uiLabel("Wi-Fi stays connected when you leave this page."));
 }
 void drawNetworks() {
   gfxSetCompactUi(true);
@@ -170,35 +159,22 @@ void drawNetworks() {
   drawHeader("Available networks");
   clearBody();
   drawFooter("UP/DOWN Select OK Join", "FIRE Scan BACK Exit");
-  settingTextSize(1);
-  tft.setTextColor(TH().text, TH().bg);
-  settingCursor(20, 54);
-  if (scanning) {
-    tft.print(uiLabel("Scanning... existing Wi-Fi stays on."));
+  if(scanning || networkCount<=0){
+    settingHint(64,scanning?uiLabel("Scanning... existing Wi-Fi stays on."):"No networks found. FIRE retries; BACK returns.");
     return;
   }
-  if (networkCount <= 0) {
-    tft.print("No networks found. FIRE retries; BACK returns.");
-    return;
-  }
+  char status[64];
+  snprintf(status,sizeof(status),"%d networks. OK Join / BACK Return",networkCount);
+  settingHint(53,status);
   if (networkRow < networkTop)
     networkTop = networkRow;
   if (networkRow >= networkTop + 6)
     networkTop = networkRow - 5;
   for (int n = networkTop; n < networkCount && n < networkTop + 6; n++) {
     int y = 78 + (n - networkTop) * 32;
-    bool sel = n == networkRow;
-    settingFillRoundRect(18, y, 444, 29, 5, sel ? TH().selbg : TH().panel);
-    tft.setTextColor(TH().text, sel ? TH().selbg : TH().panel);
-    settingCursor(28, y + 10);
-    tft.printf(settingCompact()?"%s %.24s %ld":"%s %.32s  %ld dBm",
-               WiFi.encryptionType(n) == WIFI_AUTH_OPEN ? "[Open]" : "[Lock]",
-               WiFi.SSID(n).c_str(), (long)WiFi.RSSI(n));
+    snprintf(status,sizeof(status),"%s   %ld dBm",WiFi.encryptionType(n)==WIFI_AUTH_OPEN?"Open":"Lock",long(WiFi.RSSI(n)));
+    fmui::row(settingBox(18,y,444,29),WiFi.SSID(n).c_str(),n==networkRow,status);
   }
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(20, 279);
-  tft.printf(settingCompact()?"%d networks. OK Join / BACK Return":"%d networks. Password entry supports buttons and keyboards.",
-             networkCount);
 }
 void scanNetworks() {
   static uint32_t lastScan = 0;
