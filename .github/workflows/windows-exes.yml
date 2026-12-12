@@ -1,18 +1,6 @@
-name: Freslest 1.0 Windows EXEs
+name: Windows EXEs from existing payload (manual)
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'installer/**'
-      - 'viewer/**'
-      - 'tests/**'
-      - 'firmware-payload.zip'
-      - 'firmware-payload/**'
-      - 'build_windows.py'
-      - 'prepare_firmware.py'
-      - 'firmware_release.py'
-      - 'requirements-build.txt'
-      - '.github/workflows/windows-exes.yml'
 permissions:
   contents: read
 jobs:
