@@ -37,9 +37,12 @@ Başarılı işlem `dist/<sürüm>/` içinde tek bir ZIP, beş ham dosya ve `SHA
 
 Adresler Freslest A/B v2 düzeninde OS A için geçerlidir. `0x010000` OTA seçim verilerine ayrılmıştır. Bu üç imaj bir ilk kurulum için gerekli tüm içeriği sağlamaz. Yeni kartta tam kurucuyu, mevcut kartta uygun A/B güncellemesini kullan. Ham ZIP’i USB güncelleme menüsüne yükleme.
 
-## Yayımlama
+## Kaynak kodu ve teslim
 
-1. Çıktı dizininde `sha256sum -c SHA256SUMS.txt` ile dosyaları kontrol et. Kartta test yapmadıysan bunu sürüm notunda belirt.
-2. Yalnızca başarılı yerel derlemeden sonra ilgili kaynak değişikliklerini GitHub'a gönder. İlgili sürüm etiketini bu kaynak commit'ine bağla.
-3. Yeni GitHub Release'i önce taslak olarak oluştur. Yalnızca bu derlemenin yedi dosyasını yükle. Var olan bir sürümün dosyalarının üzerine yazma.
-4. Taslaktaki dosya listesini ve indirilen dosyaların SHA-256 özetlerini yerel çıktıyla karşılaştır. Hatalıysa taslağı yayımlama. Önizleme sürümlerini GitHub'da ön sürüm olarak işaretle.
+Geliştirme sırasında yalnızca başarılı yerel derlemenin ardından kaynak değişikliklerini GitHub'a gönder. Çıktı dizininde `sha256sum -c SHA256SUMS.txt` ile dosyaları doğrula. Doğrulanmış paketi, SHA-256 listesini ve kaynak commit'inin kimliğini kullanıcıya teslim et. Fiziksel kart testi yapılmadıysa bunu belirt.
+
+## Depo sahibinin yayın adımları
+
+Sürüm etiketini oluşturma, GitHub Release taslağını hazırlama, dosyaları yükleme ve yayımlama işlemleri depo sahibine aittir. Geliştirme süreci kaynak gönderimi ve yerel dosyaların teslimiyle tamamlanır.
+
+Depo sahibi sürüm etiketini doğrulanmış kaynak commit'ine bağlar. Taslağa aynı yerel derlemenin yedi dosyasını yükler ve indirilen dosyaların SHA-256 özetlerini yerel çıktıyla karşılaştırır. Eksik veya bozuk bir paketi yayımlamaz. Önizlemeleri GitHub'da ön sürüm olarak işaretler.
