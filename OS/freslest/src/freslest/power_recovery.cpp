@@ -374,7 +374,7 @@ bool freslestPowerExecute(bool sleep,bool resetPending){
   }
   if(sleep){
   // OK and BACK are RTC GPIOs on ESP32-S3. Restore their digital mode on wake.
-  constexpr uint64_t wake=(1ULL<<BTN_OK)|(1ULL<<BTN_BACK);
+  const uint64_t wake=(1ULL<<BTN_OK)|(1ULL<<BTN_BACK);
   const uint32_t waitStart=millis();
   while(digitalRead(BTN_OK)==LOW||digitalRead(BTN_BACK)==LOW){
     if(millis()-waitStart>=1800){idle.begin(now);return false;}

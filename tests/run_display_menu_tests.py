@@ -4,6 +4,7 @@ import os,subprocess,tempfile
 r=Path(__file__).resolve().parents[1];src=(r/'OS/freslest/src/freslest/settings_pages.cpp').read_text()
 pre=r'''
 #include <cassert>
+#include "fl_board.h"
 #include <cstring>
 #include <cstdint>
 #include <cstdio>
@@ -16,10 +17,8 @@ bool usbInputViewerMode(){return viewerRole;}
 bool usbInputSwitchViewer(bool on){if(!saveOk)return false;viewerRole=on;viewerSwitches++;return true;}
 static freslest_display_t active;
 static unsigned fit=90,fitSaves;
-static unsigned rawTests,invalidations,wiringSaves;
-static freslest_vga_wiring_t wiring=FRESLEST_VGA_DAC332;
-freslest_vga_wiring_t freslest_video_wiring(){return wiring;}
-bool freslest_video_save_wiring(freslest_vga_wiring_t v){++wiringSaves;if(saveOk)wiring=v;return saveOk;}
+static unsigned rawTests,invalidations;
+
 bool freslest_video_color_test(){++rawTests;return true;}
 void gfxInvalidate(){++invalidations;}
 unsigned freslest_video_fit(){return fit;}
@@ -63,17 +62,12 @@ int main(){assert(fmui::prepareAtlas());
  bLeft.edge=true;setDisplayLoop(0);edges();assert(fit==85&&displayChoice==4&&fitSaves==1&&!displayConfirm);
  saveOk=false;bRight.edge=true;setDisplayLoop(0);edges();assert(fit==85&&displaySaveError);
  saveOk=true;ok();assert(fit==90&&!displayConfirm);
- setDisplayEnter();choose(5);choose(5);assert(wiringChoice==FRESLEST_VGA_39_40_42&&wiringSaves==0);
- ok();assert(displayConfirm&&!wiringSaves);saveOk=false;ok();assert(displaySaveError&&wiringSaves==1&&restarts==2);
- saveOk=true;ok();assert(wiring==FRESLEST_VGA_39_40_42&&restarts==3&&saves==3);
- active=FRESLEST_DISPLAY_LCD;setDisplayEnter();choose(5);
- bLeft.edge=true;setDisplayLoop(0);edges();assert(wiringChoice==FRESLEST_VGA_DAC332);
- ok();ok();assert(wiring==FRESLEST_VGA_DAC332&&restarts==3&&saves==3);
+ static_assert(DisplayRows==5,"No wiring editor");
  puts("PASS: both LCD models listed; unavailable profile never falsely applied; LCD/VGA/Viewer switching, native/legacy bounds, TV size, NVS failure and restart");
 }
 '''
 if os.environ.get('FRESLEST_TEST_NATIVE_UI'):pre='#define FRESLEST_LCD_MODEL 9341\n'+pre.replace('int w=480;','int w=320;')
 with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'display.cpp';p.write_text(pre+src[src.index('// Compact settings adapter'):src.index('// ===== Settings menu =====')]+src[src.index('// ===== Display output ====='):]+test);exe=p.with_suffix('')
- subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(r/'OS/freslest/src/freslest'),'-I'+str(r/'shared_components/freslest_video/include'),str(p),str(r/'OS/freslest/src/freslest'/'fmui_atlas.cpp'),'-lz','-o',str(exe)],check=True)
+ subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(r/'common/board'),'-I'+str(r/'OS/freslest/src/freslest'),'-I'+str(r/'shared_components/freslest_video/include'),str(p),str(r/'OS/freslest/src/freslest'/'fmui_atlas.cpp'),'-lz','-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

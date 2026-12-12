@@ -21,7 +21,7 @@ class LGFX : public lgfx::LGFX_Device
   lgfx::Bus_SPI _bus;
 
 public:
-  LGFX(void)
+  void configureBus()
   {
     { // BUS
       auto cfg = _bus.config();
@@ -104,7 +104,7 @@ void gfxBegin()
   if(vga){if(!freslest_video_begin())Serial.println("E411: VGA unavailable; hold BACK during reset for LCD.");}
   else {
     // No LCD/touch writes may follow RGB-DMA initialization on shared pins.
-    _tft.init();_tft.setRotation(3);_tft.setColorDepth(16);
+    _tft.configureBus();_tft.init();_tft.setRotation(3);_tft.setColorDepth(16);
     _tft.setSwapBytes(false); // sprite storage is already wire-order RGB565
   }
   frame.setPsram(true);frame.setColorDepth(16);

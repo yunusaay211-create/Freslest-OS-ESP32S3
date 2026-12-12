@@ -206,9 +206,10 @@ int  __settingsCount() { return SET_COUNT; }
 static void drawSoundDiagnostics() {
   auto area=settingBox(18,222,444,66);
   fmui::panel(area,TH().panel);
+  if(!FL_HAS(DF)){fmui::mono(area,"DFPlayer disabled in Installer",TH().text,TH().panel);return;}
   AudioDiagnostics d=audioGetDiagnostics();
   char line[88];
-  snprintf(line,sizeof(line),"UART1 TX18 RX17 9600 | TX:%lu RX:%lu",(unsigned long)d.txPackets,(unsigned long)d.rxPackets);
+  snprintf(line,sizeof(line),"UART1 TX%d RX%d 9600 | TX:%lu RX:%lu",FL_PIN(TX),FL_PIN(RX),(unsigned long)d.txPackets,(unsigned long)d.rxPackets);
   fmui::mono(settingBox(28,225,424,18),line,TH().dim,TH().panel);
   if(!d.ready)snprintf(line,sizeof(line),"%s",uiLabel("Initializing DFPlayer / SD card..."));
   else if(d.replySeen)snprintf(line,sizeof(line),"Module replied | SD:%s | files:%u",d.cardKnown?(d.cardPresent?"OK":"absent"):"unknown",d.fileCount);
@@ -265,13 +266,7 @@ void setBtExit() {
 
 // ===== Display output =====
 static int displayChoice=0;
-static freslest_vga_wiring_t wiringChoice;
-static const char *const wiringLabels[]={
- "VGA DAC: RGB332 (8 pins)", "VGA RGB: R39 G40 B42",
- "VGA RGB: R39 G2 B8", "VGA DAC: RGB331 (BL off)"
-};
-static_assert(sizeof(wiringLabels)/sizeof(wiringLabels[0])==FRESLEST_VGA_WIRING_COUNT);
-static constexpr int DisplayRows=6, DisplayStep=26;
+static constexpr int DisplayRows=5, DisplayStep=26;
 static bool displayConfirm=false,displaySaveError=false,displayProfileHint=false;
 #if FRESLEST_LCD_MODEL == 9341
 static constexpr int loadedLcd=1;
@@ -283,24 +278,20 @@ static void drawDisplayPage(){
  drawFooter(displayConfirm?"OK Restart + apply":"UP/DOWN Select  OK Apply",freslest_video_output()==FRESLEST_DISPLAY_VGA?"FIRE Raw color test | BACK Cancel":"BACK Cancel");
  char fitLabel[32];snprintf(fitLabel,sizeof(fitLabel),uiLabel("VGA size: %u%%"),freslest_video_fit());
  const char* names[]={"ILI9488 LCD (480x320)","ILI9341 LCD (320x240)",
-  "VGA (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel,wiringLabels[wiringChoice]};
+  "VGA (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel};
  for(int i=0;i<DisplayRows;i++)
    fmui::row(settingBox(20,58+i*DisplayStep,440,DisplayStep-2),uiLabel(names[i]),i==displayChoice,i==loadedLcd?uiLabel(" [loaded]"):nullptr);
- if(displayProfileHint)settingHint(216,displayChoice==1?"Installer > Screens > ILI9341":"Installer > Screens > ILI9488");
- else settingHint(216,uiLabel(displayChoice==5?"LEFT/RIGHT or tap row: wiring":displayChoice==4?"LEFT/RIGHT: VGA size 80-100%":"BACK+RESET: loaded LCD | OK apply"));
+ if(displayProfileHint)settingHint(216,"Use Installer to enable this display.");
+ else settingHint(216,uiLabel(displayChoice==4?"LEFT/RIGHT: VGA size 80-100%":"BACK+RESET: loaded LCD | OK apply"));
  fmui::button(settingBox(20,236,440,34),uiLabel(displayProfileHint?"Install matching OS + Doom profile.":displayConfirm?"Save selection? OK confirms.":"OK Apply / Open selected display settings"),displayConfirm);
  if(displaySaveError)settingHint(276,"Save failed. Output has not changed.");
 }
-void setDisplayEnter(){wiringChoice=freslest_video_wiring();displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
+void setDisplayEnter(){displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
 static void changeVgaFit(int step){
  int fit=(int)freslest_video_fit()+step;
  if(fit<80)fit=100;
  if(fit>100)fit=80;
  displayConfirm=false;displaySaveError=!freslest_video_save_fit((unsigned)fit);drawDisplayPage();
-}
-static void changeVgaWiring(int step){
- wiringChoice=(freslest_vga_wiring_t)((wiringChoice+step+FRESLEST_VGA_WIRING_COUNT)%FRESLEST_VGA_WIRING_COUNT);
- displayConfirm=displaySaveError=false;drawDisplayPage();
 }
 void setDisplayLoop(uint32_t now){
  (void)now;
@@ -309,12 +300,10 @@ void setDisplayLoop(uint32_t now){
  }
  if(settingHit(20,58,440,DisplayRows*DisplayStep)){
   int row=(settingPointerY()-58)/DisplayStep;
-  if(row==5 && displayChoice==5){changeVgaWiring(1);return;}
   displayChoice=row;
   displayConfirm=false;displaySaveError=false;displayProfileHint=false;
   drawDisplayPage();return;
  }
- if(displayChoice==5&&(bLeft.pressed()||bRight.pressed())){changeVgaWiring(bLeft.pressed()?-1:1);return;}
  if(displayChoice==4&&(bLeft.pressed()||bRight.pressed())){changeVgaFit(bLeft.pressed()?-5:5);return;}
  if(bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed()){
   int step=(bUp.pressed()||bLeft.pressed())?-1:1;
@@ -323,16 +312,12 @@ void setDisplayLoop(uint32_t now){
  if(settingHit(20,236,440,34))bOk.pressedEdge=true;
  if(!bOk.pressed())return;
  if(displayChoice==4){changeVgaFit(5);return;}
- if(displayChoice==5 && wiringChoice==freslest_video_wiring()){changeVgaWiring(1);return;}
- if(displayChoice<2&&displayChoice!=loadedLcd){displayProfileHint=true;displayConfirm=false;drawDisplayPage();return;}
+ if((displayChoice<2&&(displayChoice!=loadedLcd||!FL_HAS(LCD)))||(displayChoice==2&&!FL_HAS(VGA))){displayProfileHint=true;displayConfirm=false;drawDisplayPage();return;}
  freslest_display_t selected=displayChoice==2?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;
  if(displayChoice<3&&selected==freslest_video_output()){enterApp(APP_SETTINGS);return;}
  if(!displayConfirm){displayConfirm=true;drawDisplayPage();return;}
  if(displayChoice==3){if(!usbInputSwitchViewer(!usbInputViewerMode())){displaySaveError=true;drawDisplayPage();}return;}
- if(displayChoice==5){
-  if(!freslest_video_save_wiring(wiringChoice)){displaySaveError=true;drawDisplayPage();return;}
-  if(freslest_video_output()==FRESLEST_DISPLAY_LCD){enterApp(APP_SETTINGS);return;}
- }else if(!freslest_video_save_output(selected)){displaySaveError=true;drawDisplayPage();return;}
+ if(!freslest_video_save_output(selected)){displaySaveError=true;drawDisplayPage();return;}
  audioStop();tft.fillScreen(0);drawHeader("Restarting display...");gfxPresent();delay(300);ESP.restart();
 }
 

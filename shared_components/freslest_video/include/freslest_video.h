@@ -18,7 +18,6 @@ typedef enum {
     FRESLEST_VGA_DAC331, FRESLEST_VGA_WIRING_COUNT
 } freslest_vga_wiring_t;
 freslest_vga_wiring_t freslest_video_wiring(void);
-bool freslest_video_save_wiring(freslest_vga_wiring_t wiring);
 bool freslest_video_begin(void);
 // Direct physical RGB332 test, ten seconds or BACK; no palette or NVS writes.
 bool freslest_video_color_test(void);

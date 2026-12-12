@@ -55,21 +55,22 @@ bool freslest_video_save_output(freslest_display_t value){
 }
 freslest_display_t freslest_video_boot_output(void){
  if(boot_read)return output;
- boot_read=true;wiring=FRESLEST_VGA_DAC332;uint8_t value=0;nvs_handle_t n;
+ boot_read=true;wiring=(freslest_vga_wiring_t)fl_board()->wiring;uint8_t value=fl_board()->primary;nvs_handle_t n;
  if(nvs_open("fl_video",NVS_READONLY,&n)==ESP_OK){
-  nvs_get_u8(n,"output_v2",&value);
-  wiring=vga_read_wiring(n);
+  video_read_output(n,&value);
   uint8_t fit=90;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
   nvs_close(n);
  }
 #if FRESLEST_VGA_PRESET_ID != 0
  puts(VGA_PRESET_MARKER);
- value=FRESLEST_DISPLAY_VGA;
+ if(!fl_board()->install_id)value=FRESLEST_DISPLAY_VGA;
 #endif
- gpio_config_t c={.pin_bit_mask=1ULL<<16,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
+ gpio_config_t c={.pin_bit_mask=1ULL<<FL_PIN(BACK),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&c);vTaskDelay(pdMS_TO_TICKS(5));
  // Doom's VGA profile and BACK recovery are runtime choices, never OS NVS writes.
- if(!gpio_get_level(16))value=FRESLEST_DISPLAY_LCD;
+ if(!gpio_get_level(FL_PIN(BACK)))value=FRESLEST_DISPLAY_LCD;
+ if(!FL_HAS(LCD))value=FRESLEST_DISPLAY_VGA;
+ if(!FL_HAS(VGA))value=FRESLEST_DISPLAY_LCD;
  output=value==FRESLEST_DISPLAY_VGA?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;return output;
 }
 freslest_display_t freslest_video_output(void){return output;}
@@ -88,13 +89,13 @@ static bool IRAM_ATTR on_frame(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_
 bool freslest_video_begin(void){
  if(freslest_video_boot_output()!=FRESLEST_DISPLAY_VGA)return true;
  if(started)return true;
- const int8_t *pins=vga_data_pins[wiring];
- vga_park_tft(pins);
+ const int8_t *pins=&fl_board()->gpio[FP_D0];
+ vga_park_tft();
  // One raw RGB332 value per DMA word; the upper eight data lines are unused.
  // This is a literal digital stream, not an RGB565 conversion.
  esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=16;c.bits_per_pixel=16;c.num_fbs=2;c.bounce_buffer_size_px=VGA_WIDTH*20;
  c.dma_burst_size=64;
- c.hsync_gpio_num=47;c.vsync_gpio_num=48;c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
+ c.hsync_gpio_num=FL_PIN(HS);c.vsync_gpio_num=FL_PIN(VS);c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
  for(int i=0;i<16;++i)c.data_gpio_nums[i]=-1;
  for(int i=0;i<8;i++)c.data_gpio_nums[i]=pins[i];
  c.timings.pclk_hz=FRESLEST_VGA_PCLK_HZ;c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
@@ -119,9 +120,9 @@ bool freslest_video_begin(void){
  puts("FRESLEST_VGA:RAW332_C4_READY");
  puts("DOOM_VGA:NATIVE_RGB332_WORDS");
  // The same diagnostic is available in OS and Doom before any app palette.
- gpio_config_t keys={.pin_bit_mask=1ULL<<7,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
+ gpio_config_t keys={.pin_bit_mask=1ULL<<FL_PIN(RIGHT),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&keys);
- if(!gpio_get_level(7))freslest_video_color_test();
+ if(!gpio_get_level(FL_PIN(RIGHT)))freslest_video_color_test();
  ESP_LOGW("video","DOOM_VGA:PRIVATE_320x240 RGB332 640x480 59.94 Hz, PCLK %u Hz, wiring %d",(unsigned)FRESLEST_VGA_PCLK_HZ,(int)wiring);return true;
 fail:
  if(panel){esp_lcd_panel_del(panel);panel=NULL;}fb[0]=fb[1]=NULL;pending=false;
@@ -177,7 +178,7 @@ bool freslest_video_color_test(void){
  freslest_video_diagnostics();
  puts("FRESLEST_VGA:RAW332_C4 white yellow cyan green magenta red blue black; ramps R G B gray; bits D0..D7");
  int64_t deadline=esp_timer_get_time()+10000000;
- while(esp_timer_get_time()<deadline&&gpio_get_level(16))vTaskDelay(pdMS_TO_TICKS(20));
+ while(esp_timer_get_time()<deadline&&gpio_get_level(FL_PIN(BACK)))vTaskDelay(pdMS_TO_TICKS(20));
  return true;
 }
 static bool submit(const void *src,int w,int h,const uint32_t *pal,bool swap,bool cursor,int x,int y){
@@ -199,13 +200,13 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
  (void)doom_vga_try_present(indices,cursor,x,y);
 }
 void freslest_video_diagnostics(void){
- ESP_LOGW("video","output=%s RGB332 PCLK=25.175MHz 640x480 59.94Hz started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=47 V=48",
+ ESP_LOGW("video","output=%s RGB332 PCLK=25.175MHz 640x480 59.94Hz started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
  output==FRESLEST_DISPLAY_LCD?"LCD":"VGA",started,(unsigned long)vsyncs,(unsigned long)presentations,
- (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring);
+ (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS));
 #ifdef ESP_PLATFORM
  if(started){
-  const int8_t *pins=vga_data_pins[wiring];
-  uint64_t mask=(1ULL<<47)|(1ULL<<48);
+  const int8_t *pins=&fl_board()->gpio[FP_D0];
+  uint64_t mask=(1ULL<<FL_PIN(HS))|(1ULL<<FL_PIN(VS));
   for(unsigned bit=0;bit<8;++bit){
    int pin=pins[bit];if(pin<0)continue;mask|=1ULL<<pin;
    printf("VGA ROUTE: D%u GPIO%d signal=%u expected=%u invert=%u\n",bit,pin,

@@ -5,6 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'installer'))
 import build_windows
 from payload import ITEMS,DISPLAY_MODELS
+from board_config import SECTOR
 from release_version import OS_VERSION
 class PackagedReleaseVersionTests(unittest.TestCase):
  def test_old_profile_cannot_be_packaged_as_current_release(self):
@@ -18,6 +19,8 @@ class PackagedReleaseVersionTests(unittest.TestCase):
       data[0x20:0x24]=b'\x32\x54\xcd\xab'
       data[0x30:0x50]=OS_VERSION.encode().ljust(32,b'\0')
      if name in ('freslest_os_s3.bin','freslest_doom_s3.bin'):data+={'ili9488':b'FRESLEST_LCD:ILI9488','ili9341':b'FRESLEST_LCD:ILI9341','vga':b'FRESLEST_LCD:ILI9341 FRESLEST_VIDEO:VGA25175_25175000'}[model]
+     if name=='partition-table.bin':data=bytearray(SECTOR)
+     if name.endswith('s3.bin'):data+=b'fl_board\0'
      (p/name).write_bytes(data);manifest['firmware/'+name]=hashlib.sha256(data).hexdigest()
     (p/'SHA256.json').write_text(json.dumps(manifest))
    build_windows.verify_display_firmware(root)

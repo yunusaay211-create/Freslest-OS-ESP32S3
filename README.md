@@ -4,6 +4,8 @@ FMUI brings the windowed desktop to VGA (640×480), ILI9488 (480×320) and ILI93
 
 For a new board, extract the Windows x64 installer ZIP and run **Freslest Installer.exe**. Full installation writes the internal filesystem. For an existing A/B v2 device, the USB bundle includes separate OS and Doom updates for both internal displays and VGA. Open **Games → Doom → Start Doom** to play on the selected output. [Installation and profile guide](docs/FMUI_FRES3PARTY_1_5_TR.md)
 
+**Changing GPIO wiring** requires a full installation. Select the display, open **Custom**, review the groups and confirm the wiring before selecting a COM port. Use **VGA → RGB111 · 39 / 40 / 42** for the three-wire adapter. Regular profiles use the original wiring. USB and Wi-Fi updates preserve the installed map. Read the [Installer and recovery guide](docs/INSTALLER_GPIO_TR.md) before upgrading an existing custom VGA setup.
+
 ## Manager & CoreBoost
 
 Open **Manager** from the desktop or Start menu. CoreBoost 1.0 starts at boot. Automatic is the default profile. Manager shows per-core load, internal RAM, PSRAM and task diagnostics. The same window opens 3D Testing and Button Tester. [Release notes, build results and board tests (Türkçe)](docs/MANAGER_COREBOOST_TR.md)
@@ -14,7 +16,7 @@ Open **Manager** from the desktop or Start menu. CoreBoost 1.0 starts at boot. A
 - **Fres3Party.** Browse and publish signed application cards in the public store. Use Wi-Fi on the device, or open **Fres3Party → USB → Enable USB transfer** and choose **Connect device** on the website. The installer offers the compatible volumes with enough free space. [Public store](https://fres3party.cladthrush8.chatgpt.site/)
 - **Bluetooth.** BLE stores HID maps and bond-list buffers in PSRAM and checks the remaining internal RAM before pairing. It waits for 2,500 KiB of free PSRAM at startup and reconnects to remembered keyboards and mice.
 - **Doom saves.** The Doom launcher exports verified `.dsg` saves to an SD card, USB drive or a PC over native USB. The original saves stay available in Doom.
-- **Wi-Fi Update.** Open **Wi-Fi Update**, press **FIRE** and pair a trusted OS publisher to check for signed OS images. An optional Pi on a second routed network can mirror the signed release with `mirror-os`. After confirmation, the device verifies the image and writes it to the inactive OS slot for a trial boot.
+- **Wi-Fi Update.** Freslest OS 1.5.3 checks the signed update channel on the desktop after Wi-Fi and time sync. No pairing code is required. The card downloads and stages an OS image only after you choose **Update**. Previously paired 1.5.2 clients can still check for updates.
 - **Display and input.** VGA frame submission handles delayed DMA without blocking the shell. USB Boot HID releases held keyboard and mouse input on disconnect.
 
 ## Earlier 1.5 downloads

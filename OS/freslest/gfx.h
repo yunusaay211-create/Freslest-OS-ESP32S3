@@ -3,16 +3,15 @@
 #include <LovyanGFX.hpp>
 #include "lcd_profile.h"
 
-// ===== PINS =====
-static constexpr int PIN_TFT_MOSI = 11;   // Shared with SD DI.
-static constexpr int PIN_TFT_SCK  = 12;   // Shared with SD CLK.
-static constexpr int PIN_TFT_CS   = 10;
-static constexpr int PIN_TFT_DC   = 9;
-static constexpr int PIN_TFT_RST  = 8;
-static constexpr int PIN_TFT_BL   = 41;   // BL via MOSFET (PWM on GPIO)
-static constexpr int PIN_SD_MISO  = 46;   // SD DO. The TFT remains write-only.
-static constexpr int PIN_SD_CS    = 0;
-
+#include "../../common/board/fl_board.h"
+#define PIN_TFT_MOSI FL_PIN(MOSI)
+#define PIN_TFT_SCK  FL_PIN(SCK)
+#define PIN_TFT_CS   FL_PIN(TFT_CS)
+#define PIN_TFT_DC   FL_PIN(DC)
+#define PIN_TFT_RST  FL_PIN(RST)
+#define PIN_TFT_BL   FL_PIN(BL)
+#define PIN_SD_MISO  FL_PIN(MISO)
+#define PIN_SD_CS    FL_PIN(SD_CS)
 
 // ===== PERF =====
 static constexpr uint32_t SPI_FREQ_WRITE = 27000000; // safer for full-screen line writes

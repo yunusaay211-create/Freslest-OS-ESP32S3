@@ -26,7 +26,7 @@ struct String {std::string s;String(const char*p=""):s(p){}String(std::string p)
  String&operator+=(char c){s+=c;return *this;}String operator+(const String&o)const{return String(s+o.s);}String operator+(const char*p)const{return String(s+p);}
 };
 struct Theme{unsigned bg=0,panel=1,selbg=2,accent=3,dim=4,text=5;};Theme&TH(){static Theme t;return t;}
-struct Screen{bool full=false;int imageX=-1,imageY=-1;int w=320,x=0,y=0,size=1;int width(){return w;}int height(){return w==320?240:320;}
+struct Screen{bool full=false;int imageX=-1,imageY=-1;int w=320,x=0,y=0,size=1;int width(){return w;}int height(){return w==320?240:w==640?480:320;}
  void bounds(int a,int b,int ww,int hh){assert(a>=0&&a+ww<=w&&b>=(full?0:w==320?36:44)&&b+hh<=height()-(full?0:24));}
  void fillScreen(unsigned){}void startWrite(){}void endWrite(){}
  void pushImage(int a,int b,int w,int h,uint16_t*){bounds(a,b,w,h);imageX=a;imageY=b;}void fillRect(int x,int y,int w,int h,unsigned){bounds(x,y,w,h);}
@@ -131,6 +131,40 @@ int main(){
  minesEnter();mnFlag[1][1]=1;mnVal[3][2]=9;mnOpen[3][2]=1;mnDead=true;drawMines();
  tetrisEnter();tScore=123456;tDead=true;drawTetris();
  puts("PASS: Dino audio and restart, Snake length, 2048, Mines and Tetris FMUI bounds");
+}
+''')
+# Draw the real update offer, including maximum-length notes, in both
+# LCD sizes and a full-size VGA client. Screen.bounds excludes the bars.
+network=(a/'network_update.cpp').read_text()
+assert 'Page::Pair' not in network and 'Pair card' not in network
+for model in (9341,9488):
+ body='#define FRESLEST_LCD_MODEL '+str(model)+'\n'+r'''
+#include <atomic>
+#include "fmui_controls.h"
+enum class Page { Ready, Checking, Available, Installing, Error, Current };
+enum class Transfer { Download, Cancelled, Flash };
+Page page=Page::Available;
+std::atomic<Transfer> transfer{Transfer::Download};
+Transfer drawnTransfer;
+std::atomic<unsigned> percent;
+unsigned drawnPercent;
+const char *Profile="ili9341",*error="Update failed";
+struct Offer{const char *version="1.5.3";char notes[121];unsigned size=1768000;}offer;
+const Offer *esp_app_get_description(){return &offer;}
+''' + network[network.index('void text(int y,'):network.index('void start(bool installing')]
+ cases['ota'+str(model)]=(body,r'''
+int main(){
+ assert(fmui::prepareAtlas() && nativeApp(APP_NETWORK_UPDATE));
+ memset(offer.notes,'W',120);
+ for(int w:{320,480,640}){
+  tft.w=w;
+  for(Page v:{Page::Checking,Page::Installing,Page::Ready,Page::Available,Page::Current,Page::Error}){
+   page=v;draw();
+  }
+  assert(fmui::textWidth("FRESLEST OS 1.5.3")<w-40);
+  assert(fmui::textWidth("Güncelle")<w-46);
+ }
+ puts("PASS OTA card fits between the system bars");
 }
 ''')
 with tempfile.TemporaryDirectory() as d:

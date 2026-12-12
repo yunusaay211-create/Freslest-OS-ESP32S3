@@ -15,8 +15,6 @@ Button bUp, bDown, bLeft, bRight, bOk, bBack, bFire;
 
 namespace {
 constexpr uint32_t PRESS_MASK = 127u << 8;
-constexpr int pins[] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT,
-                        BTN_OK, BTN_BACK, BTN_FIRE};
 Button *const buttons[] = {&bUp, &bDown, &bLeft, &bRight, &bOk, &bBack, &bFire};
 ButtonSampler sampler;
 std::atomic<uint32_t> sampled{0}, gamePresses{0};
@@ -26,7 +24,7 @@ bool samplerStarted = false, gameInputReady = false;
 uint8_t physicalButtons() {
   uint8_t held = 0;
   for (unsigned i = 0; i < 7; ++i)
-    if (digitalRead(pins[i]) == LOW)
+    if (digitalRead(buttons[i]->pin) == LOW)
       held |= 1u << i;
   return held;
 }

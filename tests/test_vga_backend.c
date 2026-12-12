@@ -14,7 +14,8 @@ static void check_wiring(void){
  static uint16_t pixels[640*480];
  for(unsigned mode=0;mode<FRESLEST_VGA_WIRING_COUNT;++mode){
   reset();stored_v2=2;stored_wiring=-1;low_pins=0;stored_fit=100;
-  assert(freslest_video_save_wiring((freslest_vga_wiring_t)mode));
+  fixture.wiring=mode;
+  for(unsigned i=0;i<8;i++)fixture.gpio[FP_D0+i]=expected[mode][i];
   assert(freslest_video_begin()&&freslest_video_wiring()==(freslest_vga_wiring_t)mode);
   for(int bit=0;bit<8;++bit)assert(saved_config.data_gpio_nums[bit]==expected[mode][bit]);
   assert((low_pins&(1ULL<<41))!=0);
@@ -49,9 +50,9 @@ static void check_wiring(void){
   }
   esp_lcd_panel_del(panel);panel=NULL;fb[0]=fb[1]=NULL;started=false;
  }
- reset();stored_wiring=99;assert(!freslest_video_save_wiring((freslest_vga_wiring_t)99));
+ fixture=(fl_board_t)FL_BOARD_DEFAULT;reset();stored_wiring=99;
  freslest_video_boot_output();assert(freslest_video_wiring()==FRESLEST_VGA_DAC332);
- nvs_failure=3;assert(!freslest_video_save_wiring(FRESLEST_VGA_39_40_42));
+ // Legacy NVS can no longer override flash wiring.
  assert(stored_wiring==99&&freslest_video_wiring()==FRESLEST_VGA_DAC332);
 }
 int main(void){

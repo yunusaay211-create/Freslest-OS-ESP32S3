@@ -11,7 +11,7 @@
 #include <esp_timer.h>
 #include <freslest_video.h>
 
-static constexpr int DHT_PIN=38;
+#define DHT_PIN FL_PIN(DHT)
 static bool dhtStarted=false,dhtValid=false,ntpStarted=false;
 static uint32_t dhtStart=0,dhtLast=0,dhtGood=0;
 static float temperature=0,humidity=0;
@@ -64,7 +64,7 @@ void rtcSyncRequest() {
 }
 void systemStatusBegin() {
   setenv("TZ","TRT-3",1);tzset();
-  pinMode(DHT_PIN,INPUT_PULLUP);dhtLast=millis();
+  if(FL_HAS(DHT)){pinMode(DHT_PIN,INPUT_PULLUP);dhtLast=millis();}
   wifiManagerBegin();
 }
 void systemStatusUpdate(uint32_t now) {
@@ -72,6 +72,7 @@ void systemStatusUpdate(uint32_t now) {
   bool online=WiFi.status()==WL_CONNECTED;struct tm clock;
   if(online&&(!hadInternetLink||!ntpStarted||(!rtcGetLocal(clock)&&(uint32_t)(now-ntpAttemptAt)>=30000u)))rtcSyncRequest();
   hadInternetLink=online;
+  if(!FL_HAS(DHT))return;
   if(!dhtStarted&&now-dhtLast>=2100 && now-dhtLast>=boost::sensorInterval()) {
     pinMode(DHT_PIN,OUTPUT_OPEN_DRAIN);digitalWrite(DHT_PIN,LOW);
     dhtStart=now;dhtStarted=true;

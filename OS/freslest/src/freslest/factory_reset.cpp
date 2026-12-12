@@ -1,4 +1,5 @@
 #include "factory_reset.h"
+#include "fl_board.h"
 #include <cstdio>
 #include <cstring>
 #include <esp_flash.h>
@@ -31,7 +32,7 @@ constexpr const char *userNamespaces[] = {
     "nvs.net80211", "bt_config.conf", "fl_setup"
 };
 
-struct Targets { const esp_partition_t *files; const esp_partition_t *saves; };
+struct Targets { const esp_partition_t *files; const esp_partition_t *saves; const esp_partition_t *board; };
 
 const esp_partition_t *dataPartition(esp_partition_subtype_t subtype, const char *label, size_t address, size_t size) {
     const auto *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, subtype, label);
@@ -46,6 +47,11 @@ esp_err_t targets(Targets &out) {
         return ESP_ERR_INVALID_STATE;
     out.files = dataPartition(ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs", 0xdb0000, 0x50000);
     out.saves = dataPartition(static_cast<esp_partition_subtype_t>(0x40), "saves", 0xe00000, 0x200000);
+    // Earlier A/B v2 tables do not have this sector.
+    if (esp_partition_find_first(ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(FB_SUBTYPE), FB_NAME)) {
+        out.board = dataPartition(static_cast<esp_partition_subtype_t>(FB_SUBTYPE), FB_NAME, FB_ADDRESS, FB_SECTOR);
+        if (!out.board) return ESP_ERR_INVALID_STATE;
+    }
     return out.files && out.saves ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
@@ -186,6 +192,7 @@ esp_err_t factoryResetResume() {
         e = clearNamespace(name);
         if (e != ESP_OK) return e;
     }
+    if (t.board && (e = eraseAndVerify(t.board)) != ESP_OK) return e;
     e = mark(false);
     if (e == ESP_OK) esp_restart();
     return e;

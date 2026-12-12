@@ -6,6 +6,13 @@
 #include <assert.h>
 #include <stdarg.h>
 typedef int esp_err_t,nvs_handle_t;
+#define FL_BOARD_TEST 1
+#include "../../common/board/fl_board.h"
+static fl_board_t fixture=FL_BOARD_DEFAULT;
+const fl_board_t *fl_board(void){return &fixture;}
+static uint32_t display_id;
+static inline int nvs_get_u32(int h,const char *k,uint32_t *out){(void)h;assert(!strcmp(k,"display_id"));*out=display_id;return 0;}
+static inline int nvs_set_u32(int h,const char *k,uint32_t id){(void)h;assert(!strcmp(k,"display_id"));display_id=id;return 0;}
 #define ESP_OK 0
 #define ESP_FAIL -1
 #define IRAM_ATTR

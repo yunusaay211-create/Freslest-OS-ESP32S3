@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 from translations import translate
+from board_config import SECTOR
 
 DISPLAY_MODELS = {
     'ili9488': 'ILI9488 — 480×320',
@@ -53,6 +54,11 @@ def validated_payload(firmware_root, language='tr', display='ili9488', expected_
                        else firmware_matches_profile(data, display))
             if not matches:
                 raise RuntimeError(translate('wrong_display',language,display=DISPLAY_MODELS[display],name=name))
+        if expected_version and tuple(map(int,expected_version.split('.'))) >= (1,5,3):
+            if name=='partition-table.bin' and SECTOR not in (data[i:i+32] for i in range(0,len(data),32)):
+                raise RuntimeError('Missing fl_board partition')
+            if name in ('freslest_os_s3.bin','freslest_doom_s3.bin') and b'fl_board\0' not in data:
+                raise RuntimeError('Missing GPIO reader in '+name)
         if expected_version and name == 'freslest_os_s3.bin':
             version = data[0x30:0x50].split(b'\0', 1)[0]
             if data[0x20:0x24] != b'\x32\x54\xcd\xab' or version != expected_version.encode('ascii'):

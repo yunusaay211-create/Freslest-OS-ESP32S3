@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstring>
 #include <esp_app_desc.h>
+#include <mbedtls/md.h>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
@@ -32,15 +33,15 @@ constexpr const char *Profile = "ili9341";
 constexpr const char *Profile = "ili9488";
 #endif
 
-enum class Page { Ready, Checking, Available, Installing, Error, Pair, Current };
+enum class Page { Ready, Checking, Available, Installing, Error, Current };
 enum class Transfer { Download, Cancelled, Flash };
 Page page = Page::Ready;
 // Auto-discovery is restricted to the official HTTPS origin and the
 // pinned publisher. A manually configured legacy store cannot redirect OTA.
 constexpr char Origin[]="https://freslest-updates.cladthrush8.chatgpt.site";
 constexpr char PublisherKey[]="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELR/vsepmjVTyjgUT6B8u83em1MPpCQRySypcxrYr/S4eDK4WxSDDJg88YgoJATx0iXIQ4v4r0WZrd4K7/yg6AQ==";
-char cardId[25]{};
-bool needPair=false, noUpdate=false;
+bool silent=false, noUpdate=false;
+uint32_t nextCheck=0;
 frestore::OsUpdate offer;
 char fingerprint[17], error[96];
 std::atomic<Transfer> transfer{Transfer::Download};
@@ -63,7 +64,14 @@ bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &receiv
     ota::Proof proof{};
     if(WiFi.status()!=WL_CONNECTED || !ota::signRequest(url+sizeof(Origin)-1,time(nullptr),proof))
         return fail("Unable to sign the card request.");
-    memcpy(cardId,proof.id,sizeof(cardId));
+    // Bind this fresh device signature to the installed application build.
+    const auto *appInfo=esp_app_get_description();
+    uint8_t mac[32];
+    char buildProof[65];
+    if(mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+            appInfo->app_elf_sha256,32,reinterpret_cast<const uint8_t *>(proof.signature),128,mac))
+        return fail("Cannot verify firmware identity.");
+    ota::hex(mac,32,buildProof);
     esp_http_client_config_t config{};
     config.url = url;
     config.crt_bundle_attach = esp_crt_bundle_attach;
@@ -77,11 +85,13 @@ bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &receiv
     const bool headers=esp_http_client_set_header(client,"X-Freslest-Key",proof.key)==ESP_OK &&
         esp_http_client_set_header(client,"X-Freslest-Time",proof.timestamp)==ESP_OK &&
         esp_http_client_set_header(client,"X-Freslest-Nonce",proof.nonce)==ESP_OK &&
+        esp_http_client_set_header(client,"X-Freslest-OS",buildProof)==ESP_OK &&
+        esp_http_client_set_header(client,"X-Freslest-Version",appInfo->version)==ESP_OK &&
         esp_http_client_set_header(client,"X-Freslest-Proof",proof.signature)==ESP_OK;
     if (headers && esp_http_client_open(client, 0) == ESP_OK) {
         const int64_t bytes = esp_http_client_fetch_headers(client);
         const int status = esp_http_client_get_status_code(client);
-        if (status == 403) needPair=true;
+        if (status == 403) fail("Card access denied.");
         else if (status == 401) fail("Check the system clock and retry.");
         else if (status == 404 && !firmware) noUpdate=true;
         else if (status != 200) fail("Update server returned an error.");
@@ -169,6 +179,24 @@ void draw() {
     drawHeader("Wi-Fi Update");
     drawFooter(active() ? "Network update in progress" : "OK Select", "BACK Close / Cancel");
     int w=tft.width()-40;
+    if (page == Page::Available) {
+        // Keep the complete offer between header and footer on a 320x240 LCD.
+        char title[48];
+        snprintf(title,sizeof(title),"FRESLEST OS %s",offer.version);
+        fmui::label({20,46,w,22},title,TH().text,TH().bg,fmui::Center);
+#if FRESLEST_LCD_MODEL == 9341
+        const char *model="ILI9341 + VGA";
+#else
+        const char *model="ILI9488 + VGA";
+#endif
+        fmui::label({20,68,w,18},model,TH().accent,TH().bg,fmui::Center);
+        fmui::button({20,90,w,28},uiLabel("Update"),true);
+        fmui::label({20,123,w,18},uiLabel("Release notes"),TH().accent,TH().bg);
+        text(144,offer.notes[0]?offer.notes:"Signed system update",tft.height()-48);
+        fmui::format({20,tft.height()-46,w,20},TH().text,TH().bg,uiLabel("Installed %s  /  %u KiB"),
+                     esp_app_get_description()->version,unsigned((offer.size+1023)/1024));
+        return;
+    }
     fmui::panel({16,46,w+8,28},TH().panel);
     fmui::format({22,46,w-4,28},TH().accent,TH().panel,uiLabel("Installed OS: %s  |  Profile: %s"),esp_app_get_description()->version,Profile);
     if (active()) {
@@ -181,28 +209,16 @@ void draw() {
         fmui::format({20,140,w,20},TH().accent,TH().bg,"%u%%",unsigned(drawnPercent));
         return;
     }
-    if(page==Page::Pair) {
-        text(80,"Pair this card in Freslest OTA.");
-        char code[34];
-        snprintf(code,sizeof(code),"%.4s-%.4s-%.4s-%.4s-%.4s-%.4s",cardId,cardId+4,cardId+8,cardId+12,cardId+16,cardId+20);
-        fmui::panel({20,99,w,32},TH().selbg);
-        fmui::label({24,99,w-8,32},code,TH().accent,TH().selbg,fmui::Center);
-        text(141,"freslest-ota.cladthrush8.chatgpt.site");
-    } else if (page == Page::Available) {
-        fmui::format({20,84,w,16},TH().text,TH().bg,uiLabel("Freslest OS %s is available."),offer.version);
-        fmui::format({20,103,w,16},TH().accent,TH().bg,uiLabel("Publisher SHA-256: %s"),fingerprint);
-        text(122,"Freslest OTA");
-    } else if (page == Page::Error) text(88, error);
+    if (page == Page::Error) text(88, error);
     else if(page==Page::Current)text(88,"No newer signed version available.");
     else text(88,"Waiting for Wi-Fi and time sync.");
 
     const int y = tft.height() - 60;
-    fmui::button({20,y,154,27},uiLabel(page==Page::Available?"Install and restart":"Check for updates"),true);
-    if(cardId[0] && page!=Page::Pair)fmui::button({178,y,125,27},uiLabel("FIRE: Pair card"));
+    fmui::button({20,y,w,27},uiLabel("Check for updates"),true);
 }
 
-void start(bool installing) {
-    needPair=false;
+void start(bool installing, bool background=false) {
+    silent=background;
     noUpdate=false;
     struct tm clock{};
     if(!frestore::fingerprint(PublisherKey,fingerprint)){
@@ -224,12 +240,31 @@ void start(bool installing) {
             page = Page::Error;
         }
     }
-    draw();
+    if(!background)draw();
 }
 } // namespace
 
+void networkUpdatePoll() {
+    // Only the foreground button may request an image. While idle, fetch
+    // the signed manifest and refresh the card's last-seen time.
+    const uint32_t now=millis();
+    if(silent && active() && finished.load(std::memory_order_acquire)){
+        nextCheck=now+((succeeded || noUpdate)?600000u:60000u);
+        silent=false;
+        page=Page::Ready;
+    }
+    if(app!=APP_MENU || active())return;
+    if(WiFi.status()!=WL_CONNECTED){nextCheck=0;return;}
+    if(now<15000 || (nextCheck && int32_t(now-nextCheck)<0))return;
+    nextCheck=now+60000;
+    struct tm clock{};
+    if(rtcGetLocal(clock))start(false,true);
+}
+
 void networkUpdateEnter() {
+    silent=false;
     if(!active())start(false);
+    else draw();
 }
 
 void networkUpdateLoop() {
@@ -251,7 +286,7 @@ void networkUpdateLoop() {
             ESP.restart();
             return;
         }
-        page = needPair?Page::Pair:noUpdate?Page::Current:succeeded?Page::Available:Page::Error;
+        page = noUpdate?Page::Current:succeeded?Page::Available:Page::Error;
         draw();
         return;
     }
@@ -259,10 +294,8 @@ void networkUpdateLoop() {
         if (!desktopCloseModal()) enterApp(APP_APPS);
         return;
     }
-    if(cardId[0] && (bFire.pressed() || usbInputHit(178,tft.height()-60,125,27))){
-        page=Page::Pair;
-        draw();
-    } else if(bOk.pressed() || usbInputHit(20,tft.height()-60,154,27)){
+    const bool available=page==Page::Available;
+    if(bOk.pressed() || usbInputHit(20,available?90:tft.height()-60,tft.width()-40,available?28:27)){
         start(page==Page::Available);
     } else if(page==Page::Ready) {
         static uint32_t last=0;

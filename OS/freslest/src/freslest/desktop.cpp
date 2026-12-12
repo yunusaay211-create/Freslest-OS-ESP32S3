@@ -383,7 +383,7 @@ void wallpaper(){
     if(layout.vga()){
         int x=w/2+47,y=top+h/2;
         uint16_t bg=backgroundAt(x,y);
-        fmui::wordmark(static_cast<lgfx::LGFXBase&>(canvas),{x-77,y-26,155,30},fmui::FMUIMark,
+        fmui::text(static_cast<lgfx::LGFXBase&>(canvas),{x-77,y-26,155,30},"Freslest",
                        darkMode?fmui::rgb(0xd1e7ef):Dark,bg,fmui::Center);
         char version[48];snprintf(version,sizeof(version),"Freslest OS %s",esp_app_get_description()->version);
         caption({x-77,y+4,155,18},version,darkMode?fmui::rgb(0xb2cdd8):Dark,bg,fmui::Center);

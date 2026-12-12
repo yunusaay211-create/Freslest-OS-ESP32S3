@@ -149,6 +149,8 @@ bool parseOsUpdate(const char *data, size_t size, const char *key,
         text(doc, "version", parsed.version, sizeof(parsed.version)) && versionNumber(parsed.version, release) &&
         number(doc, "size", FRESLEST_OS_SLOT_SIZE, parsed.size) && parsed.size >= 288 &&
         hashField(doc, parsed.digest);
+    const char *notes=cJSON_GetStringValue(field(doc,"notes"));
+    if(notes && strlen(notes)<sizeof(parsed.notes)) strcpy(parsed.notes,notes);
     cJSON_Delete(doc);
     if (valid) update = parsed;
     return valid;

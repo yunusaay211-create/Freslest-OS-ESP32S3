@@ -29,12 +29,19 @@ OFFICIAL = {
     VIEWER: "4b20e6a50dc26478b34997a2f0ccb9949f9dbcc91cfa8c8f48fae25dd31173c6",
 }
 # The immediately prior FMUI package and its original Windows base share one runtime.
+OTA_INSTALLER_SHA = "f514dc96dd71a5a1f3871a0a913037c416a717f4e4ddbf21cfd9f8fe30155201"
 FMUI_INSTALLER_SHA = "34fb6c4d44dbba7607e49578a1094cd1054c264cbe6ed36b45b22bc28115342d"
 UPDATE = {"ili9488": "OS88.ZIP", "ili9341": "OS41.ZIP", "vga": "OSVGA.ZIP"}
 DOOM_UPDATE = {"ili9488": "DOOM88.ZIP", "ili9341": "DOOM41.ZIP", "vga": "DOOMVGA.ZIP"}
 SYSTEM_GUIDE = """Bu paket yerel olarak derlenen bir önizlemedir. Fiziksel kart testi bekliyor.
 Mevcut kartta önce dahili dosyaları ve oyun kayıtlarını yedekle. Tam kurulum LittleFS üzerine yazar.
-VGA adaptöründe R=GPIO39, G=GPIO40 ve B=GPIO42 kullanıyorsan Settings > Display / Ayarlar > Ekran bölümünün son satırını seç. Sol veya sağ ile VGA RGB: R39 G40 B42 ayarına gel. OK ile onaylayıp yeniden başlat. Üç renk hattı 8 renk verir. Sekiz hatlı RGB332 direnç ağında varsayılan DAC seçeneğini koru. Renk testi için VGA açıkken Ekran menüsünde FIRE tuşuna bas.
+GPIO pinleri yalnızca tam kurulumda değiştirilebilir. Önce ekranı seç. Varsayılan bağlantı için devam et.
+Üç renkli VGA bağlantın R=39, G=40, B=42 ise Özel > VGA > RGB111 · 39 / 40 / 42 seç.
+Sekiz veri hatlı RGB332 direnç ağı varsayılandır. Pinler ve uyarılar özette listelenir.
+Özel kurulumda LCD ve SD kart aynı SPI veri yolunu paylaşır. Kullanmadığın isteğe bağlı aygıtları kapatabilirsin.
+Yeniden başlatma, Deep Sleep ve OS güncellemesi pin kaydını değiştirmez. Fabrika sıfırlaması kaydı siler.
+Görüntü gelmezse BOOT düğmesini basılı tut, RESET'e basıp bırak ve BOOT'u bırak.
+USB ile varsayılan profili yeniden kur. Yeniden kurmadan önce bağlantıları varsayılan pinlere döndür.
 16 MiB toplam flash kapasitesidir. Dahili dosya alanı 320 KiB olarak ayrılır. SD kart ayrı gösterilir.
 Dil için Settings > Language veya Terminal'de lang tr ve lang en komutları kullanılabilir.
 Fabrika ayarlarına dönmek dahili uygulamaları, dosyaları, ayarları ve Doom kayıtlarını siler. Bu işlem güncelleme için gerekmez.
@@ -49,11 +56,10 @@ WINDOWS_GUIDE = f"""Freslest OS {OS_VERSION} · Windows x64
 3. COM portunu ve ekran profilini seç: ILI9488 (480 × 320), ILI9341 (320 × 240) veya VGA (640 × 480).
 4. Kart ve profil bilgilerini kontrol et. Yazma işlemini başlat, kurulum bitene kadar güç ve kabloyu koru.
 
-Games > Doom > Start Doom oyunu seçtiğin dahili ekran veya VGA çıkışında açar. Tam kurulum seçilen profilin yedi bölümünü yazar. Bunlara dahili dosya sistemi ve Doom imajı da dahildir. Mevcut A/B kurulumunda kişisel dosyalar ve uygulamalar için ayrı USB Updates paketini kullan. USB Viewer isteğe bağlıdır. SD Sound Install ayrı bir işlemdir.
+Games > Doom > Start Doom oyunu seçtiğin dahili ekran veya VGA çıkışında açar. Tam kurulum seçilen profilin yedi bölümünü ve donanım kaydını yazar. Bunlara dahili dosya sistemi ve Doom imajı da dahildir. Mevcut A/B kurulumunda kişisel dosyalar ve uygulamalar için ayrı USB Updates paketini kullan. USB Viewer isteğe bağlıdır. SD Sound Install ayrı bir işlemdir.
 
-Wi-Fi ile OS güncelleme sayfası: https://freslest-updates.cladthrush8.chatgpt.site/
-Fres3Party: https://fres3party.cladthrush8.chatgpt.site/
-Wi-Fi ile mağazayı doğrudan cihazda açabilirsin. PC'den mağaza bağlantısı için Fres3Party > USB > Enable USB transfer yolunu seç; kart yeniden başladıktan sonra native USB/OTG portunu ve sitedeki Connect device düğmesini kullan.
+Wi-Fi bağlantısı kurulunca Freslest OS güncelleme kanalını otomatik bulur. Eşleştirme kodu gerekmez.
+Güncellemeyi başlatmak için Wi-Fi Update ekranında Güncelle düğmesini seç.
 """
 UPDATE_GUIDE = f"""Freslest OS {OS_VERSION} · USB üzerinden A/B güncellemesi
 
@@ -65,7 +71,7 @@ VGA (640 × 480)         OSVGA.ZIP ve DOOMVGA.ZIP
 
 Kartı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. Freslest Update > OS Update ile güncelle. Bu işlem pasif OS yuvasına yazar ve kartındaki Doom, WAD ve kayıtlara dokunmaz.
 
-Yeni VGA kablo eşlemesini ve çift çekirdekli görüntü aktarımını Doom içinde kullanmak için Doom yazılımını da güncelle. OS açıldıktan sonra oyun çıkışını seç. Bu çıkışın Doom ZIP’ini belleğe kopyala ve Freslest Update > Doom Update ile kur. Doom sürüm etiketi 6.10 olarak kalır. Bu seçim yalnızca Doom uygulama bölümünü günceller. Ayarlardan VGA'ya alınmış LCD kurulumunda OS için kurulu LCD profilinin ZIP’ini kullan. İlk kurulum için Windows Installer paketini kullan.
+USB üzerinden OS güncellemesi donanım kaydı oluşturmaz. Özel bağlantılar için önce tam kurulum gerekir. Önceki VGA kablo ayarın özel ise USB paketi yerine Installer ile bağlantılarını seçerek kur. OS açıldıktan sonra oyun çıkışını seç. Bu çıkışın Doom ZIP’ini belleğe kopyala ve Freslest Update > Doom Update ile kur. Doom sürüm etiketi 6.10 olarak kalır. Bu seçim yalnızca Doom uygulama bölümünü günceller. Ayarlardan VGA'ya alınmış LCD kurulumunda OS için kurulu LCD profilinin ZIP’ini kullan. İlk kurulum için Windows Installer paketini kullan.
 """
 
 def sha(data):
@@ -82,27 +88,31 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
-def update_version_module(pyz):
-    """Compile release_version for the bundled Python and retain all other module bodies."""
+def module_bytes(name):
+    path = ROOT / "installer" / (name + ".py")
+    return marshal.dumps(compile(path.read_bytes(), path.name, "exec", optimize=0))
+
+
+def update_modules(pyz):
+    """Preserve compressed dependencies. Recompile only our application modules."""
     require(pyz[:4] == b"PYZ\0" and pyz[4:8] == importlib.util.MAGIC_NUMBER,
             "Run the packager with CPython 3.11, matching the Windows installer")
-    table_offset, = struct.unpack_from("!I", pyz, 8)
-    table = marshal.loads(pyz[table_offset:])
-    module, start, length = dict(table)["release_version"]
-    old_code = marshal.loads(zlib.decompress(pyz[start:start + length]))
-    require(module == 0 and old_code.co_filename == "release_version.py", "Unexpected installer version module")
-    code = compile((ROOT / "installer/release_version.py").read_bytes(), old_code.co_filename, "exec", optimize=0)
-    new = zlib.compress(marshal.dumps(code), 9)
-    difference = len(new) - length
-    indices = []
-    for name, (kind, offset, size) in table:
-        if name == "release_version":
-            size = len(new)
-        elif offset > start:
-            offset += difference
-        indices.append((name, (kind, offset, size)))
-    result = bytearray(pyz[:start] + new + pyz[start+length:table_offset] + marshal.dumps(indices))
-    struct.pack_into("!I", result, 8, table_offset + difference)
+    offset, = struct.unpack_from("!I", pyz, 8)
+    table = marshal.loads(pyz[offset:])
+    names = ("release_version", "translations", "payload", "board_config", "board_page")
+    require(set(names[:3]) <= dict(table).keys(), "Unexpected base installer modules")
+    result = bytearray(pyz[:12])
+    entries = []
+    for name, (kind, start, length) in table:
+        if name not in names:
+            entries.append((name, (kind, len(result), length)))
+            result.extend(pyz[start:start+length])
+    for name in names:
+        data = zlib.compress(module_bytes(name), 9)
+        entries.append((name, (0, len(result), len(data))))
+        result.extend(data)
+    struct.pack_into("!I", result, 8, len(result))
+    result.extend(marshal.dumps(entries))
     return bytes(result)
 
 
@@ -112,7 +122,7 @@ def pack(source, profiles, output, previous_usb=None):
               for p in PROFILES}
     doom = {p: checked_image(profiles / p / (DOOM_PROJECT + ".bin"), DOOM_PROJECT, DOOM_SLOT_SIZE, profile=p)
             for p in PROFILES}
-    require(sha((source / INSTALLER).read_bytes()) in {OFFICIAL[INSTALLER], FMUI_INSTALLER_SHA},
+    require(sha((source / INSTALLER).read_bytes()) in {OFFICIAL[INSTALLER], FMUI_INSTALLER_SHA, OTA_INSTALLER_SHA},
             "Unexpected base release: " + INSTALLER)
     require(sha((source / VIEWER).read_bytes()) == OFFICIAL[VIEWER], "Unexpected base release: " + VIEWER)
     check_archive(source / INSTALLER, require_sd_audio=True)
@@ -121,7 +131,9 @@ def pack(source, profiles, output, previous_usb=None):
     require(prefix[pe:pe+6] == b"PE\0\0\x64\x86", "Expected Windows AMD64 PE")
     originals = {entry.name: entry for entry in before}
     manifests = _verify_payload(originals)
-    replaced = {"PYZ.pyz": update_version_module(originals["PYZ.pyz"].unpack())}
+    require(version == 311 and originals["installer"].kind == b"s", "Unexpected application entry")
+    replaced = {"PYZ.pyz": update_modules(originals["PYZ.pyz"].unpack()),
+                "installer": module_bytes("installer")}
     report = {
         "release_version": OS_VERSION, "method": "ESP-IDF source build", "profiles": {},
         "legacy_root_payload": json.loads(originals[REPORT].unpack()),
@@ -129,6 +141,11 @@ def pack(source, profiles, output, previous_usb=None):
     for profile, image in images.items():
         parent = "firmware\\" + profile + "\\"
         info = report["profiles"][profile] = {}
+        for name in ("partition-table.bin", "bootloader.bin"):
+            raw = (profiles / profile / name).read_bytes()
+            require(0 < len(raw) <= (4096 if name == "partition-table.bin" else 32768), name)
+            replaced[parent + name] = raw
+            manifests[profile]["firmware/" + name] = sha(raw)
         for project, binary in ((OS_PROJECT, image), (DOOM_PROJECT, doom[profile])):
             name = project + ".bin"
             info[name] = {"version": binary[48:80].split(b"\0", 1)[0].decode("ascii"),

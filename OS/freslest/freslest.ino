@@ -16,6 +16,7 @@ extern "C" char _ext_ram_bss_start[],_ext_ram_bss_end[],_bt_bss_start[],_bt_bss_
 #include "input.h"
 #include "settings.h"
 #include "src/freslest/apps.h"
+#include "src/freslest/network_update.h"
 #include "src/freslest/desktop.h"
 #include "src/freslest/coreboost.h"
 #include "src/freslest/frestore.h"
@@ -35,6 +36,7 @@ static bool storageReady=false;
 static uint32_t menuReadyAt=0;
 static bool radioStartup=false,bluetoothStartup=false;
 void setup() {
+  fl_board_boot();
   Serial.begin(115200);
   Serial.printf("Freslest OS %s / ESP32-S3 N16R8\n",esp_app_get_description()->version);
   Serial.println("USB role: Settings > Display > USB PC Viewer. UART: programming/viewer/logs.");
@@ -89,7 +91,7 @@ void loop() {
   screenMirrorPoll();unsigned diag=screenMirrorDiagnostics();
   if(diag&1)audioTest();
   if(diag&2){boost::diagnostics();audioPrintDiagnostics();freslest_video_diagnostics();freslestBleDiagnostics();wifiManagerDiagnostics();}
-  audioUpdate(now);systemStatusUpdate(now);
+  audioUpdate(now);systemStatusUpdate(now);networkUpdatePoll();
   if(!radioStartup && (uint32_t)(now-menuReadyAt)>=2500u){
     radioStartup=true;wifiManagerAllowStartup();
   }

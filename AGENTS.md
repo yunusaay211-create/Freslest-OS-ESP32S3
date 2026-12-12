@@ -20,3 +20,9 @@ Use English for device menus, app names, dialogs, status messages, and bundled F
 - Sürümü, ESP32-S3 hedefini, ekran profilini, flash düzenini, bölüm sınırlarını ve SHA-256 özetlerini doğrula. Başarısız derlemeyi veya eksik paketi hazır olarak sunma.
 - Başarılı yerel doğrulamadan sonra GitHub'a yalnızca kaynak değişikliklerini gönder. Derlenmiş dosyaları ve SHA-256 listesini yerelde hazırla ve kullanıcıya teslim et.
 - GitHub Release işlemlerini kullanıcı yapar. Sürüm etiketi veya Release taslağı oluşturma, dosya yükleme, sürüm yayımlama ya da mevcut etiket ve sürümleri değiştirme veya silme. Bu işlemler için GitHub Actions da kullanma.
+
+## GPIO yapılandırması
+
+- GPIO düzenleme yalnızca Freslest OS Installer içindeki tam kurulumda yapılır. OS ve Doom dahili flash kaydını doğrular ve salt okunur kullanır.
+- Ayarlar, Manager, Terminal, masaüstü, uygulamalar, USB ve Wi-Fi güncellemesi ile Recovery Mode üzerinden pin ataması değiştirilemez. Fabrika sıfırlaması kaydı silerek varsayılan bağlantılara döner.
+- Yeni donanımı eklerken kurucunun ve firmware'in pin doğrulama kurallarını, çakışma ve kurtarma testlerini birlikte güncelle.

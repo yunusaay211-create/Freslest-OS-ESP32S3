@@ -7,6 +7,7 @@ src=(root/'OS/freslest/src/freslest/factory_reset.cpp').read_text()
 code=src[src.index('namespace {'):].replace('"/fl-reset','"./fl-reset')
 platform=r'''
 #include <cassert>
+#include "fl_board.h"
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -27,7 +28,7 @@ constexpr char NVS_DEFAULT_PART_NAME[]="nvs";
 const unsigned char guideStart[]="factory readme";
 const unsigned char *guideEnd=guideStart+sizeof(guideStart)-1;
 struct esp_partition_t{size_t address,size;int flash_chip=1;bool readonly=false;size_t erase_size=4096;};
-esp_partition_t preferences{0x9000,0x6000},files{0xdb0000,0x50000},saves{0xe00000,0x200000};
+esp_partition_t board{0x12000,4096},preferences{0x9000,0x6000},files{0xdb0000,0x50000},saves{0xe00000,0x200000};
 bool ready=true,layout=true,mounted=false,commitOK=true;
 unsigned erases=0,failAt=0;
 struct Reboot{};
@@ -39,12 +40,13 @@ const esp_partition_t *esp_partition_find_first(int type,int subtype,const char 
  assert(type==ESP_PARTITION_TYPE_DATA);
  if(subtype==ESP_PARTITION_SUBTYPE_DATA_NVS&&!strcmp(name,"nvs"))return &preferences;
  if(subtype==ESP_PARTITION_SUBTYPE_DATA_SPIFFS&&!strcmp(name,"spiffs"))return &files;
+ if(subtype==FB_SUBTYPE&&!strcmp(name,FB_NAME))return &board;
  if(subtype==0x40&&!strcmp(name,"saves"))return &saves;
  return nullptr;
 }
 std::vector<unsigned char> flash(1<<24,0x55);
 int esp_partition_erase_range(const esp_partition_t *p,size_t start,size_t n){
- assert((p==&files||p==&saves)&&start+n<=p->size&&!mounted);
+ assert((p==&board||p==&files||p==&saves)&&start+n<=p->size&&!mounted);
  if(++erases==failAt)return ESP_FAIL;
  memset(&flash[p->address+start],0xff,n);return ESP_OK;
 }
@@ -87,6 +89,7 @@ int main(){
  for(auto ns:{"fl_update","calibration","unknown"})committed[ns]["retain"]=9;
  assert(factoryResetResume()==ESP_OK&&!erases);
  ready=false;assert(factoryResetRequest()!=ESP_OK);ready=true;
+ board.address++;assert(factoryResetRequest()!=ESP_OK);board.address--;
  files.address++;assert(factoryResetRequest()!=ESP_OK);files.address--;
  commitOK=false;assert(factoryResetRequest()!=ESP_OK);commitOK=true;
  assert(!committed.count("fl_reset")&&!erases);
@@ -100,7 +103,7 @@ int main(){
  for(auto ns:userNamespaces)assert(committed[ns].empty());
  for(auto ns:{"fl_update","calibration","unknown"})assert(committed[ns]["retain"]==9);
  assert(!committed["fl_reset"].count("pending")&&!mounted);
- for(unsigned i=0;i<flash.size();++i)assert(flash[i]==(i<files.address?0x55:0xff));
+ for(unsigned i=0;i<flash.size();++i)assert(flash[i]==(i<files.address && (i<board.address || i>=board.address+board.size)?0x55:0xff));
  assert(std::filesystem::exists("./fl-reset/games/nes/PUT_NES_ROMS_HERE.txt"));
  unsigned before=erases;assert(factoryResetResume()==0&&erases==before);
 }
@@ -110,6 +113,6 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text(platform+code+test)
     exe=path.with_suffix('')
     subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-fno-pie','-no-pie',
-                    '-fsanitize=address,undefined',path,'-o',exe],check=True)
+                    '-fsanitize=address,undefined','-I'+str(root/'common/board'),path,'-o',exe],check=True)
     subprocess.run([exe],cwd=tmp,check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 print('PASS reset intent, interrupted wipe, retry, remount, namespace and flash boundaries')

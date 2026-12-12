@@ -33,6 +33,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "driver/uart.h"
+#include "../../../common/board/fl_board.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "esp_err.h"
@@ -63,12 +64,12 @@
 #include "d_main.h"
 
 #define DF_UART         UART_NUM_1
-#define DF_TX_GPIO      18
-#define DF_RX_GPIO      17
+#define DF_TX_GPIO      FL_PIN(TX)
+#define DF_RX_GPIO      FL_PIN(RX)
 #define DF_BAUD         9600
 #define DF_VOLUME       24   /* safe fallback before reading saved preference */
 
-#define PWM_SFX_GPIO    21
+#define PWM_SFX_GPIO    FL_PIN(PWM)
 #define PWM_SAMPLE_HZ   8000
 #define PWM_CARRIER_HZ  30000 /* safer for S3 10-bit LEDC clocks */
 #define PWM_CENTER      512
@@ -255,6 +256,7 @@ static int pwm_sfx_init(void)
 
 static void pwm_sfx_shutdown(void)
 {
+    if (!FL_HAS(PWM)) return;
     sfx_ready = 0;
     if (sfx_timer) {
         if (sfx_timer_running) esp_timer_stop(sfx_timer);
@@ -280,7 +282,7 @@ static void pwm_sfx_start(void)
         return;
     }
     sfx_timer_running = 1;
-    printf("PWM_SFX: PCM_READY GPIO21 carrier=%luHz sample=%dHz; no boot beep\n",
+    printf("PWM_SFX: PCM_READY PWM carrier=%luHz sample=%dHz; no boot beep\n",
            (unsigned long)ledc_get_freq(LEDC_LOW_SPEED_MODE, PWM_TIMER), PWM_SAMPLE_HZ);
 }
 
@@ -703,8 +705,9 @@ void I_InitSound(void)
     if (df_ready || sfx_ready) return;
     freslest_audio_mute_early();
 
-    if (!pwm_sfx_init())
-        printf("PWM_SFX: FAILED to initialize; GPIO21 effects DISABLED\n");
+    if (!FL_HAS(PWM)) sfx_ready=0;
+    else if (!pwm_sfx_init())
+        printf("PWM_SFX: FAILED to initialize; effects DISABLED\n");
     else
         printf("PWM_SFX: READY GPIO%d carrier=%d Hz sample=%d Hz voices=%d; "
                "silent PCM start after DFPlayer initialization\n",
@@ -718,7 +721,7 @@ void I_InitSound(void)
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT
     };
-    if (uart_param_config(DF_UART, &uart_cfg) == ESP_OK &&
+    if (FL_HAS(DF) && uart_param_config(DF_UART, &uart_cfg) == ESP_OK &&
         uart_set_pin(DF_UART, DF_TX_GPIO, DF_RX_GPIO,
                      UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK &&
         uart_driver_install(DF_UART, 1024, 256, 0, NULL, 0) == ESP_OK) {
@@ -770,7 +773,7 @@ void I_InitSound(void)
             printf("DFPLAYER: cannot allocate music task; music disabled\n");
         }
     } else {
-        printf("DFPLAYER: UART initialization failed; music disabled\n");
+        if (FL_HAS(DF)) printf("DFPLAYER: UART initialization failed; music disabled\n");
     }
     snd_card = sfx_ready ? 1 : 0;
     mus_card = df_ready ? 1 : 0;

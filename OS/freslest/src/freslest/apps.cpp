@@ -127,7 +127,7 @@ void drawHeader(const char* title) {
     return;
   }
   tft.fillRect(0,0,tft.width(),uiHeaderHeight(tft.width()),TH().panel);
-  if(useAppControls())fmui::wordmark(tft,{8,1,100,22},fmui::FMUIMark,TH().text,TH().panel);
+  if(useAppControls())fmui::label({8,1,100,22},"Freslest",TH().text,TH().panel);
   else {
     tft.setTextColor(TH().text,TH().panel);
     tft.setTextSize(2);tft.setCursor(10,4);tft.print("FRESLEST");
@@ -174,7 +174,7 @@ void bootScreen(){
   tft.fillScreen(0x19c9);
   tft.setTextColor(0xffff);
   tft.setTextSize(2);tft.setCursor((tft.width()-120)/2,tft.height()/2-18);tft.print("Freslest OS");
-  tft.setTextSize(1);tft.setCursor((tft.width()-24)/2,tft.height()/2+9);tft.print("FMUI");
+  tft.setTextSize(1);tft.setCursor((tft.width()-48)/2,tft.height()/2+9);tft.print("Freslest");
   gfxPresent();
 }
 
@@ -397,7 +397,7 @@ void drawSysInfo() {
   auto number=[&](const char *key,unsigned n,const char *unit){
     snprintf(buf,sizeof(buf),"%u %s",n,unit);detail(key,buf);
   };
-  detail("Freslest OS / FMUI",esp_app_get_description()->version);
+  detail("Freslest OS",esp_app_get_description()->version);
   number("CPU",getCpuFrequencyMhz(),"MHz");
   if(uint32_t bytes=systemFlashBytes())number("Physical flash",bytes>>20,"MiB");
   else detail("Physical flash","--");

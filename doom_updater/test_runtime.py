@@ -59,6 +59,12 @@ int main(void){
 int main(int argc,char **argv){
  int saved=argc>1?atoi(argv[1]):-1;
  unsigned mode=saved>=0 && saved<FRESLEST_VGA_WIRING_COUNT?(unsigned)saved:0;
+ const int expected[][8]={
+  {41,8,13,14,2,42,40,39}, {-1,42,-1,-1,40,-1,-1,39},
+  {-1,8,-1,-1,2,-1,-1,39}, {-1,8,13,14,2,42,40,39}
+ };
+ fixture.wiring=mode;
+ for(unsigned i=0;i<8;i++)fixture.gpio[FP_D0+i]=expected[mode][i];
  stored_wiring=saved;
  (void)nvs_set_u8;(void)nvs_commit;stored_v2=0;stored_preset25175=0;stored_fit=95;
  assert(freslest_video_boot_output()==FRESLEST_DISPLAY_VGA);
@@ -69,10 +75,6 @@ int main(int argc,char **argv){
  back=1;boot_read=false;assert(freslest_video_begin());
  assert(saved_config.timings.h_res==640&&saved_config.timings.v_res==480&&saved_config.timings.pclk_hz==25175000);
  assert(saved_config.data_width==16&&saved_config.bits_per_pixel==16&&saved_config.bounce_buffer_size_px==640*20);
- const int expected[][8]={
-  {41,8,13,14,2,42,40,39}, {-1,42,-1,-1,40,-1,-1,39},
-  {-1,8,-1,-1,2,-1,-1,39}, {-1,8,13,14,2,42,40,39}
- };
  assert(freslest_video_wiring()==(freslest_vga_wiring_t)mode && stored_wiring==saved);
  assert((low_pins&(1ULL<<41)) && ((low_pins&(1ULL<<8))!=0)==(mode==FRESLEST_VGA_39_40_42));
  for(unsigned i=0;i<8;++i)assert(saved_config.data_gpio_nums[i]==expected[mode][i]);
