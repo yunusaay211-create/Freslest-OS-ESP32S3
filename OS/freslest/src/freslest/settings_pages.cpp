@@ -1,5 +1,6 @@
 #include "fmui_paint.h"
 #include "apps.h"
+#include "system_actions.h"
 #include "desktop.h"
 #include "ui_layout.h"
 #include "../../gfx.h"
@@ -18,7 +19,7 @@
 #include "settings_canvas.h"
 
 // ===== Settings menu =====
-static const char* SET_ITEMS[] = { "Brightness", "Theme", "WiFi", "Bluetooth", "Sound", "Flash Reset", "Display" };
+static const char* SET_ITEMS[] = { "Brightness", "Theme", "WiFi", "Bluetooth", "Sound", "Flash Reset", "Display", "Language" };
 static constexpr int SET_COUNT = sizeof(SET_ITEMS)/sizeof(SET_ITEMS[0]);
 static int setIndex = 0;
 
@@ -28,20 +29,16 @@ static int tileH(){return (tft.height()-uiHeaderHeight(tft.width())-30)/SET_COUN
 static void drawSettingsRow(int i,bool selected){
  if(desktopHasWindow()){
   int x=tileX(i),y=tileY(i),h=tileH();
-  uint16_t bg=selected?TH().selbg:TH().panel;
-  tft.fillRoundRect(x,y,tft.width()-2*x,h,4,bg);
-  if(selected)tft.fillRoundRect(x+2,y+4,3,h-8,1,TH().accent);
-  fmui::text(tft,{x+12,y,tft.width()-2*x-108,h},SET_ITEMS[i],TH().text,bg);
-  const char *value=i==1?(darkMode?"Dark":"Light"):i==2?(wifiEnabled?"On":"Off"):i==3?(btEnabled?"On":"Off"):i==4?(soundEnabled?"On":"Off"):i==6?(freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA":"Internal"):"Open";
-  const int right=tft.width()-x-9;
-  fmui::text(tft,{right-80,y,80,h},value,TH().accent,bg,fmui::Right);
+  const char *value=i==1?(darkMode?"Dark":"Light"):i==2?(wifiEnabled?"On":"Off"):i==3?(btEnabled?"On":"Off"):i==4?(soundEnabled?"On":"Off"):i==6?(freslest_video_output()==FRESLEST_DISPLAY_VGA?"VGA":"Internal"):i==7?(systemTurkish()?"Türkçe":"English"):"Open";
+  using Icon=fmui::RowIcon;
+  static constexpr Icon icons[]={Icon::Brightness,Icon::Theme,Icon::Wifi,Icon::Bluetooth,
+                                  Icon::Sound,Icon::Reset,Icon::Display,Icon::Browser};
+  static_assert(sizeof(icons)/sizeof(*icons)==SET_COUNT);
+  fmui::row({x,y,tft.width()-2*x,h},uiLabel(SET_ITEMS[i]),selected,uiLabel(value),icons[i]);
   return;
  }
- int w=tft.width(),row=uiMenuRowHeight(w,34),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
- tft.fillRect(x-2,y-2,w-2*x+4,row,TH().bg);
- if(selected){tft.fillRoundRect(x,y,w-2*x,uiCompact(w)?row-2:30,6,TH().selbg);tft.drawRoundRect(x,y,w-2*x,uiCompact(w)?row-2:30,6,TH().accent);}
- tft.setTextSize(2);tft.setTextColor(selected?TH().text:TH().dim,selected?TH().selbg:TH().bg);
- tft.setCursor(uiMenuTextX(w),y+uiMenuTextY(w,8));tft.print(selected?"> ":"  ");tft.print(SET_ITEMS[i]);
+ int w=tft.width(),row=uiSettingsRow(w),x=uiMenuLeft(w),y=uiMenuTop(w)+i*row;
+ fmui::row({x,y,w-2*x,row-2},uiLabel(SET_ITEMS[i]),selected);
 }
 
 void drawSettingsMenuFull() {
@@ -64,7 +61,7 @@ int __settingsMenuHit() {
       if (usbInputHit(tileX(i),tileY(i),tft.width()-2*tileX(i),tileH())) return i;
     return -1;
   }
-  const int width=tft.width(),top=uiMenuTop(width),row=uiMenuRowHeight(width,34),x=uiMenuLeft(width);
+  const int width=tft.width(),top=uiMenuTop(width),row=uiSettingsRow(width),x=uiMenuLeft(width);
   return usbInputHit(x,top,width-2*x,SET_COUNT*row)?(usbPointer.y-top)/row:-1;
 }
 
@@ -76,24 +73,14 @@ void setBrightnessEnter() {
   drawFooter("L/R Adjust", "BACK Save+Menu");
   clearBody();
 
-  settingTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(20, 60);
-  tft.print(freslest_video_output()==FRESLEST_DISPLAY_VGA?"LCD backlight only. VGA uses Freslest Desktop.":"Real backlight PWM (BL via MOSFET).");
+  settingHint(68,uiLabel(freslest_video_output()==FRESLEST_DISPLAY_VGA?"LCD backlight only. VGA uses Freslest Desktop.":"Real backlight PWM (BL via MOSFET)."));
   drawBrightnessBar();
 }
 
 static void drawBrightnessBar() {
-  int x=40,y=120,w=400,h=30;
-  settingFillRoundRect(x, y, w, h, 10, TH().panel);
-  settingDrawRoundRect(x, y, w, h, 10, TH().dim);
-  int fillW = (brightnessUI * (w-8)) / 255;
-  settingFillRoundRect(x+4, y+4, fillW, h-8, 8, TH().accent);
-  tft.setTextColor(TH().text, TH().panel);
-  settingTextSize(2);
-  settingCursor(40, 170);
-  tft.print("Value: ");
-  tft.print(brightnessUI);
+  char value[20]; snprintf(value,sizeof(value),"%d / 255",brightnessUI);
+  fmui::meter(settingBox(40,120,400,30),brightnessUI,255);
+  fmui::row(settingBox(40,168,400,44),uiLabel("Brightness"),false,value);
 }
 
 void setBrightnessLoop(uint32_t now) {
@@ -117,17 +104,8 @@ void setThemeEnter() {
   drawFooter("OK Toggle", "BACK Save+Menu");
   clearBody();
 
-  settingTextSize(2);
-  tft.setTextColor(TH().text, TH().bg);
-  settingCursor(40, 110);
-  tft.print("Theme: ");
-  tft.setTextColor(TH().accent, TH().bg);
-  tft.print(darkMode ? "Dark" : "Light");
-
-  settingTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(40, 150);
-  tft.print("OK changes theme instantly.");
+  fmui::row(settingBox(40,100,360,70),uiLabel("Theme"),true,uiLabel(darkMode?"Dark":"Light"));
+  settingHint(190,uiLabel("OK changes theme instantly."));
 }
 
 void setThemeLoop(uint32_t now) {
@@ -143,9 +121,6 @@ void setThemeLoop(uint32_t now) {
 // Wi-Fi setup and its persistent station service are in wifi_manager.cpp.
 
 // ===== Bluetooth =====
-
-
-
 static void bleStart(){freslestBleStart();}
 static void bleStop(){freslestBleStop();}
 static int btRow=0;
@@ -156,28 +131,32 @@ static void drawBtScreen(){
   if(btRow>s.count)btRow=s.count;
   tft.fillScreen(TH().bg);drawHeader("Settings: Bluetooth");clearBody();
   drawFooter("UP/DOWN Select  OK Pair", "BACK Save+Menu");
-  settingTextSize(1);tft.setTextColor(TH().text,TH().bg);settingCursor(20,52);
-  tft.printf("BLE: %s  Connected: %u  L/R: Off/On",btEnabled?"ON":"OFF",s.connected);
-  settingCursor(20,70);tft.print("Saved devices reconnect. FIRE: scan.");
+  char info[80];
+  snprintf(info,sizeof(info),"BLE %s    Connected %u    L/R Off/On",btEnabled?"ON":"OFF",s.connected);
+  fmui::label(settingBox(20,46,440,23),info,TH().text,TH().bg);
+  settingHint(70,uiLabel("Saved devices reconnect. FIRE: scan."));
   if(s.pairMode){
-    settingCursor(40,112);tft.print(s.pairMode==2?"Confirm the same code on both devices:":"Type this code on the Bluetooth keyboard:");
-    settingTextSize(3);settingCursor(tft.width()==320?186:150,150);tft.printf("%06lu",(unsigned long)s.passkey);
-    settingTextSize(1);settingCursor(40,204);tft.print(s.pairMode==2?"OK Confirm    BACK Cancel":"Then press ENTER on that keyboard.");return;
+    settingHint(108,uiLabel(s.pairMode==2?"Confirm the same code on both devices:":"Type this code on the Bluetooth keyboard:"));
+    snprintf(info,sizeof(info),"%06lu",(unsigned long)s.passkey);
+    auto field=settingBox(60,137,360,54);
+    fmui::panel(field,TH().panel);
+    fmui::readout(field,info,TH().accent,TH().panel);
+    settingHint(205,uiLabel(s.pairMode==2?"OK Confirm    BACK Cancel":"Then press ENTER on that keyboard."));return;
   }
   if(btForgetConfirm){
-    settingCursor(30,130);tft.print("Disconnect BLE devices and forget all bonds?");
-    settingCursor(30,164);tft.print("OK Forget    LEFT Cancel");return;
+    settingHint(130,uiLabel("Disconnect BLE devices and forget all bonds?"));
+    settingHint(164,uiLabel("OK Forget    LEFT Cancel"));return;
   }
   for(unsigned i=0;i<=s.count;i++){
-    int y=91+i*23;bool chosen=(int)i==btRow;
-    settingFillRoundRect(18,y,444,21,4,chosen?TH().selbg:TH().bg);
-    tft.setTextColor(TH().text,chosen?TH().selbg:TH().bg);settingCursor(26,y+6);
-    if(i==s.count)tft.print("Forget all paired devices...");
-    else tft.printf("%c %s%s",chosen?'>':' ',s.devices[i].name,s.devices[i].connected?" [Connected]":s.devices[i].remembered?" [Saved]":"");
+    auto r=settingBox(18,91+i*23,444,21);
+    if(i==s.count)fmui::row(r,uiLabel("Forget all paired devices..."),int(i)==btRow);
+    else {
+      const auto &device=s.devices[i];
+      fmui::row(r,device.name,int(i)==btRow,device.connected?"Connected":device.remembered?"Saved":nullptr);
+    }
   }
-  tft.setTextColor(TH().dim,TH().bg);settingCursor(20,260);
-  tft.print(s.status[0]?s.status:"Turn Bluetooth ON to find a keyboard or mouse.");
-  settingCursor(20,279);tft.print("BLE: OS/NES. Doom: USB/buttons.");
+  settingHint(257,s.status[0]?s.status:uiLabel("Turn Bluetooth ON to find a keyboard or mouse."));
+  settingHint(277,"BLE: OS/NES. Doom: USB/buttons.");
 }
 void setBtEnter(){
   btRow=0;btForgetConfirm=false;
@@ -203,57 +182,6 @@ void setBtLoop(uint32_t now){
   if(redraw||s.revision!=btRevision)drawBtScreen();
 }
 
-// ===== Flash Reset =====
-static int resetSel = 0; // 0 No, 1 Yes
-static void drawResetScreen() {
-  tft.fillScreen(TH().bg);
-  drawHeader("Settings: Flash Reset");
-  drawFooter("L/R Select", "OK Confirm  BACK Cancel");
-  clearBody();
-
-  settingTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(20, 70);
-  tft.print("This will reset: theme, brightness, WiFi, Bluetooth, and Note file.");
-
-  int y=120;
-  auto drawBtn=[&](int x,const char* txt,bool sel){
-    uint16_t fill = sel ? TH().selbg : TH().panel;
-    settingFillRoundRect(x, y, 180, 50, 12, fill);
-    settingDrawRoundRect(x, y, 180, 50, 12, sel ? TH().accent : TH().dim);
-    settingTextSize(2);
-    tft.setTextColor(TH().text, fill);
-    settingCursor(x+55, y+16);
-    tft.print(txt);
-  };
-  drawBtn(60, "NO", resetSel==0);
-  drawBtn(240, "YES", resetSel==1);
-}
-
-void setFlashResetEnter() {
-  resetSel = 0;
-  drawResetScreen();
-}
-
-void setFlashResetLoop(uint32_t now) {
-  (void)now;
-  if(settingHit(60,120,180,50)){resetSel=0;bOk.pressedEdge=true;}
-  if(settingHit(240,120,180,50)){resetSel=1;bOk.pressedEdge=true;}
-  if (bLeft.pressed() || bRight.pressed()) {
-    resetSel ^= 1;
-    drawResetScreen();
-  }
-  if (bOk.pressed() && resetSel==1) {
-    settingsFactoryReset();
-    settingsSave();
-    drawResetScreen();
-    settingTextSize(2);
-    tft.setTextColor(TH().accent, TH().bg);
-    settingCursor(20, 200);
-    tft.print("RESET DONE!");
-  }
-}
-
 // ===== Entry points for main settings menu =====
 AppId settingsMenuToApp(int idx) {
   switch(idx){
@@ -264,6 +192,7 @@ AppId settingsMenuToApp(int idx) {
     case 4: return APP_SET_SOUND;
     case 5: return APP_SET_FLASHRESET;
     case 6: return APP_SET_DISPLAY;
+    case 7: return APP_SYSTEM_ACTION;
   }
   return APP_SETTINGS;
 }
@@ -275,15 +204,19 @@ int  __settingsCount() { return SET_COUNT; }
 
 // ===== Sound =====
 static void drawSoundDiagnostics() {
-  settingFillRect(36,222,440,62,TH().bg);
-  settingTextSize(1);tft.setTextColor(TH().dim,TH().bg);
+  auto area=settingBox(18,222,444,66);
+  fmui::panel(area,TH().panel);
+  if(!FL_HAS(DF)){fmui::mono(area,"DFPlayer disabled in Installer",TH().text,TH().panel);return;}
   AudioDiagnostics d=audioGetDiagnostics();
-  settingCursor(40,226);tft.printf("UART1 TX18 RX17 9600 | TX:%lu RX:%lu",(unsigned long)d.txPackets,(unsigned long)d.rxPackets);
-  settingCursor(40,244);
-  if(!d.ready)tft.print("Initializing DFPlayer / SD card...");
-  else if(d.replySeen)tft.printf("Module replied | SD:%s | files:%u",d.cardKnown?(d.cardPresent?"OK":"absent"):"unknown",d.fileCount);
-  else tft.print("No RX reply yet; test playback and check TX/GND.");
-  settingCursor(40,262);tft.printf("Last MP3:%04u | error:%u | TX failures:%lu",d.lastTrack,d.lastError,(unsigned long)d.txFailures);
+  char line[88];
+  snprintf(line,sizeof(line),"UART1 TX%d RX%d 9600 | TX:%lu RX:%lu",FL_PIN(TX),FL_PIN(RX),(unsigned long)d.txPackets,(unsigned long)d.rxPackets);
+  fmui::mono(settingBox(28,225,424,18),line,TH().dim,TH().panel);
+  if(!d.ready)snprintf(line,sizeof(line),"%s",uiLabel("Initializing DFPlayer / SD card..."));
+  else if(d.replySeen)snprintf(line,sizeof(line),"Module replied | SD:%s | files:%u",d.cardKnown?(d.cardPresent?"OK":"absent"):"unknown",d.fileCount);
+  else strcpy(line,"No RX reply yet; check TX/GND and playback.");
+  fmui::mono(settingBox(28,245,424,18),line,TH().text,TH().panel);
+  snprintf(line,sizeof(line),"Last MP3:%04u | error:%u | TX failures:%lu",d.lastTrack,d.lastError,(unsigned long)d.txFailures);
+  fmui::mono(settingBox(28,265,424,18),line,TH().dim,TH().panel);
 }
 
 void setSoundEnter() {
@@ -291,26 +224,11 @@ void setSoundEnter() {
   drawHeader("Settings: Sound");
   drawFooter("L/R Volume  OK Mute", "BACK Save+Menu");
   clearBody();
-
-  settingTextSize(2);
-  tft.setTextColor(TH().text, TH().bg);
-  settingCursor(30, 80);
-  tft.print("Sound: ");
-  tft.setTextColor(TH().accent, TH().bg);
-  tft.print(soundEnabled ? "ON" : "OFF");
-
-  // volume bar
-  int x=40,y=140,w=400,h=26;
-  settingFillRoundRect(x, y, w, h, 10, TH().panel);
-  settingDrawRoundRect(x, y, w, h, 10, TH().dim);
-  int fillW = (soundVolume * (w-8)) / 255;
-  settingFillRoundRect(x+4, y+4, fillW, h-8, 8, TH().accent);
-
-  settingTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  settingCursor(40, 180);
-  tft.printf("Volume: %d", soundVolume);
-  settingCursor(40, 202);tft.print("UP: Test MP3 | DOWN: UART diagnostics");
+  fmui::row(settingBox(30,72,420,32),uiLabel("Sound"),soundEnabled,uiLabel(soundEnabled?"ON":"OFF"));
+  fmui::meter(settingBox(40,140,400,26),soundVolume,255);
+  char volume[32];snprintf(volume,sizeof(volume),"Volume   %d / 255",soundVolume);
+  fmui::label(settingBox(40,169,400,23),volume,TH().text,TH().bg);
+  settingHint(199,uiLabel("UP: Test MP3 | DOWN: UART diagnostics"));
   drawSoundDiagnostics();
 }
 
@@ -348,6 +266,7 @@ void setBtExit() {
 
 // ===== Display output =====
 static int displayChoice=0;
+static constexpr int DisplayRows=5, DisplayStep=26;
 static bool displayConfirm=false,displaySaveError=false,displayProfileHint=false;
 #if FRESLEST_LCD_MODEL == 9341
 static constexpr int loadedLcd=1;
@@ -357,23 +276,15 @@ static constexpr int loadedLcd=0;
 static void drawDisplayPage(){
  tft.fillScreen(TH().bg);drawHeader("Settings: Display");clearBody();
  drawFooter(displayConfirm?"OK Restart + apply":"UP/DOWN Select  OK Apply",freslest_video_output()==FRESLEST_DISPLAY_VGA?"FIRE Raw color test | BACK Cancel":"BACK Cancel");
- char fitLabel[32];snprintf(fitLabel,sizeof(fitLabel),"VGA size: %u%%",freslest_video_fit());
+ char fitLabel[32];snprintf(fitLabel,sizeof(fitLabel),uiLabel("VGA size: %u%%"),freslest_video_fit());
  const char* names[]={"ILI9488 LCD (480x320)","ILI9341 LCD (320x240)",
-  "VGA RGB332 (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel};
- settingTextSize(2);
- for(int i=0;i<5;i++){
-  int y=58+i*31;settingFillRoundRect(20,y,440,28,8,i==displayChoice?TH().selbg:TH().panel);
-  tft.setTextColor(TH().text,i==displayChoice?TH().selbg:TH().panel);settingCursor(34,y+9);
-  tft.print(i==displayChoice?"> ":"  ");tft.print(names[i]);
-  if(i==loadedLcd)tft.print(" [loaded]");
- }
- settingTextSize(1);tft.setTextColor(TH().dim,TH().bg);
- settingCursor(24,224);
- if(displayProfileHint)tft.print(displayChoice==1?"Installer > Screens > ILI9341":"Installer > Screens > ILI9488");
- else tft.print(displayChoice==4?"LEFT/RIGHT: VGA size 80-100%":"BACK+RESET: loaded LCD | OK apply");
- settingFillRoundRect(20,236,440,34,6,TH().panel);settingCursor(32,248);
- tft.print(displayProfileHint?"Install matching OS + Doom profile.":displayConfirm?"Restart and apply? OK confirms.":"OK Apply / Open selected display settings");
- if(displaySaveError){settingCursor(24,279);tft.print("Could not save. Try again; output has not changed.");}
+  "VGA (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel};
+ for(int i=0;i<DisplayRows;i++)
+   fmui::row(settingBox(20,58+i*DisplayStep,440,DisplayStep-2),uiLabel(names[i]),i==displayChoice,i==loadedLcd?uiLabel(" [loaded]"):nullptr);
+ if(displayProfileHint)settingHint(216,"Use Installer to enable this display.");
+ else settingHint(216,uiLabel(displayChoice==4?"LEFT/RIGHT: VGA size 80-100%":"BACK+RESET: loaded LCD | OK apply"));
+ fmui::button(settingBox(20,236,440,34),uiLabel(displayProfileHint?"Install matching OS + Doom profile.":displayConfirm?"Save selection? OK confirms.":"OK Apply / Open selected display settings"),displayConfirm);
+ if(displaySaveError)settingHint(276,"Save failed. Output has not changed.");
 }
 void setDisplayEnter(){displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
 static void changeVgaFit(int step){
@@ -387,20 +298,21 @@ void setDisplayLoop(uint32_t now){
  if(freslest_video_output()==FRESLEST_DISPLAY_VGA&&bFire.pressed()){
   freslest_video_color_test();gfxInvalidate();drawDisplayPage();return;
  }
- if(settingHit(20,58,440,155)){
-  displayChoice=(settingPointerY()-58)/31;if(displayChoice>4)displayChoice=4;
+ if(settingHit(20,58,440,DisplayRows*DisplayStep)){
+  int row=(settingPointerY()-58)/DisplayStep;
+  displayChoice=row;
   displayConfirm=false;displaySaveError=false;displayProfileHint=false;
   drawDisplayPage();return;
  }
  if(displayChoice==4&&(bLeft.pressed()||bRight.pressed())){changeVgaFit(bLeft.pressed()?-5:5);return;}
  if(bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed()){
   int step=(bUp.pressed()||bLeft.pressed())?-1:1;
-  displayChoice=(displayChoice+step+5)%5;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();return;
+  displayChoice=(displayChoice+step+DisplayRows)%DisplayRows;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();return;
  }
  if(settingHit(20,236,440,34))bOk.pressedEdge=true;
  if(!bOk.pressed())return;
  if(displayChoice==4){changeVgaFit(5);return;}
- if(displayChoice<2&&displayChoice!=loadedLcd){displayProfileHint=true;displayConfirm=false;drawDisplayPage();return;}
+ if((displayChoice<2&&(displayChoice!=loadedLcd||!FL_HAS(LCD)))||(displayChoice==2&&!FL_HAS(VGA))){displayProfileHint=true;displayConfirm=false;drawDisplayPage();return;}
  freslest_display_t selected=displayChoice==2?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;
  if(displayChoice<3&&selected==freslest_video_output()){enterApp(APP_SETTINGS);return;}
  if(!displayConfirm){displayConfirm=true;drawDisplayPage();return;}

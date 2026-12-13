@@ -3,7 +3,8 @@
 #include <memory>
 void edges(){bUp=bDown=bLeft=bRight=bBack=bOk=bFire={};usbPointer.click=false;}
 int main(){
- browserEnter();assert(view==Home);assert(uiCanvasY(77+(visibleLines()-1)*13)+8<=tft.height()-24);bOk.edge=true;browserLoop(0);edges();assert(view==Page&&requests.back()=="https://www.google.com/");
+ assert(fmui::prepareAtlas());
+ browserEnter();assert(view==Home);assert(pageY()+visibleLines()*lineHeight()<=tft.height()-46);bOk.edge=true;browserLoop(0);edges();assert(view==Page&&requests.back()=="https://www.google.com/");
  auto content=std::make_unique<NativePage>();web_lite::Parser p(content->document,"https://example.org/");const char*html="<title>Test page</title><a href='/next'>Next</a><form action='/search'><input name=q value=old><input type=submit value=Search></form>";p.feed(html,strlen(html));p.finish();strcpy(content->message,"Loaded directly.");nextPage=content.get();browserLoop(1);assert(page==content.get());
  bLeft.edge=true;browserLoop(2);edges();assert(selected==2);bRight.edge=true;browserLoop(3);edges();assert(selected==0);bRight.edge=true;browserLoop(4);edges();assert(selected==1);bOk.edge=true;browserLoop(5);edges();assert(editingNow&&field==0);
  editedValue="ESP32 query";editorResult=TextEntryResult::Accepted;browserLoop(6);assert(!strcmp(content->document.fields[0].value,"ESP32 query"));

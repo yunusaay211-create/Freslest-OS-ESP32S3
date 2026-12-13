@@ -16,7 +16,7 @@ pre=r'''
 #define FRESLEST_LCD_MODEL 9341
 struct Screen {
  int x=0,y=0;int width(){return 320;}
- void fillRect(int,int,int,int,unsigned){}void drawRoundRect(int x,int y,int w,int h,int r,unsigned c){fillRoundRect(x,y,w,h,r,c);}
+ void fillRect(int x,int y,int w,int h,unsigned c){fillRoundRect(x,y,w,h,0,c);}void drawRoundRect(int x,int y,int w,int h,int r,unsigned c){fillRoundRect(x,y,w,h,r,c);}
  void fillScreen(unsigned){}void setTextSize(int n){assert(n==1);}
  void setTextColor(unsigned,unsigned){}
  void setCursor(int a,int b){x=a;y=b;assert(x>=0&&y>=36&&y+8<=216);}
@@ -26,8 +26,8 @@ struct Screen {
 }tft;
 struct Pointer{int x=0,y=0;}usbPointer;
 bool usbInputHit(int,int,int,int){return false;}
+struct Theme{unsigned bg=0,text=1,dim=2,panel=3,selbg=4,accent=5;};Theme& TH(){static Theme t;return t;}
 #include "settings_canvas.h"
-struct Theme{unsigned bg=0,text=1,dim=2,panel=3,selbg=4;};Theme& TH(){static Theme t;return t;}
 void gfxSetCompactUi(bool b){assert(b);}void drawHeader(const char*){}void clearBody(){}void drawFooter(const char*,const char*){}
 constexpr int WL_CONNECTED=3,WIFI_AUTH_OPEN=0;
 std::string wifiSSID(32,'S');bool wifiEnabled=true,portalOn=true,scanning=false;
@@ -39,11 +39,11 @@ struct Wifi{int state=WL_CONNECTED;int status(){return state;}IP localIP(){retur
 }WiFi;
 '''
 code=pre+function(s,'void drawMain(')+function(s,'void drawNetworks(')+r'''
-int main(){for(row=0;row<5;row++)drawMain();WiFi.state=0;wifiEnabled=false;drawMain();
+int main(){assert(fmui::prepareAtlas());for(row=0;row<5;row++)drawMain();WiFi.state=0;wifiEnabled=false;drawMain();
  drawNetworks();assert(networkTop==2);scanning=true;drawNetworks();scanning=false;networkCount=0;drawNetworks();
  puts("PASS: actual native Wi-Fi main/network pages fit 320x240 with long SSIDs, portal address, status, six scrolled networks and empty/scanning states");}
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'wifi_ui.cpp';p.write_text(code);exe=p.with_suffix('')
- subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(app),str(p),'-o',str(exe)],check=True)
+ subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(app),str(p),str(app/'fmui_atlas.cpp'),'-lz','-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

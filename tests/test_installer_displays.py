@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'installer'))
 import installer as app
+from board_config import SECTOR
 
 
 @unittest.skipIf(os.name != 'nt' and not os.environ.get('DISPLAY'), 'Requires a desktop or Xvfb')
@@ -75,6 +76,10 @@ class DisplayInstallTests(unittest.TestCase):
         for _, name, _ in app.ITEMS:
             tags = {'vga': 'FRESLEST_LCD:ILI9341 FRESLEST_VIDEO:VGA25175_25175000'}
             data = (tags.get(model, f'FRESLEST_LCD:{model.upper()}') if 's3.bin' in name else name).encode()
+            if name == 'partition-table.bin':
+                data = SECTOR
+            if 's3.bin' in name:
+                data += b'fl_board\0'
             if name == 'freslest_os_s3.bin':
                 descriptor = bytearray(80)
                 descriptor[0x20:0x24] = b'\x32\x54\xcd\xab'

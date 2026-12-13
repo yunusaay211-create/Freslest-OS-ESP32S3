@@ -14,3 +14,4 @@ for (const name of ["zip.js", "packages.js", "accounts.js", "worker.js"]) {
 const out = join(root, "dist/server");
 await mkdir(out, {recursive: true});
 await writeFile(join(out, "index.js"), source);
+await writeFile(join(root, "../standalone/catalog.mjs"), source);

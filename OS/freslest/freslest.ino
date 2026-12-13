@@ -16,6 +16,7 @@ extern "C" char _ext_ram_bss_start[],_ext_ram_bss_end[],_bt_bss_start[],_bt_bss_
 #include "input.h"
 #include "settings.h"
 #include "src/freslest/apps.h"
+#include "src/freslest/network_update.h"
 #include "src/freslest/desktop.h"
 #include "src/freslest/coreboost.h"
 #include "src/freslest/frestore.h"
@@ -29,10 +30,13 @@ extern "C" char _ext_ram_bss_start[],_ext_ram_bss_end[],_bt_bss_start[],_bt_bss_
 #include "src/freslest/ble_advertising.h"
 #include "src/freslest/wifi_manager.h"
 #include "src/freslest/power_recovery.h"
+#include "src/freslest/system_actions.h"
+#include "src/freslest/factory_reset.h"
 static bool storageReady=false;
 static uint32_t menuReadyAt=0;
 static bool radioStartup=false,bluetoothStartup=false;
 void setup() {
+  fl_board_boot();
   Serial.begin(115200);
   Serial.printf("Freslest OS %s / ESP32-S3 N16R8\n",esp_app_get_description()->version);
   Serial.println("USB role: Settings > Display > USB PC Viewer. UART: programming/viewer/logs.");
@@ -48,8 +52,14 @@ void setup() {
   bool recovery=freslestRecoveryRequested();
   freslestSafetyStage(FreslestBootStage::Display);
   inputBegin();
-  if(!recovery)freslestSdBegin();
+  const esp_err_t reset=factoryResetResume();
+  if(!recovery && reset==ESP_OK)freslestSdBegin();
   gfxBegin();
+  if(reset!=ESP_OK){
+    freslestSafetyError("Factory reset did not complete.");
+    freslestRecoveryRun("User data could not be read or reset. Restart to retry.");
+    ESP.restart();return;
+  }
   freslestSafetyStage(FreslestBootStage::Settings);
   settingsLoad();backlightSet((uint8_t)brightnessUI);
   if(recovery)freslestRecoveryRun();
@@ -68,9 +78,11 @@ void setup() {
   desktopBegin();
   boost::begin();
   randomSeed(esp_random());fpsInit();drawMenuFull();
-  if(usbInputDeviceMode())enterApp(APP_USB_TRANSFER);
-  else if(usbInputResumeDoom())enterApp(APP_DOOM);
-  else if(usbInputResumeNes())enterApp(APP_NES_LIBRARY);
+  if(!systemSetupBegin()){
+    if(usbInputDeviceMode())enterApp(APP_USB_TRANSFER);
+    else if(usbInputResumeDoom())enterApp(APP_DOOM);
+    else if(usbInputResumeNes())enterApp(APP_NES_LIBRARY);
+  }
   gfxPresent();
   freslestSafetyStage(FreslestBootStage::Menu);menuReadyAt=millis();
 }
@@ -79,7 +91,7 @@ void loop() {
   screenMirrorPoll();unsigned diag=screenMirrorDiagnostics();
   if(diag&1)audioTest();
   if(diag&2){boost::diagnostics();audioPrintDiagnostics();freslest_video_diagnostics();freslestBleDiagnostics();wifiManagerDiagnostics();}
-  audioUpdate(now);systemStatusUpdate(now);
+  audioUpdate(now);systemStatusUpdate(now);networkUpdatePoll();
   if(!radioStartup && (uint32_t)(now-menuReadyAt)>=2500u){
     radioStartup=true;wifiManagerAllowStartup();
   }
@@ -98,10 +110,10 @@ void loop() {
   usbInputViewport(desktop?desktopWidth():0,desktop?desktopHeight():0);
   inputUpdate(now);
   bool gameActive=app==APP_NES_PLAYER||app==APP_DINO||app==APP_TETRIS||app==APP_SNAKE||app==APP_MINES||app==APP_2048;
-  if(!gameActive)handleGlobalClick();
+  if(!gameActive && app!=APP_SYSTEM_ACTION)handleGlobalClick();
   fpsTick(now);
   if(desktop)desktopUpdate(now);
-  else {taskSwitcherHandle(now);appLoop(now);}
+  else {if(app!=APP_SYSTEM_ACTION)taskSwitcherHandle(now);appLoop(now);}
   if(desktop!=desktopVisible())usbInputViewport(desktopVisible()?desktopWidth():0,desktopVisible()?desktopHeight():0);
   bool essentialsReady=psramFound()&&storageReady&&tft.width()==gfxUiWidth()&&tft.height()==gfxUiHeight();
   bool startupReady=false;

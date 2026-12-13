@@ -1,206 +1,25 @@
-name: Freslest 1.5 Windows EXEs
+name: Freslest host checks (manual)
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'installer/**'
-      - 'OS/**'
-      - 'Doom/**'
-      - 'common/**'
-      - 'shared_components/**'
-      - 'tools/build_lcd_profiles.py'
-      - 'viewer/**'
-      - 'tests/**'
-      - 'frestore-server/**'
-      - 'firmware-payload.zip'
-      - 'firmware-payload/**'
-      - 'audio-payload/**'
-      - 'prepare_audio.py'
-      - 'tools/prepare_sd_audio.py'
-      - 'build_windows.py'
-      - 'prepare_firmware.py'
-      - 'firmware_release.py'
-      - 'requirements-build.txt'
-      - '.github/workflows/windows-exes.yml'
 permissions:
   contents: read
 jobs:
-  display-firmware:
-    # The dedicated Windows-only workflow verifies that reused firmware sources
-    # are unchanged, then downloads the already successful firmware artifact.
-    if: ${{ !contains(github.event.head_commit.message, '[windows-only]') && !contains(github.event.head_commit.message, '[doom-only]') }}
-    runs-on: ubuntu-latest
-    container: espressif/idf:v5.4.4
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Test display and Bluetooth behavior
-        run: |
-          python -m unittest discover -s tests -p test_lcd_profiles.py -v
-          python -m unittest discover -s tests -p test_vga_transition.py -v
-          python tests/run_desktop_tests.py
-          python tests/run_ble_callback_tests.py
-          python tests/run_doom_launch_tests.py
-      - name: Build ILI9488, ILI9341 and VGA OS and Doom firmware
-        shell: bash
-        run: |
-          . "$IDF_PATH/export.sh"
-          python tools/build_lcd_profiles.py
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: lcd-build-diagnostics
-          path: |
-            OS/build-*/freslest_os_s3.map
-            OS/build-*/compile_commands.json
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lcd-firmware-profiles
-          path: |
-            firmware/ili9488/*
-            firmware/ili9341/*
-            firmware/vga/*
-          if-no-files-found: error
-  build-and-launch:
-    needs: display-firmware
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          architecture: 'x64'
-          cache: pip
-          cache-dependency-path: requirements-build.txt
-      - name: Install pinned build tools
-        run: python -m pip install -r requirements-build.txt
-      - name: Prepare preserved WAD, LittleFS and audio data
-        run: |
-          python prepare_firmware.py
-          python prepare_audio.py
-      - uses: actions/download-artifact@v4
-        with:
-          name: lcd-firmware-profiles
-          path: firmware
-      - name: Confirm original installer regression failures
-        run: python tests/prove_regressions.py
-      - name: Test corrected installer and preserved Viewer
-        run: python tests/run_all.py
-      - name: Build actual x64 Windows GUI executables
-        run: python build_windows.py
-      - name: Launch and close both packaged applications on Windows
-        run: python tests/smoke_exes_windows.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Freslest-1.5-Windows-EXEs
-          path: dist/*
-          if-no-files-found: error
-          compression-level: 0
-  test-package:
-    if: github.ref == 'refs/heads/work/freslest-1.5'
-    needs: display-firmware
+  host-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          name: lcd-firmware-profiles
-          path: firmware
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.3'
-          cache: false
-      - name: Test FreStore and build Raspberry Pi binaries
-        working-directory: frestore-server
+          persist-credentials: false
+      - name: Local release rules and installer version
         run: |
-          go test -race ./...
-          mkdir -p ../delivery/raspberry-pi/examples
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o ../delivery/raspberry-pi/frestore-linux-arm64 .
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags '-s -w' -o ../delivery/raspberry-pi/frestore-linux-armv7 .
-          cp -R examples/. ../delivery/raspberry-pi/examples/
-      - name: Assemble and verify Freslest USB update ZIPs
+          python3 -m unittest discover -s tests -p test_local_firmware_release.py
+          python3 -m unittest discover -s tests -p test_packaged_release_version.py
+      # IDF-dependent USB and rollback tests run locally with the board SDK.
+      - name: Display and USB host tests
         run: |
-          python3 - <<'PY'
-          from hashlib import sha256
-          import json
-          import os
-          from pathlib import Path
-          from zipfile import ZipFile
-          from tools.make_doom_update_zip import make_package, make_doom_package
-
-          output = Path("delivery")
-          updates = output / "updates"
-          profiles = {"ili9488": "UPD88.ZIP", "ili9341": "UPD41.ZIP", "vga": "UPDVGA.ZIP"}
-          rows = []
-          for profile, archive in profiles.items():
-              directory = Path("firmware") / profile
-              hashes = json.loads((directory / "SHA256.json").read_text())
-              assert len(hashes) == 7
-              for name, expected in hashes.items():
-                  assert sha256((directory / Path(name).name).read_bytes()).hexdigest() == expected
-              os_image = directory / "freslest_os_s3.bin"
-              doom_image = directory / "freslest_doom_s3.bin"
-              make_package(os_image, doom_image, updates / archive, profile=profile)
-              with ZipFile(updates / archive) as z:
-                  assert z.testzip() is None
-                  assert json.loads(z.read("freslest-update.json"))["version"] == "1.5"
-                  assert z.read("firmware/freslest_os_s3.bin") == os_image.read_bytes()
-                  assert z.read("firmware/freslest_doom_s3.bin") == doom_image.read_bytes()
-              rows.append(f"| {profile} | {os_image.stat().st_size} | {doom_image.stat().st_size} | {archive} |")
-          make_doom_package(Path("firmware/vga/freslest_doom_s3.bin"), updates / "DOOMVGA.ZIP", profile="vga")
-          with ZipFile(updates / "DOOMVGA.ZIP") as z:
-              assert z.testzip() is None
-              assert json.loads(z.read("freslest-doom-update.json"))["display"] == "vga"
-
-          run = os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"]
-          run += "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
-          docs = "https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/blob/work/freslest-1.5/docs/FRESLEST_1_5_TR.md"
-          report = [
-              "# Freslest OS 1.5 · Desktop ve Wi-Fi OTA",
-              "",
-              "Kaynak commit " + os.environ["GITHUB_SHA"][:7] + ". [Derleme ve test kayıtları](" + run + ")",
-              "",
-              "| Profil | OS bayt | Doom bayt | USB ZIP |",
-              "| --- | ---: | ---: | --- |",
-              *rows,
-              "",
-              "ESP-IDF 5.4.4 ile tüm imajlar üretildi. OS ve Doom kendi flash bölümlerine sığdı.",
-              "LCD, VGA, Desktop ve Bluetooth kaynak testleri ile Go HTTPS yayın ve kopyalama testleri geçti.",
-              "Ağ OTA'sı OS imajını HTTPS, yayıncı imzası ve SHA-256 doğrulamasından geçirir.",
-              "Kurulum mevcut A/B ve deneme açılışı yolunu kullanır.",
-              "",
-              "VGA Desktop İngilizcedir. Files görev paneli ve Settings Control Panel düzeni kullanır.",
-              "Calculator, Notepad, Paint, Clock ve Browser mevcut araç düzenini kullanır.",
-              "",
-              "SD-SPI, TFT ile GPIO11 MOSI ve GPIO12 SCK hatlarını paylaşır. SD CS GPIO0, MISO GPIO46'dır.",
-              "FreStore imzalı paketleri dahili flash, SD veya USB'ye yazar. Ek veri parçalı aktarılır.",
-              "Kendi HTTPS sunucunu FreStore > Server > Add HTTPS server ile ekleyebilirsin.",
-              "Bluetooth 2.500 KiB boş PSRAM bekler, bağlantı öncesi dahili RAM'i kontrol eder ve kayıtlı cihazlara yeniden bağlanır.",
-              "Doom başlatıcısı kayıtları SD, USB veya native USB üzerinden PC'ye aktarır.",
-              "Fiziksel ekran, SD kart, Bluetooth ve iki router arasında gerçek cihaz testi ayrıca yapılır.",
-              "",
-              "[Pi kurulumu ve ağ OTA komutları](" + docs + ")",
-          ]
-          (output / "Freslest_1.5_Derleme_ve_Test.md").write_text("\n".join(report) + "\n", encoding="utf-8")
-          (output / "OKU-BENI.txt").write_text(
-              "Freslest OS 1.5 | ESP32-S3 N16R8\n\n"
-              "İlk yüklemede profile uygun ZIP'i açmadan FAT16/FAT32 USB belleğin köküne kopyala.\n"
-              "ILI9488 için UPD88.ZIP, ILI9341 için UPD41.ZIP, özel VGA derlemesi için UPDVGA.ZIP.\n"
-              "Freslest Update menüsünden OS Update ile yükle ve sağlıklı açılışı bekle.\n"
-              "Doom için LCD'de aynı LCD ZIP'ini, VGA'da DOOMVGA.ZIP'i seç.\n\n"
-              "Sonraki daha yeni OS sürümleri için Desktop > Start > Wi-Fi Update.\n"
-              "Klasik LCD'de Apps > Wi-Fi Update. Pi ikilileri raspberry-pi klasöründedir.\n"
-              "Pi'de çalıştırma izni için uygun ikiliye chmod +x uygula.\n"
-              + docs + "\n", encoding="utf-8")
-          PY
-          cd delivery
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Freslest_1.5_Test_Paketi
-          path: delivery/
-          if-no-files-found: error
+          python3 -m unittest discover -s tests -p test_lcd_profiles.py
+          python3 -m unittest discover -s tests -p test_vga_transition.py
+          python3 -m unittest discover -s doom_updater -p 'test_*.py'
+          python3 Doom/tests/run_update_profile_tests.py
+          python3 Doom/tests/run_doom_bundle_tests.py

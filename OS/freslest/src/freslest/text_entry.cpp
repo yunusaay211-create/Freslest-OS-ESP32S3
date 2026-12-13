@@ -11,42 +11,30 @@ bool active = false;
 TextEntryResult result = TextEntryResult::None;
 void draw() {
   clearBody();
-  uiCanvasTextSize(1);
-  tft.setTextColor(TH().text, TH().panel);
-  uiCanvasRoundRect(18, 57, 444, 42, 5, TH().panel);
+  auto field=uiBox(18,57,444,42);
+  fmui::panel(field,TH().panel);
   unsigned visible=uiCanvasCompact()?44:67;
   unsigned start=edit.cursor>visible?edit.cursor-visible:0;
   char view[71]{};
   unsigned n = std::min(uiCanvasCompact()?46u:70u,edit.length-start);
   for (unsigned i = 0; i < n; i++)
     view[i] = edit.secret ? '*' : edit.text[start + i];
-  uiCanvasCursor(25, 69);
-  uiCanvasPrint(view);
-  int cx = 25+(uiCanvasCompact()?9:6)*(int)(edit.cursor-start);
-  uiCanvasLine(cx, 84, cx+(uiCanvasCompact()?6:4),84, TH().accent);
+  fmui::mono(fmui::inset(field,7),view,TH().text,TH().panel);
+  int cx=field.x+7+6*int(edit.cursor-start),cy=field.y+field.h/2+6;
+  tft.fillRect(cx,cy,5,2,TH().accent);
   for (unsigned i = 0; i < 40; i++) {
     int x = 20 + (i % 10) * 44, y = 108 + (i / 10) * 30;
     bool sel = edit.focus == i;
-    uiCanvasRoundRect(x, y, 41, 27, 4, sel ? TH().selbg : TH().panel);
-    if (sel)
-      uiCanvasOutline(x, y, 41, 27, 4, TH().accent);
     TextEntryState item = edit;
     item.focus = i;
     char c[2] = {item.focusedChar(), 0};
-    tft.setTextColor(TH().text, sel ? TH().selbg : TH().panel);
-    uiCanvasCursor(x + 17, y + 10);
-    uiCanvasPrint(c);
+    fmui::button(uiBox(x,y,41,27),c,sel);
   }
   const char *labels[] = {"Space", "Delete", "Case", "Done", "Cancel"};
   for (unsigned i = 0; i < 5; i++) {
     int x = 20 + i * 88;
     bool sel = edit.focus == 40 + i;
-    uiCanvasRoundRect(x, 239, 85, 31, 5, sel ? TH().selbg : TH().panel);
-    if (sel)
-      uiCanvasOutline(x, 239, 85, 31, 5, TH().accent);
-    tft.setTextColor(TH().text, sel ? TH().selbg : TH().panel);
-    uiCanvasCursor(x + 11, 251);
-    uiCanvasPrint(labels[i]);
+    fmui::button(uiBox(x,239,85,31),labels[i],sel);
   }
 }
 void finish(TextEntryResult r) {

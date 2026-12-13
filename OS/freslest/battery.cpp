@@ -4,6 +4,7 @@
 #include "src/freslest/battery_status.h"
 static uint32_t lastRead=0;static int percent=-1,shown=-2;static bool sampled=false;
 float readBatteryVoltage() {
+  if(!FL_HAS(BAT))return 0;
   uint32_t mv=0;for(int i=0;i<4;i++)mv+=analogReadMilliVolts(ADC_BAT);
   return (mv/4000.0f)*(147.0f/47.0f);
 }

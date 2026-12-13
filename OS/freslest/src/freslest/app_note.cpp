@@ -3,6 +3,7 @@
 #include "../../gfx.h"
 #include "../../input.h"
 #include "settings.h"
+#include "fmui_controls.h"
 #include <LittleFS.h>
 #include "storage_init.h"
 #include "../../usb_input.h"
@@ -71,22 +72,22 @@ static void drawNote(){
   int line,col;locate(cursor,line,col);
   if(line<viewStart)viewStart=line;
   if(line>=viewStart+rows())viewStart=line-rows()+1;
-  tft.setTextSize(1);tft.setTextColor(TH().text,TH().bg);tft.setCursor(12,49);tft.print("note.txt");
-  tft.fillRoundRect(tft.width()-64,44,54,19,4,TH().panel);tft.setTextColor(TH().text,TH().panel);
-  tft.setCursor(tft.width()-49,50);tft.print("Save");
-  int boxHeight=rows()*12+12;
-  tft.fillRoundRect(8,70,tft.width()-16,boxHeight,4,TH().panel);
+  fmui::label({12,44,tft.width()-84,20},"note.txt",TH().text,TH().bg);
+  fmui::button({tft.width()-64,44,54,20},"Save",noteChanged&&!readOnly);
+  int boxHeight=rows()*12+10;
+  fmui::panel({8,70,tft.width()-16,boxHeight},TH().panel);
   int p=positionAt(viewStart,0);
   for(int row=0;row<rows()&&p<int(noteText.length());++row){
     int start=p,n=0;
     while(p<int(noteText.length())&&noteText[p]!='\n'&&n<columns()){p=nextGlyph(p);++n;}
-    tft.setCursor(16,76+row*12);tft.print(noteText.substring(start,p));
+    fmui::mono({16,74+row*12,tft.width()-32,12},noteText.substring(start,p).c_str(),TH().text,TH().panel);
     if(n<columns()&&p<int(noteText.length())&&noteText[p]=='\n')++p;
   }
   int cx=16+col*6,cy=85+(line-viewStart)*12;
   tft.drawLine(cx,cy,cx+4,cy,TH().accent);
-  tft.setTextColor(TH().dim,TH().bg);tft.setCursor(10,tft.height()-39);
-  tft.printf("%u bytes  UTF-8  %.28s",unsigned(noteText.length()),noteStatus);
+  char status[72];
+  snprintf(status,sizeof(status),"%u / %u B   UTF-8   %s",unsigned(noteText.length()),NoteLimit,noteStatus);
+  fmui::label({10,tft.height()-43,tft.width()-20,18},status,TH().dim,TH().bg);
 }
 void noteEnter(){
   usbInputTextMode(true);noteActive=true;
@@ -100,9 +101,9 @@ static void replaceRange(int first,int last,const char *text){
 }
 void noteLoop(uint32_t){
   bool redraw=false;
-  if(usbInputHit(tft.width()-64,44,54,19)){saveNote();drawNote();return;}
-  if(usbInputHit(8,70,tft.width()-16,rows()*12+12)){
-    cursor=positionAt(viewStart+std::max(0,(usbPointer.y-76)/12),std::max(0,(usbPointer.x-16)/6));redraw=true;
+  if(usbInputHit(tft.width()-64,44,54,20)){saveNote();drawNote();return;}
+  if(usbInputHit(8,70,tft.width()-16,rows()*12+10)){
+    cursor=positionAt(viewStart+std::max(0,(usbPointer.y-74)/12),std::max(0,(usbPointer.x-16)/6));redraw=true;
   }
   for(int ch;(ch=usbInputCharacter())>=0;){
     if(ch==8 && cursor)replaceRange(previousGlyph(cursor),cursor,"");

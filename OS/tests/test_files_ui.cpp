@@ -1,6 +1,7 @@
 #define FRESLEST_FILES_HOST_TEST 1
 #define FRESLEST_INTERNAL_ROOT testInternalRoot
 static const char *testInternalRoot;
+#define FMUI_RECORD_TEXT(r,s) tft.words.emplace_back(s)
 #include "../freslest/src/freslest/app_files.cpp"
 #include <cstdlib>
 #include <filesystem>
@@ -9,6 +10,7 @@ static const char *testInternalRoot;
 static void clear(){bBack.pressedEdge=bUp.pressedEdge=bDown.pressedEdge=bLeft.pressedEdge=bRight.pressedEdge=bOk.pressedEdge=bFire.pressedEdge=false;usbPointer.click=usbPointer.rightClick=false;}
 static void click(int x,int y,bool right=false){clear();if(tft.width()==320){x=x*2/3;y=36+(y-44)*5/7;}usbPointer={x,y,true,false,!right,right};filesLoop(0);clear();}
 int main(){
+ assert(fmui::prepareAtlas());
  std::string mount=(std::filesystem::temp_directory_path()/"files_ui_XXXXXX").string();
  assert(mkdtemp(mount.data()));auto root=std::filesystem::path(mount);
  std::filesystem::create_directories(root/"games/nes");std::ofstream(root/"note.txt")<<"Keep this note";std::ofstream(root/"games/nes/TEST.NES")<<"NES data";testInternalRoot=mount.c_str();filesEnter();assert(view==DISKS);bOk.pressedEdge=true;filesLoop(0);clear();assert(view==LIST&&browser.count()==2);

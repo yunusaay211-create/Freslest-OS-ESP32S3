@@ -58,19 +58,23 @@ bool settingsSetBoostMode(uint8_t raw) {
   return saved;
 }
 
-void settingsSave() {
-  prefs.begin(PREF_NS, false);
-  prefs.putBool("dark", darkMode);
-  prefs.putInt("blui", brightnessUI);
-  prefs.putBool("wifi", wifiEnabled);
-  prefs.putBool("bt", btEnabled);
-  prefs.putBool("nes_full",nesFullscreen);
-  prefs.putBool("snd", soundEnabled);
-  prefs.putInt("vol", soundVolume);
-  prefs.putString("ssid", wifiSSID);
-  prefs.putString("pass", wifiPASS);
+bool settingsSaveChecked() {
+  if(!prefs.begin(PREF_NS,false))return false;
+  // Preferences commits each write. An empty string also returns zero on
+  // success, so distinguish it from a failed write by checking the stored key.
+  const bool saved=prefs.putBool("dark",darkMode)==1 &&
+      prefs.putInt("blui",brightnessUI)==sizeof(int32_t) &&
+      prefs.putBool("wifi",wifiEnabled)==1 && prefs.putBool("bt",btEnabled)==1 &&
+      prefs.putBool("nes_full",nesFullscreen)==1 && prefs.putBool("snd",soundEnabled)==1 &&
+      prefs.putInt("vol",soundVolume)==sizeof(int32_t) &&
+      prefs.putString("ssid",wifiSSID)==wifiSSID.length() &&
+      prefs.putString("pass",wifiPASS)==wifiPASS.length() &&
+      prefs.isKey("ssid") && prefs.isKey("pass") &&
+      prefs.getString("ssid")==wifiSSID && prefs.getString("pass")==wifiPASS;
   prefs.end();
+  return saved;
 }
+void settingsSave() { settingsSaveChecked(); }
 
 void settingsSetWifiCreds(const String& ssid, const String& pass) {
   wifiSSID = ssid;
@@ -79,27 +83,14 @@ void settingsSetWifiCreds(const String& ssid, const String& pass) {
   settingsSave();
 }
 
-void settingsFactoryReset() {
-  // Preferences
-  prefs.begin(PREF_NS, false);
-  prefs.clear();
+bool settingsSaveWifiForSetup(const char *ssid,const char *password){
+  if(!prefs.begin(PREF_NS,false))return false;
+  const bool saved=prefs.putString("ssid",ssid)==strlen(ssid) &&
+                   prefs.putString("pass",password)==strlen(password) &&
+                   prefs.getString("ssid")==ssid && prefs.getString("pass")==password &&
+                   prefs.isKey("pass") &&
+                   prefs.putBool("wifi",true)==1;
   prefs.end();
-
-  boost::setMode(boost::Mode::Automatic);
-  boost::enableProfile(true);
-  // Reset runtime defaults
-  darkMode = true;
-  brightnessUI = 200;
-  wifiEnabled = false;
-  btEnabled = false;
-  nesFullscreen=false;
-  soundEnabled = true;
-  soundVolume = 180;
-  wifiSSID = "";
-  wifiPASS = "";
-
-  // Remove note file if exists
-  if (LittleFS.begin(false)) {
-    if (LittleFS.exists("/note.txt")) LittleFS.remove("/note.txt");
-  }
+  if(saved){wifiSSID=ssid;wifiPASS=password;wifiEnabled=true;}
+  return saved;
 }

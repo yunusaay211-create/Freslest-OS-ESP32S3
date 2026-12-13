@@ -86,6 +86,7 @@ static void I_UploadNewPalette(int pal)
 
 void I_ShutdownGraphics(void)
 {
+    spi_lcd_stop_presenter();
 }
 
 //
@@ -106,7 +107,6 @@ void I_StartFrame(void)
 
 int I_StartDisplay(void)
 {
-	spi_lcd_wait_finish();
   return true;
 }
 
@@ -125,6 +125,12 @@ static uint16_t *screena, *screenb;
 
 #include "freslest_ota.h"
 
+static void frame_complete(void)
+{
+    if (!freslest_video_starting())
+        freslest_ota_health_tick(freslest_video_healthy());
+}
+
 void I_FinishUpdate (void)
 {
 	uint16_t *scr=(uint16_t*)screens[0].data;
@@ -141,8 +147,6 @@ void I_FinishUpdate (void)
 #endif
 #if 1
 	spi_lcd_send(scr);
-	if (!freslest_video_starting())
-		freslest_ota_health_tick(freslest_video_healthy());
 #endif
 	//Flip framebuffers
 //	if (scr==screena) screens[0].data=screenb; else screens[0].data=screena;
@@ -262,6 +266,7 @@ void I_InitGraphics(void)
 	gamepadInit();
     // Capture actual VGA routes after all Doom peripherals have initialized.
     if(freslest_video_output()==FRESLEST_DISPLAY_VGA)freslest_video_diagnostics();
+    spi_lcd_start_presenter(frame_complete);
 
   }
 }

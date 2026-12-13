@@ -1,4 +1,5 @@
 #include "file_browser.h"
+#include "terminal_fs.h"
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -115,7 +116,9 @@ bool FileBrowser::removeEntry(unsigned i) {
   char full[PATH_SIZE + 64];
   if (!fullPath(e->name, full, sizeof(full)))
     return fail("Invalid path");
-  if ((e->directory ? rmdir(full) : unlink(full)) != 0)
+  struct stat expected{};
+  if (stat(full,&expected)!=0 || e->directory!=bool(S_ISDIR(expected.st_mode)) ||
+      (!e->directory && e->bytes!=size_t(expected.st_size)) || !termfs::erase(full,expected))
     return fail("Delete failed. Folder must be empty.");
   if(!refresh())return false;
   return count_ || !offset_ || changeBatch(false);

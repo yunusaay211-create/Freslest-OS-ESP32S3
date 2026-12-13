@@ -8,10 +8,12 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -51,6 +53,19 @@ static uint8_t *previous_frame;
 static int previous_valid;
 static uint32_t palette_generation, previous_palette;
 
+// Core 1 retains the engine framebuffer. The display worker owns one
+// completed copy until the SPI DMA or VGA conversion has consumed it.
+typedef struct {
+    const uint8_t *pixels;
+    int cursor_x, cursor_y;
+    bool cursor, fullscreen;
+} DoomFrame;
+static QueueHandle_t frames, completed;
+static TaskHandle_t presenter;
+static uint8_t *snapshot;
+static bool in_flight; // game task only
+static void (*on_frame_complete)(void);
+
 static spi_device_handle_t lcd;
 
 static uint8_t *dma_buf[2];
@@ -76,6 +91,7 @@ static inline void lcd_pixel(uint8_t *out, uint32_t rgb)
 
 void spi_lcd_set_palette(const int16_t *palette)
 {
+    spi_lcd_wait_finish();
     ++palette_generation;
     for (int i = 0; i < 256; ++i) {
         uint16_t sw = (uint16_t)palette[i];
@@ -88,6 +104,7 @@ void spi_lcd_set_palette(const int16_t *palette)
 }
 
 void spi_lcd_set_palette_rgb888(const uint8_t *palette){
+    spi_lcd_wait_finish();
     // Copy the full original PLAYPAL while its WAD lump is still locked.
     freslest_video_doom_palette(palette);
     doom_vga_palette_changed();
@@ -297,11 +314,16 @@ void spi_lcd_init(void)
 
 void spi_lcd_wait_finish(void)
 {
-    // spi_lcd_send() drains all queued transfers before returning.
+    if (!in_flight) return;
+    uint8_t ack;
+    while (xQueueReceive(completed, &ack, portMAX_DELAY) != pdPASS) {}
+    in_flight = false;
+    if (on_frame_complete) on_frame_complete();
 }
 
 void spi_lcd_draw_indexed(const uint8_t *frame)
 {
+    spi_lcd_wait_finish();
     if(freslest_video_output()==FRESLEST_DISPLAY_VGA){freslest_video_indexed(frame,480,320,pal_rgb,false,0,0);return;}
     window(0, 0, LCD_PANEL_W, LCD_PANEL_H);
     for (int y = 0; y < LCD_PANEL_H; y += LCD_BATCH_LINES) {
@@ -317,20 +339,16 @@ void spi_lcd_draw_indexed(const uint8_t *frame)
     previous_valid = 0;
 }
 
-void spi_lcd_send(uint16_t *scr)
+static void present_frame(const DoomFrame *frame)
 {
+    const uint8_t *src = frame->pixels;
+    const bool cursor = frame->cursor, fullscreen = frame->fullscreen;
+    const int cursor_x = frame->cursor_x, cursor_y = frame->cursor_y;
     if(freslest_video_output()==FRESLEST_DISPLAY_VGA){
-        int x,y;bool cursor=usbDoomPointer(&x,&y);
-        doom_vga_send_frame((const uint8_t*)scr,cursor,x,y);return;
+        doom_vga_send_frame(src,cursor,cursor_x,cursor_y);return;
     }
     static int last_fullscreen = -1;
     static int old_cursor,old_cursor_y;
-    int cursor_x,cursor_y;
-    bool cursor=usbDoomPointer(&cursor_x,&cursor_y);
-    // Doom provides an 8-bit palette-index image, despite the historical
-    // uint16_t argument type of spi_lcd_send().
-    const uint8_t *src = (const uint8_t *)scr;
-    const int fullscreen = (freslest_fullscreen != 0);
     const int out_w = fullscreen ? LCD_FIT_W : LCD_SRC_W;
     const int out_h = fullscreen ? LCD_FIT_H : LCD_SRC_H;
     const int start_x = (LCD_PANEL_W - out_w) / 2;
@@ -434,4 +452,79 @@ void spi_lcd_send(uint16_t *scr)
     // No forced 1-tick delay here.
     // Waiting for queued DMA results already gives the scheduler opportunities.
     taskYIELD();
+}
+
+static void presenter_task(void *unused)
+{
+    (void)unused;
+    DoomFrame frame;
+    const uint8_t ack = 1;
+    for (;;) {
+        if (xQueueReceive(frames, &frame, portMAX_DELAY) != pdPASS) continue;
+        if (!frame.pixels) break;
+        present_frame(&frame);
+        // Unchanged LCD frames can skip every DMA wait. VGA already blocks
+        // in its limiter. Both paths give core 0's idle task time to run.
+        if (freslest_video_output() == FRESLEST_DISPLAY_LCD) vTaskDelay(1);
+        xQueueSend(completed, &ack, portMAX_DELAY);
+    }
+    xQueueSend(completed, &ack, portMAX_DELAY);
+    vTaskDelete(NULL);
+}
+
+static void release_presenter(void)
+{
+    if (frames) vQueueDelete(frames);
+    if (completed) vQueueDelete(completed);
+    free(snapshot);
+    frames = completed = NULL;
+    snapshot = NULL;
+    presenter = NULL;
+}
+
+void spi_lcd_start_presenter(void (*frame_complete)(void))
+{
+    if (presenter) return;
+    on_frame_complete = frame_complete;
+    snapshot = heap_caps_malloc(LCD_SRC_W * LCD_SRC_H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    frames = xQueueCreate(1, sizeof(DoomFrame));
+    completed = xQueueCreate(1, sizeof(uint8_t));
+    if (snapshot && frames && completed &&
+        xTaskCreatePinnedToCore(presenter_task, "doom_present", 4096, NULL, 3, &presenter, 0) == pdPASS)
+        return;
+    release_presenter();
+    ESP_LOGW("DOOM", "Frame worker unavailable. Using synchronous presentation.");
+}
+
+void spi_lcd_send(uint16_t *scr)
+{
+    if (!scr) return;
+    spi_lcd_wait_finish();
+    DoomFrame frame = {.pixels = (const uint8_t *)scr, .fullscreen = freslest_fullscreen != 0};
+    frame.cursor = usbDoomPointer(&frame.cursor_x, &frame.cursor_y);
+    if (!presenter) {
+        present_frame(&frame);
+        if (on_frame_complete) on_frame_complete();
+        return;
+    }
+    memcpy(snapshot, frame.pixels, LCD_SRC_W * LCD_SRC_H);
+    frame.pixels = snapshot;
+    xQueueSend(frames, &frame, portMAX_DELAY);
+    in_flight = true;
+    // The renderer can start the next frame, even if core 0 is still busy.
+    // Keep the core-1 idle watchdog scheduled during slow game frames.
+    vTaskDelay(1);
+}
+
+void spi_lcd_stop_presenter(void)
+{
+    if (presenter) {
+        spi_lcd_wait_finish();
+        const DoomFrame stop = {0};
+        uint8_t ack;
+        xQueueSend(frames, &stop, portMAX_DELAY);
+        while (xQueueReceive(completed, &ack, portMAX_DELAY) != pdPASS) {}
+        release_presenter();
+    }
+    on_frame_complete = NULL;
 }

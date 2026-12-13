@@ -7,6 +7,7 @@ constexpr uint16_t Panel = 0x2167, Border = 0x32cd, Ink = 0xffff, Selected = 0x3
 }
 
 void desktopBegin();
+void desktopLocaleChanged();
 bool desktopVisible();
 bool desktopHasWindow();
 bool desktopCloseModal();

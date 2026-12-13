@@ -23,6 +23,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #endif
+#include "fmui_controls.h"
 #include <atomic>
 #include <cstring>
 
@@ -73,9 +74,8 @@ bool startStop(uint8_t,bool start,bool eject) {
 }
 void drawWrites() {
   if(!fullScreen||state!=TRANSFERRING||doomTransfer)return;
-  tft.fillRect(22,173,436,16,TH().bg);
-  tft.setTextSize(1);tft.setTextColor(TH().text,TH().bg);tft.setCursor(22,178);
-  tft.printf("Transfer writes: %lu KB",(unsigned long)(bytesWritten.load()/1024));
+  tft.fillRect(22,173,436,18,TH().bg);
+  fmui::format({22,173,436,18},TH().accent,TH().bg,"Transfer writes: %lu KB",(unsigned long)(bytesWritten.load()/1024));
 }
 void draw() {
   if(!fullScreen)return;
@@ -96,24 +96,23 @@ void draw() {
     return;
   }
   drawFooter(state==TRANSFERRING?"PC Eject / OK Import":"OK Return",state==TRANSFERRING?"BACK Cancel":"BACK Library");
-  tft.setTextColor(TH().text,TH().bg);tft.setTextSize(2);tft.setCursor(22,62);
-  tft.print(state==TRANSFERRING?"FRESLEST USB DRIVE":state==QUIESCING?"FINISHING USB TRANSFER":state==IMPORTING?"IMPORTING ROMS":state==DONE?"TRANSFER COMPLETE":"USB TRANSFER ERROR");
-  tft.setTextSize(1);tft.setCursor(22,106);
+  const char *title=state==TRANSFERRING?"Freslest USB drive":state==QUIESCING?"Finishing USB transfer":state==IMPORTING?"Importing ROMs":state==DONE?"Transfer complete":"USB transfer error";
+  fmui::row({18,54,444,36},title,true);
+  auto info=[](int y,const char *line){fmui::label({22,y,436,20},line,TH().text,TH().bg);};
   if(state==TRANSFERRING) {
-    tft.print("Connect the native USB port (D-19 / D+20).");
-    tft.setCursor(22,130);tft.print("Copy .nes files to the FRESLEST drive root.");
-    tft.setCursor(22,154);tft.print("EJECT on PC. If import does not start, press OK.");
-    tft.setCursor(22,178);tft.printf("Transfer writes: %lu KB",(unsigned long)(bytesWritten.load()/1024));
-    tft.setCursor(22,202);tft.printf("Free game flash: %u KB (320 KB total)",(unsigned)(freeGameBytes/1024));
-    tft.setCursor(22,226);tft.print("The USB drive is temporary staging space.");
-    tft.setCursor(22,250);tft.print("Installed ROMs and Note stay in internal flash.");
+    info(99,"Connect the native USB port (D-19 / D+20).");
+    info(123,"Copy .nes files to the FRESLEST drive root.");
+    info(147,"EJECT on PC. If import does not start, press OK.");
+    drawWrites();
+    fmui::format({22,197,436,18},TH().dim,TH().bg,"Free game flash: %u KB (320 KB total)",(unsigned)(freeGameBytes/1024));
+    info(221,"The USB drive is temporary staging space.");
+    info(245,"Installed ROMs and Note stay in internal flash.");
   } else {
-    tft.printf("Imported: %u   Unchanged: %u   Rejected: %u",imported,unchanged,rejected);
-    char first[71];snprintf(first,sizeof(first),"%.70s",detail);
-    tft.setCursor(22,142);tft.print(first);
-    if(strlen(detail)>70) {tft.setCursor(22,158);tft.print(detail+70);}
-    tft.setCursor(22,194);tft.print(state==IMPORTING||state==QUIESCING?"Keep the device powered.":"Press OK to return to the NES Library.");
-    if(state==DONE||state==FAILED) {tft.setCursor(22,226);tft.print("FIRE: reconnect with a fresh transfer disk.");}
+    fmui::format({22,102,436,18},TH().text,TH().bg,"Imported: %u   Unchanged: %u   Rejected: %u",imported,unchanged,rejected);
+    fmui::mono({22,140,420,16},detail,TH().dim,TH().bg);
+    if(strlen(detail)>70)fmui::mono({22,156,420,16},detail+uiPrefix(detail,70),TH().dim,TH().bg);
+    info(192,state==IMPORTING||state==QUIESCING?"Keep the device powered.":"Press OK to return to the NES Library.");
+    if(state==DONE||state==FAILED)info(224,"FIRE: reconnect with a fresh transfer disk.");
   }
   cooperate();
 }

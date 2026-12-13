@@ -1,14 +1,14 @@
 #pragma once
 #include <Arduino.h>
 
-// Buttons: UP=4 DOWN=5 LEFT=6 RIGHT=7 OK=15 BACK=16
-static constexpr int BTN_UP    = 4;
-static constexpr int BTN_DOWN  = 5;
-static constexpr int BTN_LEFT  = 6;
-static constexpr int BTN_RIGHT = 7;
-static constexpr int BTN_OK    = 15;
-static constexpr int BTN_BACK  = 16;
-static constexpr int BTN_FIRE  = 3;
+#include "../../common/board/fl_board.h"
+#define BTN_UP FL_PIN(UP)
+#define BTN_DOWN FL_PIN(DOWN)
+#define BTN_LEFT FL_PIN(LEFT)
+#define BTN_RIGHT FL_PIN(RIGHT)
+#define BTN_OK FL_PIN(OK)
+#define BTN_BACK FL_PIN(BACK)
+#define BTN_FIRE FL_PIN(FIRE)
 
 struct Button {
   int pin = -1;

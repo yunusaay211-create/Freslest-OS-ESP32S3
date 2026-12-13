@@ -69,7 +69,7 @@ struct Esp{void restart(){++restarts;throw Restart{};}};inline Esp ESP;
 struct Fs{void end(){}};inline Fs LittleFS;
 inline bool wifiEnabled=true,btEnabled=true;
 inline void gfxMirrorTick(){} inline bool screenMirrorActive(){return false;} inline void gfxPresent(){} inline void backlightSet(int){}inline void audioStop(){}inline void audioUpdate(uint32_t){}
-inline void settingsSave(){++settingsWrites;}
+inline bool settingsOk=true; inline bool settingsSaveChecked(){++settingsWrites;return settingsOk;}
 inline unsigned esp_reset_reason(){return resetReason;}
 inline esp_err_t nvs_flash_init(){return nvsOk?ESP_OK:ESP_FAIL;}
 inline esp_err_t nvs_open(const char*ns,int mode,nvs_handle_t*n){
@@ -97,7 +97,12 @@ inline esp_err_t esp_partition_get_sha256(const esp_partition_t*,uint8_t*){retur
 inline esp_err_t esp_image_verify(int,const esp_partition_pos_t*,esp_image_metadata_t*){return verifyOk?ESP_OK:ESP_FAIL;}
 inline esp_err_t esp_ota_set_boot_partition(const esp_partition_t*p){assert(p==&previousPart&&p->address!=0x20000);++otaSelects;return selectResult;}
 inline const char*esp_err_to_name(int e){return e?"ESP_FAIL":"ESP_OK";}
-inline void rtc_gpio_init(int){}inline void rtc_gpio_set_direction(int,int){}inline void rtc_gpio_pullup_en(int){}inline void rtc_gpio_pulldown_dis(int){}inline void rtc_gpio_hold_dis(int){}inline void rtc_gpio_deinit(int){++rtcDeinits;}
+inline int gpioInitResult=ESP_OK;
+inline int rtc_gpio_init(int){return gpioInitResult;}
+inline int rtc_gpio_set_direction(int,int){return ESP_OK;}
+inline int rtc_gpio_pullup_en(int){return ESP_OK;}
+inline int rtc_gpio_pulldown_dis(int){return ESP_OK;}
+inline void rtc_gpio_hold_dis(int){}inline void rtc_gpio_deinit(int){++rtcDeinits;}
 inline esp_err_t esp_sleep_enable_ext1_wakeup_io(uint64_t m,int l){wakeMask=m;wakeMode=l;return wakeResult;}
 inline void esp_deep_sleep_start(){++sleeps;throw Slept{};}
 constexpr int ESP_BLUEDROID_STATUS_ENABLED=2,ESP_BT_CONTROLLER_STATUS_ENABLED=2,WIFI_OFF=0;
@@ -115,8 +120,13 @@ inline bool storeBusy=false;inline bool frestoreBusy(){return storeBusy;}
 enum class UsbStorageState{Disabled,Absent,Mounting,Ready,Error,Ejected};
 struct DiskInfo {UsbStorageState state=UsbStorageState::Absent;bool present(){return state!=UsbStorageState::Disabled&&state!=UsbStorageState::Absent;}};inline DiskInfo disk;
 inline DiskInfo usbStorageInfo(){return disk;}
-enum AppId{APP_MENU,APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_PAINT,APP_NOTE,APP_CAMERA,APP_BROWSER,APP_NES_PLAYER};inline int app=APP_MENU;
+enum AppId{APP_MENU,APP_NETWORK_UPDATE,APP_SYSTEM_ACTION,APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_PAINT,APP_NOTE,APP_CAMERA,APP_BROWSER,APP_NES_PLAYER};inline int app=APP_MENU;
 
 inline bool filesBusy(){return false;}
 
 constexpr int APP_TEST_3D=236;
+
+inline bool terminalActive=false;
+inline bool terminalBusy(){return terminalActive;}
+constexpr int ESP_SLEEP_WAKEUP_EXT1=3;
+inline esp_err_t esp_sleep_disable_wakeup_source(int src){assert(src==ESP_SLEEP_WAKEUP_EXT1);wakeMask=0;return ESP_OK;}

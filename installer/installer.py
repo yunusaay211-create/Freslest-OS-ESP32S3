@@ -5,7 +5,9 @@ import sys
 for _stream in ('stdout', 'stderr'):
     if getattr(sys, _stream) is None:
         setattr(sys, _stream, open(os.devnull, 'w', encoding='utf-8'))
-import contextlib
+import contextlib, tempfile
+from board_page import BoardPages
+from board_config import Board, ADDRESS
 import hashlib, json, queue, threading, tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
@@ -57,16 +59,17 @@ def write_diagnostics(output_path):
     Path(output_path).write_text(json.dumps(report,indent=2),encoding='utf-8')
     return 0 if report['ok'] else 1
 
-class Installer(tk.Tk):
+class Installer(BoardPages,tk.Tk):
     def __init__(self,language='tr'):
         super().__init__()
         self.language_code=language if language in LANGUAGES else 'tr'
         self.title(f'Freslest Installer | OS {OS_VERSION}')
-        self.geometry('690x560'); self.minsize(660,520)
+        self.geometry('740x630'); self.minsize(700,580)
         self.configure(bg='#121724')
         self.port = tk.StringVar()
         self.baud = tk.StringVar(value='460800')
         self.display = tk.StringVar(value='ili9488')
+        self.default_board()
         self.sd_target = tk.StringVar()
         self.sd_running = False
         self.busy = False
@@ -155,14 +158,15 @@ class Installer(tk.Tk):
         self.label(self.t('displays_heading'),21,'#70b1ff',True).pack(anchor='w',padx=32,pady=(20,8))
         self.label(self.t('display_help')).pack(anchor='w',padx=32,pady=8)
         for model,title in DISPLAY_MODELS.items():
-            tk.Radiobutton(self,text=title,variable=self.display,value=model,
+            tk.Radiobutton(self,text=title,variable=self.display,value=model,command=self.default_board,
                            bg='#121724',fg='#dce6fa',activebackground='#121724',
                            activeforeground='white',selectcolor='#283247',
                            font=('Segoe UI',13),anchor='w').pack(fill='x',padx=38,pady=5)
+        ttk.Button(self,text=self.lang('Özel  ·  GPIO ve donanım','Custom  ·  GPIO and hardware'),command=self.hardware).pack(anchor='w',padx=38,pady=5)
         self.label(self.t('display_hint'),11,'#ffca80').pack(anchor='w',padx=32,pady=10)
         buttons=tk.Frame(self,bg='#121724');buttons.pack(side='bottom',fill='x',padx=32,pady=26)
         ttk.Button(buttons,text=self.t('back'),command=self.wizard).pack(side='left')
-        ttk.Button(buttons,text=self.t('continue'),command=self.ports).pack(side='right')
+        ttk.Button(buttons,text=self.t('continue'),command=self.review).pack(side='right')
     def ports(self):
         self.wipe();self.label(self.t('ports_heading'),21,'#70b1ff',True).pack(anchor='w',padx=32,pady=(24,9))
         self.label(self.t('connect_help')).pack(anchor='w',padx=32,pady=8)
@@ -177,7 +181,7 @@ class Installer(tk.Tk):
         self.label(self.t('port_hint')).pack(anchor='w',padx=32)
         self.label(self.t('overwrite'),11,'#ffca80').pack(anchor='w',padx=32,pady=(20,4))
         buttons=tk.Frame(self,bg='#121724');buttons.pack(side='bottom',fill='x',padx=32,pady=26)
-        ttk.Button(buttons,text=self.t('back'),command=self.displays).pack(side='left')
+        ttk.Button(buttons,text=self.t('back'),command=self.review).pack(side='left')
         ttk.Button(buttons,text=self.t('continue'),command=self.confirm).pack(side='right')
     def refresh_ports(self,auto_select=True):
         ports=list(list_ports.comports())
@@ -188,6 +192,15 @@ class Installer(tk.Tk):
         if not port.startswith('COM') or not port[3:].isdigit():
             messagebox.showerror(self.t('port_title'),self.t('invalid_port'));return
         if not messagebox.askyesno(self.t('confirm_title'),self.t('confirm',port=port,display=DISPLAY_MODELS[self.display.get()])):return
+        if self.board.display != self.display.get():
+            self.default_board()
+            self.review()
+            return
+        try:
+            self.flash_record=self.board.encode(self.language_code)
+        except ValueError as error:
+            messagebox.showerror("GPIO",str(error))
+            return
         self.flash(port)
     def flash(self,port):
         self.busy=True
@@ -203,7 +216,9 @@ class Installer(tk.Tk):
         try:
             args=['--chip','esp32s3','--port',port,'--baud',str(baud),'--before','default_reset','--after','hard_reset',
                   'write_flash','--flash_mode','dio','--flash_freq','80m','--flash_size','16MB']
-            for addr,path,_,_ in validated_payload(self.__dict__.get('language_code','tr'),display):
+            payload=validated_payload(self.__dict__.get('language_code','tr'),display)
+            record=self.__dict__.get('flash_record') or Board(display).encode()
+            for addr,path,_,_ in payload:
                 args.extend([hex(addr),str(path)])
                 self.events.put(self.t('verified',name=path.name))
             self.events.put(self.t('connecting',port=port))
@@ -216,7 +231,13 @@ class Installer(tk.Tk):
                 def isatty(_):return False
             with contextlib.redirect_stdout(Output()),contextlib.redirect_stderr(Output()):
                 import esptool
-                esptool.main(args)
+                # esptool verifies each region by flash MD5 before the single hard reset.
+                with tempfile.TemporaryDirectory() as directory:
+                    config=Path(directory)/'fl_board.bin'
+                    config.write_bytes(record)
+                    pos=args.index(hex(0x20000))
+                    args[pos:pos]=[hex(ADDRESS),str(config)]
+                    esptool.main(args)
             self.events.put(('done',True,self.t('completed_detail')))
         except BaseException as ex:
             self.events.put(('done',False,str(ex)))

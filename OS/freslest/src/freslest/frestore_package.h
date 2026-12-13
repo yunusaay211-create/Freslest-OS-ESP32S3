@@ -25,6 +25,7 @@ struct Card {
     char lines[MaxLines][LineBytes + 1];
 };
 struct OsUpdate {
+    char notes[121];
     char version[32];
     uint32_t size;
     uint8_t digest[32];

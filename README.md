@@ -1,8 +1,10 @@
 # Freslest OS 1.5 — FMUI and Fres3Party
 
-FMUI brings the windowed desktop to VGA (640×480), ILI9488 (480×320) and ILI9341 (320×240) on the ESP32-S3 N16R8. Open **Games** for Doom and NES, **Files** for storage, or **Manager** for CoreBoost and diagnostics. Device menus use English. [Türkçe README](README_TR.md)
+FMUI brings the windowed desktop to VGA (640×480), ILI9488 (480×320) and ILI9341 (320×240) on the ESP32-S3 N16R8. Open **Games** for Doom and NES, **Files** for storage, or **Manager** for CoreBoost and diagnostics. English is the default. Select Turkish under **Settings → Language** or run `lang tr`. [1.5.2 preview, VGA wiring, storage and reset guide (Türkçe)](docs/SYSTEM_1_5_2_TR.md) [Türkçe README](README_TR.md)
 
 For a new board, extract the Windows x64 installer ZIP and run **Freslest Installer.exe**. Full installation writes the internal filesystem. For an existing A/B v2 device, the USB bundle includes separate OS and Doom updates for both internal displays and VGA. Open **Games → Doom → Start Doom** to play on the selected output. [Installation and profile guide](docs/FMUI_FRES3PARTY_1_5_TR.md)
+
+**Changing GPIO wiring** requires a full installation. Select the display, open **Custom**, review the groups and confirm the wiring before selecting a COM port. Use **VGA → RGB111 · 39 / 40 / 42** for the three-wire adapter. Regular profiles use the original wiring. USB and Wi-Fi updates preserve the installed map. Read the [Installer and recovery guide](docs/INSTALLER_GPIO_TR.md) before upgrading an existing custom VGA setup.
 
 ## Manager & CoreBoost
 
@@ -11,10 +13,10 @@ Open **Manager** from the desktop or Start menu. CoreBoost 1.0 starts at boot. A
 ## What's new in 1.5
 
 - **FMUI.** The desktop, taskbar, window controls and application list adapt to the active screen. Installed games also appear in Games.
-- **Fres3Party.** Browse and publish signed application cards in the public store. Use Wi-Fi on the device, or open **Fres3Party → USB → Enable USB transfer** and choose **Connect device** on the website. The installer offers the compatible volumes with enough free space. [Public store](https://fres3party.cladthrush8.chatgpt.site/)
+- **Fres3Party.** Run your own signed app store with local accounts and no third-party sign-in. Pair it once over native USB in **Device manager → Connect device → Link store**. Use USB locally or Wi-Fi with your HTTPS domain. [Server setup and migration](fres3party/standalone/OKU-BENI.md)
 - **Bluetooth.** BLE stores HID maps and bond-list buffers in PSRAM and checks the remaining internal RAM before pairing. It waits for 2,500 KiB of free PSRAM at startup and reconnects to remembered keyboards and mice.
 - **Doom saves.** The Doom launcher exports verified `.dsg` saves to an SD card, USB drive or a PC over native USB. The original saves stay available in Doom.
-- **Wi-Fi Update.** Open **Wi-Fi Update**, press **FIRE** and pair a trusted OS publisher to check for signed OS images. An optional Pi on a second routed network can mirror the signed release with `mirror-os`. After confirmation, the device verifies the image and writes it to the inactive OS slot for a trial boot.
+- **Wi-Fi Update.** Freslest OS 1.5.3 and later check the signed update channel on the desktop after Wi-Fi and time sync. No pairing code is required. The card downloads and stages an OS image only after you choose **Update**. Previously paired 1.5.2 clients can still check for updates.
 - **Display and input.** VGA frame submission handles delayed DMA without blocking the shell. USB Boot HID releases held keyboard and mouse input on disconnect.
 
 ## Earlier 1.5 downloads
@@ -35,7 +37,7 @@ The ESP32-S3 firmware sources are included directly in this repository:
 | [OS/components](OS/components) | Bundled and modified Arduino, LovyanGFX, TinyUSB, Nofrendo and other dependencies |
 | [Doom](Doom) | ESP-IDF Doom project, PrBoom engine and ESP32-S3 platform code |
 | [common](common) | Update package validation and flash writer |
-| [fres3party](fres3party) | Public catalog, publishing, web client, native USB transport and hosted service |
+| [fres3party](fres3party) | Standalone store, publisher accounts, web client and native USB transport |
 | [frestore-server](frestore-server) | Optional personal OS publisher, legacy cards and OS update mirroring |
 | [shared_components](shared_components) | Shared HID, OTA, VGA video and USB host components |
 | [installer](installer) / [viewer](viewer) | Python sources for the separate Windows PC applications |
@@ -50,7 +52,7 @@ Use **ESP-IDF v5.4.4** and run this command from the repository root.
 python tools/build_lcd_profiles.py
 ```
 
-The builder compiles OS and Doom for ILI9488, ILI9341 and VGA, checks image sizes and profiles, and stages verified installer files under `firmware/`. `OS/CMakeLists.txt` sets the OS version to **1.5**. `prepare_firmware.py` restores the preserved release data used by the installer.
+The full installer builder compiles OS and Doom locally for ILI9488, ILI9341 and VGA. To build only the three OS profiles and prepare the [raw Release files](docs/LOCAL_FIRMWARE_TR.md), run `python tools/local_firmware_release.py` in the local ESP-IDF environment. The firmware version must agree with the installer. GitHub Actions never compiles firmware.
 
 Desktop, VGA, LCD, USB input and OTA host checks live in `tests/`, `OS/tests/` and `Doom/tests/`. The full NES and Doom host runners require their game-data fixtures. Physical display, USB accessories and the two-router network require target-device testing.
 

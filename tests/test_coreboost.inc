@@ -1,4 +1,5 @@
 int main(){
+    assert(fmui::prepareAtlas());
     using boost::Mode;using boost::Work;
     assert(boost::decode(5)==Mode::Automatic&&boost::busyPercent(250000,1000000)==75);
     assert(boost::busyPercent(3000000,1000000)==-1);
@@ -14,7 +15,9 @@ int main(){
     assert(policy.update(Mode::Game,Work::Game,70,24003,true)==Mode::Balanced);
     assert((boost::Pool{100,60,30,10}.fragmentation()==50));
     assert(boost::Pool{}.fragmentation()==-1);
-    darkMode=false;settingsSave();darkMode=true;settingsLoad();assert(!darkMode);
+    darkMode=false;assert(settingsSaveChecked());darkMode=true;settingsLoad();assert(!darkMode);
+    saveFails=true;assert(!settingsSaveChecked()&&!settingsSaveWifiForSetup("test",""));saveFails=false;
+    assert(settingsSaveWifiForSetup("test",""));settingsLoad();assert(wifiEnabled&&wifiSSID=="test"&&wifiPASS.empty());
     nvs["other"]=123;
     nvs["cb_mode"]=255;settingsLoad();assert(boost::selected()==Mode::Automatic&&!writes);
     for(unsigned m=0;m<5;++m){

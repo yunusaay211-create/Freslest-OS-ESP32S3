@@ -78,10 +78,13 @@ bool freslestStorageEnsure() {
 const char *freslestStorageStatus() { return status; }
 
 void freslestSdBegin() {
+  if(!FL_HAS(SD))return;
   // Enter SD SPI mode with the TFT deselected before the first LCD transfer.
   // LovyanGFX later uses this same Arduino SPI bus and transaction mutex.
-  pinMode(PIN_TFT_CS, OUTPUT);
-  digitalWrite(PIN_TFT_CS, HIGH);
+  if(FL_HAS(LCD)){
+    pinMode(PIN_TFT_CS, OUTPUT);
+    digitalWrite(PIN_TFT_CS, HIGH);
+  }
   busReady = SPI.begin(PIN_TFT_SCK, PIN_SD_MISO, PIN_TFT_MOSI);
   sdIdentity = busReady ? mountCard() : 0;
   lastProbe = millis();

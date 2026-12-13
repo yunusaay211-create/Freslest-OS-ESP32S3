@@ -5,8 +5,8 @@
 #include <cstring>
 
 bool soundEnabled=true;
-static HardwareSerial player(1);
-static constexpr int RX_PIN=17,TX_PIN=18;
+static HardwareSerial &player() {static HardwareSerial uart(1);return uart;}
+#include "../../../../common/board/fl_board.h"
 static constexpr uint32_t COMMAND_GAP=120;
 static constexpr uint8_t SD_FILE_COUNT=0x48; // DFRobot: 0x47 is USB
 struct Command {uint8_t cmd;uint16_t value;};
@@ -43,7 +43,7 @@ static void send(uint8_t cmd,uint16_t value) {
   uint8_t p[10]={0x7e,0xff,6,cmd,(uint8_t)(query?0:1),(uint8_t)(value>>8),(uint8_t)value,0,0,0xef};
   uint16_t sum=0;for(int i=1;i<=6;i++)sum+=p[i];sum=(uint16_t)(0-sum);
   p[7]=sum>>8;p[8]=sum;
-  size_t written=player.write(p,sizeof(p));
+  size_t written=player().write(p,sizeof(p));
   ++diagnostics.txPackets;if(written!=sizeof(p))++diagnostics.txFailures;
   if(cmd==0x12)diagnostics.lastTrack=value;
   nextTx=millis()+COMMAND_GAP;
@@ -77,8 +77,8 @@ static void receive(uint8_t cmd,uint16_t value) {
   }
 }
 static void pollRx() {
-  for(unsigned budget=0;budget<128&&player.available();++budget) {
-    int value=player.read();if(value<0)break;
+  for(unsigned budget=0;budget<128&&player().available();++budget) {
+    int value=player().read();if(value<0)break;
     if(!rxUsed&&value!=0x7e)continue;
     rx[rxUsed++]=(uint8_t)value;if(rxUsed<sizeof(rx))continue;
     uint16_t sum=0;for(int j=1;j<=6;j++)sum+=rx[j];
@@ -93,13 +93,13 @@ static void pollRx() {
   }
 }
 void audioInit() {
-  if(initialized)return;
-  player.begin(9600,SERIAL_8N1,RX_PIN,TX_PIN);
-  uint32_t actualBaud=player.baudRate();
+  if(initialized||!FL_HAS(DF))return;
+  player().begin(9600,SERIAL_8N1,FL_PIN(RX),FL_PIN(TX));
+  uint32_t actualBaud=player().baudRate();
   if(actualBaud<9400||actualBaud>9800) {Serial.println("DFPLAYER: UART1 initialization failed");return;}
   initialized=true;diagnostics={};
   verboseUntil=millis()+20000;logBudget=40;
-  Serial.println("DFPLAYER: UART1 9600 8N1; ESP TX=GPIO18 -> module RX; module TX -> ESP RX=GPIO17");
+  Serial.printf("DFPLAYER: UART1 9600 TX=%d RX=%d\n",FL_PIN(TX),FL_PIN(RX));
   send(0x16,0);
   phase=0;phaseDeadline=millis()+1000;
   nesAudioSetVolume(soundEnabled,(unsigned)constrain(soundVolume,0,255));
@@ -143,7 +143,7 @@ void audioUpdate(uint32_t now) {
   }
   if(!feedbackReported&&due(now,feedbackAt)) {
     feedbackReported=true;
-    if(!diagnostics.replySeen)Serial.println("DFPLAYER: no reply on RX17. Playback is still attempted; check module TX, shared GND and SD if silent.");
+    if(!diagnostics.replySeen)Serial.println("DFPLAYER: no reply on RX. Playback is still attempted; check module TX, shared GND and SD if silent.");
   }
   if(!due(now,nextTx))return;
   if(volumePending) {send(0x06,volume());volumePending=false;return;}

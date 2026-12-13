@@ -42,6 +42,7 @@ unsigned loops=0;
 bool tab=false;
 int model=0;
 void enterApp(AppId id){app=id;model=0;}
+void systemPowerMenu(){enterApp(APP_SYSTEM_ACTION);}
 uint16_t *gfxCaptureClient(){return new uint16_t[480*320]{static_cast<uint16_t>(model)};}
 void gfxReleaseClient(uint16_t *p){delete[] p;}
 void gfxRestoreClient(uint16_t *p){model=*p;delete[] p;}
@@ -75,7 +76,7 @@ void systemStatusDraw(bool){++headerStatuses;}
 void drawBatteryTopBar(bool){++headerStatuses;}
 uint32_t fpsValue=30;
 bool footerDirty=true;
-struct Theme {int bg=0,panel=1,text=2,accent=3,dim=4;};
+struct Theme {int bg=0,panel=1,text=2,accent=3,dim=4,selbg=5;};
 Theme TH(){return {};}
 struct SerialType{void println(const char*){}} Serial;
 freslest_display_t output=FRESLEST_DISPLAY_LCD;
@@ -121,6 +122,8 @@ uint16_t LGFX_Sprite::pixels[640*480];
 using LGFXBase = LGFX_Sprite;
 }
 lgfx::LGFX_Sprite tft;
+#include "fmui_controls.h"
+bool usbInputDoomExportMode(){return false;}
 bool desktopHasWindow();
 bool desktopVisible();
 '''
@@ -179,6 +182,7 @@ int main(int argc,char**argv){
  assert(desktopCloseModal()&&!count);
  for(int i=0;i<50;++i){open(0);assert(desktopHasWindow());assert(desktopCloseModal());}
  open(14);assert(app==APP_NETWORK_UPDATE&&!desktopVisible());assert(desktopCloseModal());
+ open(Count-1);assert(app==APP_SYSTEM_ACTION&&!desktopVisible()&&!count);
 
 }
 '''

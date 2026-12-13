@@ -13,6 +13,7 @@
 #include "coreboost.h"
 #endif
 #include "desktop.h"
+#include "flash_capacity.h"
 #include "file_browser.h"
 #include "usb_storage.h"
 #include <algorithm>
@@ -86,18 +87,19 @@ void work(void *) {
   vTaskDelete(nullptr);
 }
 void label(int x, int y, const char *text, unsigned size = 1) {
-  uiCanvasTextSize(size);
-  uiCanvasCursor(x, y);
-  uiCanvasPrint(text);
+  int px=uiCanvasX(x),py=uiCanvasY(y);
+  int width=tft.width()-px-8;
+  if(y==274)width=uiCanvasX(140)-px;
+  if(y==278&&view==LIST)width=uiCanvasX(350)-px;
+  if(size>1)fmui::label({px,py,width,16},text,TH().text,TH().bg);
+  else fmui::mono({px,py,width,10},text,TH().dim,TH().bg);
 }
-void button(int x, int y, int w, const char *text, bool active) {
-  uint16_t bg = active ? TH().selbg : TH().panel;
-  uiCanvasRoundRect(x, y, w, 28, 6, bg);
-  uiCanvasOutline(x, y, w, 28, 6, active ? TH().accent : TH().dim);
-  tft.setTextColor(TH().text, bg);
-  label(x + 10, y + 9, text);
+void button(int x,int y,int w,const char *text,bool active) {
+  auto r=uiBox(x,y,w,28);
+  if(w>200)fmui::row(r,uiLabel(text),active);
+  else fmui::button(r,uiLabel(text),active);
 }
-const char *volumeName(unsigned v){return v==0?"Internal":v==1?"USB":"SD Card";}
+const char *volumeName(unsigned v){return uiLabel(v==0?"Internal":v==1?"USB":"SD Card");}
 bool available(unsigned v){return v==0?true:v==1?usbStorageInfo().state==UsbStorageState::Ready:sdPresent;}
 int tabX(unsigned v){return v==0?12:v==1?204:108;}
 void tabs(){
@@ -105,24 +107,34 @@ void tabs(){
 }
 void drawFolderGrid(){
     char text[72];
-    tabs();tft.setTextColor(TH().text,TH().bg);
+    tabs();
     snprintf(text,sizeof(text),"%s %.45s",volumeName(disk),view==LIST?browser.path():"/");label(16,84,text);
-    if(view==DISKS){label(16,119,"Select a storage volume");return;}
-    if(!browser.count()){label(16,130,"This folder is empty");return;}
+    if(view==DISKS){
+        fmui::label(uiBox(16,115,448,27),uiLabel("Select a storage volume"),TH().text,TH().bg);
+        if(disk==0){
+            const uint32_t bytes=systemFlashBytes();
+            if(bytes)snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+            else snprintf(text,sizeof(text),"%s",uiLabel("Physical flash: unavailable"));
+            fmui::row(uiBox(16,148,448,34),text,false);
+            const auto files=fres3Volume(0);
+            if(files.mounted)snprintf(text,sizeof(text),uiLabel("Files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
+            else snprintf(text,sizeof(text),"%s",uiLabel("Internal files: unavailable"));
+            fmui::row(uiBox(16,186,448,34),text,false);
+        }
+        return;
+    }
+    if(!browser.count()){label(16,130,uiLabel("This folder is empty"));return;}
     for(unsigned row=0;row<ROWS && top+row<browser.count();++row){
         const auto *entry=browser.entry(top+row);int x=12+(row%3)*154,y=109+(row/3)*71;
         uint16_t bg=selected==top+row?TH().selbg:TH().panel;
-        uiCanvasRoundRect(x,y,146,66,5,bg);
-        if(entry->directory){
-            uiCanvasOutline(x+59,y+12,25,16,2,TH().accent);
-            uiCanvasRoundRect(x+59,y+9,11,4,1,TH().accent);
-        }else uiCanvasOutline(x+64,y+8,14,21,2,TH().dim);
-        tft.setTextColor(TH().text,bg);
-        snprintf(text,sizeof(text),"%.*s",uiCanvasCompact()?14:21,entry->name);
-        label(x+6,y+42,text);
+        auto r=uiBox(x,y,146,66);
+        fmui::panel(r,bg);
+        fmui::symbol(r.x+(r.w-24)/2,r.y+(r.h-40)/2,entry->directory?fmui::Files:fmui::Note,
+                     entry->directory?TH().accent:TH().dim,bg);
+        fmui::label({r.x+4,r.y+(r.h-40)/2+25,r.w-8,15},entry->name,TH().text,bg,fmui::Center);
     }
-    tft.setTextColor(TH().dim,TH().bg);snprintf(text,sizeof(text),"%u-%u  %s",browser.offset()+top+1,browser.offset()+std::min(top+ROWS,browser.count()),browser.hasNextBatch()?"More":"");
-    label(14,274,text);button(145,263,76,"Prev",false);button(229,263,76,"Next",false);button(355,263,108,"Actions",false);
+    snprintf(text,sizeof(text),"%u-%u  %s",browser.offset()+top+1,browser.offset()+std::min(top+ROWS,browser.count()),browser.hasNextBatch()?"More":"");
+    label(14,274,text);button(145,263,76,uiLabel("Prev"),false);button(229,263,76,uiLabel("Next"),false);button(355,263,108,uiLabel("Actions"),false);
 }
 void draw() {
   const bool desktop=desktopHasWindow();
@@ -130,22 +142,22 @@ void draw() {
   const int contentX=sidebar?DesktopListX:16;
   const int driveX=desktop?DesktopListX:20, driveW=460-driveX;
   tft.fillScreen(TH().bg);
-  drawHeader(desktop?"Files and Folders":"Apps: Files");
+  drawHeader("Files");
   clearBody();
   drawFooter(view == DISKS ? "OK Open  FIRE Eject USB" : view == LIST ? "OK Open  FIRE Actions" : "OK Select",
              view == DISKS ? (desktop?"BACK Close":"BACK Apps") : view == LIST ? "BACK Parent / Disks" : "BACK Cancel");
   if(desktop && (view==DISKS || (view==LIST && ready))){drawFolderGrid();return;}
-  tft.setTextColor(TH().dim, TH().bg);
+
   char text[80];
   if(view==DISKS){
     UsbStorageInfo usb=usbStorageInfo();
     label(driveX,56,desktop?"Hard Disk Drives":"Disks",2);
     button(driveX,96,driveW,"C:  Internal flash",disk==0);
-    tft.setTextColor(TH().dim,TH().bg);
+
     label(driveX+10,134,freslestStorageStatus());
     if(usb.present()){
       button(driveX,164,driveW,"D:  USB drive",disk==1);
-      tft.setTextColor(TH().dim,TH().bg);
+
       if(usb.state==UsbStorageState::Ready){
         if(usb.bytes)snprintf(text,sizeof(text),"FAT16/FAT32 | Drive capacity: %llu MB",(unsigned long long)(usb.bytes/(1024*1024)));
         else snprintf(text,sizeof(text),"FAT USB drive ready");
@@ -174,7 +186,7 @@ void draw() {
     return;
   }
   if(view==ERROR_VIEW){
-    tft.setTextColor(TFT_RED,TH().bg);label(20,140,message);label(20,186,"OK / BACK: return to files");return;
+    fmui::label(uiBox(20,140,440,26),message,TFT_RED,TH().bg);label(20,186,"OK / BACK: return to files");return;
   }
   if (view == LIST) {
     if (!browser.count()) {
@@ -186,16 +198,9 @@ void draw() {
       const auto *e = browser.entry(i);
       bool sel = i == selected;
       int y = 84 + row * 30;
-      uint16_t bg = sel ? TH().selbg : TH().bg;
-      uiCanvasRoundRect(contentX, y, ListRight-contentX, 28, 6, bg);
-      if (sel)
-        uiCanvasOutline(contentX, y, ListRight-contentX, 28, 6, TH().accent);
-      tft.setTextColor(sel ? TH().text : TH().dim, bg);
-      snprintf(text, sizeof(text), "%s %.31s", e->directory ? "[+]" : "   ",
-               e->name);
-      label(contentX+8, y + (desktop?10:6), text, desktop?1:2);
+      fmui::row(uiBox(contentX,y,ListRight-contentX,28),e->name,sel,e->directory?"Folder":nullptr);
     }
-    tft.setTextColor(TH().dim, TH().bg);
+
     snprintf(text, sizeof(text), "%u items | L/R Page%s", browser.count(),
              browser.truncated() ? " | List limited" : "");
     label(contentX+4, 278, text);
@@ -209,8 +214,8 @@ void draw() {
     return;
   }
   snprintf(text, sizeof(text), "%.36s", e->name);
-  tft.setTextColor(TH().text, TH().bg);
-  label(20, 86, text, 2);
+
+  label(20, 84, text, 2);
   if (view == ACTIONS) {
     const char *actions[] = {"Open", "Details", "Delete"};
     for (unsigned i = 0; i < 3; i++)
@@ -220,7 +225,7 @@ void draw() {
           e->directory               ? "Type: folder"
           : browser.isText(selected) ? "Type: text file"
                                      : "Type: binary file");
-    snprintf(text, sizeof(text), "Size: %lu bytes", (unsigned long)e->bytes);
+    snprintf(text, sizeof(text), uiLabel("Size: %lu bytes"), (unsigned long)e->bytes);
     label(24, 148, text);
     label(24, 178, onUsb?"Location: USB FAT":onSd?"Location: SD Card":"Location: internal LittleFS");
     label(24, 202, onUsb?"USB drive files are separate from internal storage.":"Note: C:/note.txt | NES: C:/games/nes");
@@ -236,17 +241,17 @@ void draw() {
       for (size_t i = 0; i < length; i++)
         if (line[i] == '\n' || line[i] == '\r' || line[i] == '\t')
           line[i] = ' ';
-      label(20, 112 + row * 13, line);
+      fmui::mono({uiCanvasX(20),uiCanvasY(109)+int(row)*(uiCanvasCompact()?10:13),tft.width()-2*uiCanvasX(20),10},line,TH().text,TH().bg);
     }
     snprintf(text, sizeof(text), "Page %u | L/R Page%s", page + 1,
              more ? " | More" : " | End");
     label(20, 278, text);
   } else if (view == DELETE_CONFIRM) {
     label(24, 132,
-          e->directory ? "Delete this empty folder?"
-                       : "Permanently delete this file?",
+          uiLabel(e->directory ? "Delete this empty folder?"
+                       : "Permanently delete this file?"),
           2);
-    label(24, 168, "This cannot be undone. BACK cancels.");
+    label(24, 168, uiLabel("This cannot be undone. BACK cancels."));
     button(40, 218, 180, "Cancel", !confirmDelete);
     button(260, 218, 180, "Delete", confirmDelete);
   }
@@ -281,7 +286,7 @@ void submit(Op op,unsigned targetPage=0){
     strcpy(message,"Not enough memory to start file operation.");draw();return;
   }
   if(finished.load()){finishRequest();return;}
-  clearBody(); tft.setTextColor(TH().text,TH().bg);label(22,120,"Working...  BACK to leave");
+  clearBody(); label(22,120,uiLabel("Working...  BACK to leave"));
 }
 void open(){
   const auto *e=browser.entry(selected);

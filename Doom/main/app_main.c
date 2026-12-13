@@ -26,6 +26,7 @@ static void doom_task(void *arg)
 }
 void app_main(void)
 {
+    fl_board_boot();
     esp_reset_reason_t reset=esp_reset_reason();
     ESP_LOGW("DOOM", "DOOM_BOOT reset=%d TASK_WDT=%d INT_WDT=%d PANIC=%d BROWNOUT=%d",
              (int)reset,reset==ESP_RST_TASK_WDT,reset==ESP_RST_INT_WDT,

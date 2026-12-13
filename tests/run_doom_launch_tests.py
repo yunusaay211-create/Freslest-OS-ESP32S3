@@ -4,6 +4,7 @@ import os,subprocess,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'OS/freslest/src/freslest/app_doom.cpp').read_text()
 code=s[s.index('static bool doomRequested'):]
 pre=r'''
+#include "system_labels.h"
 #include <cassert>
 #include <cstring>
 #include <cstdio>
@@ -71,5 +72,5 @@ int main(){
 '''
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp)/'launch.cpp';p.write_text(pre+code+test);exe=p.with_suffix('')
- subprocess.run(['g++','-std=c++17','-g','-Os','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(p),'-o',str(exe)],check=True)
+ subprocess.run(['g++','-I',r/'OS/freslest/src/freslest','-std=c++17','-g','-Os','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(p),'-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

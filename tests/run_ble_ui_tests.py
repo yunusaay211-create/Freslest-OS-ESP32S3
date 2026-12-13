@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,subprocess,tempfile
 r=Path(__file__).resolve().parents[1];a=r/'OS/freslest/src/freslest'
-s=(a/'settings_pages.cpp').read_text();code=s[s.index('static void bleStart()'):s.index('// ===== Flash Reset =====')]
+s=(a/'settings_pages.cpp').read_text();code=s[s.index('static void bleStart()'):s.index('// ===== Entry points for main settings menu =====')]
 pre=r'''
 #include <cassert>
 #include <cstdio>
@@ -23,11 +23,12 @@ void settingsSave(){saves++;}
 struct Button{bool edge=false;bool pressed(){return edge;}}bUp,bDown,bLeft,bRight,bOk,bFire;
 struct {int x=0,y=0;bool click=false;}usbPointer;
 bool usbInputHit(int x,int y,int w,int h){return usbPointer.click&&usbPointer.x>=x&&usbPointer.x<x+w&&usbPointer.y>=y&&usbPointer.y<y+h;}
-struct Theme{unsigned bg=0,text=1,selbg=2,dim=3;};Theme& TH(){static Theme t;return t;}
+struct Theme{unsigned bg=0,text=1,selbg=2,dim=3,panel=4,accent=5;};Theme& TH(){static Theme t;return t;}
 struct Display {
  std::vector<std::string> text;int h=320;int width(){return 480;}
  void fillScreen(unsigned){text.clear();}void setTextSize(unsigned){}void setTextColor(unsigned,unsigned){}
  void setCursor(int x,int y){assert(x>=0&&x<480&&y>=44&&y<h-24);}
+ void fillRect(int x,int y,int w,int h,unsigned c){fillRoundRect(x,y,w,h,0,c);}
  void fillRoundRect(int,int y,int,int h1,int,unsigned){assert(y>=44&&y+h1<=h-24);}
  void print(const char*s){text.emplace_back(s);}void printf(const char*,...){}
 }tft;
@@ -35,7 +36,7 @@ void drawHeader(const char*){}void clearBody(){}void drawFooter(const char*,cons
 void edges(){bUp=bDown=bLeft=bRight=bOk=bFire={};usbPointer.click=false;}
 '''
 test=r'''
-int main(){
+int main(){assert(fmui::prepareAtlas());
  setBtEnter();assert(stops==1&&!btEnabled);
  bRight.edge=true;setBtLoop(0);edges();assert(starts==1&&saves==1&&btEnabled);
  info.count=2;strcpy(info.devices[0].name,"BLE keyboard");strcpy(info.devices[1].name,"BLE mouse");info.revision++;
@@ -55,5 +56,5 @@ int main(){
 '''
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp)/'bt.cpp';p.write_text(pre+s[s.index("// Compact settings adapter"):s.index("// ===== Settings menu =====")]+code+test);exe=p.with_suffix('')
- subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(a),str(p),'-o',str(exe)],check=True)
+ subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(a),str(p),str(a/'fmui_atlas.cpp'),'-lz','-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
