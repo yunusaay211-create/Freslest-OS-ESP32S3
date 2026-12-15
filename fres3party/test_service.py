@@ -51,6 +51,21 @@ class Service(unittest.TestCase):
         self.assertGreater(info["zip_bytes"], 0)
         self.assertEqual(info["installed_bytes"], info["size"] + 5)
 
+    def test_device_catalog_mixed_assets(self):
+        empty = io.BytesIO()
+        with zipfile.ZipFile(empty, "w") as z:
+            z.writestr("manifest.json", json.dumps(dict(
+                id="text", name="Text", version=1, developer="Freslest",
+                category=1, description="A card", lines=["Hello"])))
+        self.assertEqual(self.put(empty.getvalue()).status_code, 201)
+        self.assertEqual(self.put(example()).status_code, 201)
+        self.assertEqual(self.client.get("/api/apps/text").json["asset_size"], 0)
+        sig, payload = self.client.get("/v1/catalog").data.split(b"\n", 1)
+        load_key(Path(self.tmp.name)).public_key().verify(base64.b64decode(sig), payload, ec.ECDSA(hashes.SHA256()))
+        apps = {app["id"]: app for app in json.loads(payload)["apps"]}
+        self.assertNotIn("asset_size", apps["text"])
+        self.assertEqual(apps["app-0"]["asset_size"], 5)
+
     def test_ownership_rollback_and_concurrency(self):
         raw = example()
         first = self.put(raw)

@@ -142,6 +142,9 @@ async function route(request,env){
         if(path==="/api/apps")return json(list);
         const fields=["id","name","developer","description","version","size","category","sha256","dependencies","asset_size","min_os","target_mask"];
         const apps=list.items.map(info=>Object.fromEntries(fields.map(k=>[k,info[k]])));
+        // ABI 1 treats an absent size as no asset and a present size as positive.
+        // Keep zero in the web API, but omit it before signing the device catalog.
+        for(const app of apps)if(app.asset_size===0)delete app.asset_size;
         const data=await signed(env,{format:"frestore-catalog-1",target:"esp32s3",abi:1,page:list.page,pages:list.pages,apps});
         return response(data,"application/octet-stream",200,{"Content-Length":String(data.length)});
     }
