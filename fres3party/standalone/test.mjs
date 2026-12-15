@@ -71,7 +71,9 @@ test("independent accounts, publisher rights, signing and backup",async t=>{
     await alice.api("/api/publish",app("three"),429);
     await admin.api("/api/publish",app("owner-app"),201);
     await admin.api("/api/publish",app("owner-app",2),201);
-    assert.equal((await visitor.api("/api/apps")).total,3);
+    const listing=await visitor.api("/api/apps");
+    assert.equal(listing.total,3);
+    assert(listing.items.every(item=>item.asset_size===0));
     const key=Buffer.from(await (await visitor.request("/v1/publisher.pub")).text(),"base64");
     assert.equal(createHash("sha256").update(key).digest("hex").slice(0,16),store.fingerprint);
     for(const path of ["/v1/catalog","/v1/packages/hello/2"]){
@@ -79,6 +81,11 @@ test("independent accounts, publisher rights, signing and backup",async t=>{
         const sep=buf.indexOf(10);
         const signature=Buffer.from(buf.subarray(0,sep).toString(),"base64");
         assert(verify("sha256",buf.subarray(sep+1),{key,type:"spki",format:"der"},signature));
+        if(path==="/v1/catalog"){
+            const {apps}=JSON.parse(buf.subarray(sep+1));
+            assert.equal(apps.length,3);
+            assert(apps.every(item=>!Object.hasOwn(item,"asset_size")));
+        }
     }
     await alice.api("/api/logout",{});
     assert.equal((await alice.api("/api/account")).signed_in,false);

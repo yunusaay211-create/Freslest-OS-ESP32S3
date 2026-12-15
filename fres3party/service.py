@@ -117,6 +117,10 @@ def create_app(data_dir):
         fields = ("id","name","developer","description","version","size","category","sha256",
                   "dependencies","asset_size","min_os","target_mask")
         offers = [{k: info[k] for k in fields} for info in page["items"]]
+        # The ABI 1 device parser accepts an omitted asset size or a positive one.
+        for offer in offers:
+            if offer["asset_size"] == 0:
+                del offer["asset_size"]
         return app.response_class(signed(key, dict(format="frestore-catalog-1", target="esp32s3", abi=1,
                 page=page["page"], pages=page["pages"], apps=offers)), mimetype="application/octet-stream")
 
