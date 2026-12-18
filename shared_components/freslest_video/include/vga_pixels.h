@@ -8,6 +8,7 @@ static inline bool vga_source_size(int width, int height){
  return (width>0&&height>0&&width<=480&&height<=360)||(width==VGA_WIDTH&&height==VGA_HEIGHT);
 }
 #ifdef FRESLEST_FMUI_VGA
+void vga_os_tune(uint32_t tune,bool single_rg,bool single_blue);
 void vga_os_color_depth(bool single_rg, bool single_blue);
 #endif
 bool vga_convert(uint8_t *dest,const void *src,int width,int height,

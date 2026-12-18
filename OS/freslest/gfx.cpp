@@ -241,7 +241,20 @@ void gfxRestoreClient(uint16_t *saved){
 }
 void gfxInvalidate(){firstPresent=true;}
 void gfxPresent(){
- auto* pixels=(uint16_t*)frame.getBuffer();if(!pixels||presentTracked(pixels))return;
+ auto* pixels=(uint16_t*)frame.getBuffer();if(!pixels)return;
+ int dx,dy,dw,dh;
+ static bool preview=false;
+ if(desktopDrag(dx,dy,dw,dh)){
+  static int lastX=-1,lastY=-1;
+  if(!preview || lastX!=usbPointer.x || lastY!=usbPointer.y){
+   if(freslest_video_drag(desktopPixels(),dx,dy,dw,dh,usbPointer.x,usbPointer.y)){
+    lastX=usbPointer.x;lastY=usbPointer.y;preview=true;firstPresent=true;++presentationCount;
+   }
+  }
+  return;
+ }
+ preview=false;
+ if(presentTracked(pixels))return;
  if(freslest_video_output()==FRESLEST_DISPLAY_VGA){
   const bool desktop=desktopVisible();
   if(desktop!=oldDesktop){firstPresent=true;oldDesktop=desktop;}
@@ -253,8 +266,12 @@ void gfxPresent(){
   if(desktop&&desktopCompose(pixels,changed))firstPresent=true;
   gfxMirrorTick();
   if(firstPresent||changed||moved){
-   if(freslest_video_rgb565(desktop?desktopPixels():pixels,desktop?int(VGA_WIDTH):frame.width(),desktop?int(VGA_HEIGHT):frame.height(),true,usbPointer.visible,usbPointer.x,usbPointer.y)){
-    if(presented)memcpy(presented,pixels,bytes);
+   fl_damage_t delta{};
+   delta.full=firstPresent || changed;
+   if(oldPointer)fl_damage_add(&delta,oldX,oldY,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+   if(usbPointer.visible)fl_damage_add(&delta,usbPointer.x,usbPointer.y,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+   if(freslest_video_regions(desktop?desktopPixels():pixels,desktop?int(VGA_WIDTH):frame.width(),desktop?int(VGA_HEIGHT):frame.height(),&delta,usbPointer.visible,usbPointer.x,usbPointer.y)){
+    if(presented && changed)memcpy(presented,pixels,bytes);
     ++presentationCount;
     firstPresent=false;oldPointer=usbPointer.visible;oldX=usbPointer.x;oldY=usbPointer.y;
    }

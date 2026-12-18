@@ -5,6 +5,7 @@
 #include "doom_rgb332.h"
 #include "vga_pixels.h"
 #include "vga_wiring.h"
+#include "vga_tuning.h"
 #include <string.h>
 #include <stdio.h>
 #include "driver/gpio.h"
@@ -46,6 +47,7 @@ static uint32_t queued_event;
 static volatile uint32_t frame_events,last_frame_us;
 static uint32_t dropped;
 static unsigned fit_percent=90;
+static uint32_t tune=VGA_DEFAULT;
 static volatile uint32_t vsyncs,last_vsync_us;
 static uint32_t presentations;
 static int64_t started_us;
@@ -58,6 +60,7 @@ freslest_display_t freslest_video_boot_output(void){
  boot_read=true;wiring=(freslest_vga_wiring_t)fl_board()->wiring;uint8_t value=fl_board()->primary;nvs_handle_t n;
  if(nvs_open("fl_video",NVS_READONLY,&n)==ESP_OK){
   video_read_output(n,&value);
+  if(nvs_get_u32(n,"vga_rgb1",&tune)!=ESP_OK || !vga_tune_valid(tune))tune=VGA_DEFAULT;
   uint8_t fit=90;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
   nvs_close(n);
  }
@@ -68,7 +71,7 @@ freslest_display_t freslest_video_boot_output(void){
  gpio_config_t c={.pin_bit_mask=1ULL<<FL_PIN(BACK),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&c);vTaskDelay(pdMS_TO_TICKS(5));
  // Doom's VGA profile and BACK recovery are runtime choices, never OS NVS writes.
- if(!gpio_get_level(FL_PIN(BACK)))value=FRESLEST_DISPLAY_LCD;
+ if(!gpio_get_level(FL_PIN(BACK))){value=FRESLEST_DISPLAY_LCD;tune=VGA_DEFAULT;}
  if(!FL_HAS(LCD))value=FRESLEST_DISPLAY_VGA;
  if(!FL_HAS(VGA))value=FRESLEST_DISPLAY_LCD;
  output=value==FRESLEST_DISPLAY_VGA?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;return output;
@@ -91,6 +94,7 @@ bool freslest_video_begin(void){
  if(started)return true;
  const int8_t *pins=&fl_board()->gpio[FP_D0];
  vga_park_tft();
+ doom_rgb332_tune(tune,pins[2]<0,pins[0]<0);
  // One raw RGB332 value per DMA word; the upper eight data lines are unused.
  // This is a literal digital stream, not an RGB565 conversion.
  esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=16;c.bits_per_pixel=16;c.num_fbs=2;c.bounce_buffer_size_px=VGA_WIDTH*20;
@@ -98,7 +102,7 @@ bool freslest_video_begin(void){
  c.hsync_gpio_num=FL_PIN(HS);c.vsync_gpio_num=FL_PIN(VS);c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
  for(int i=0;i<16;++i)c.data_gpio_nums[i]=-1;
  for(int i=0;i<8;i++)c.data_gpio_nums[i]=pins[i];
- c.timings.pclk_hz=FRESLEST_VGA_PCLK_HZ;c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
+ c.timings.pclk_hz=vga_clock(tune);c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
  c.timings.hsync_pulse_width=96;c.timings.hsync_back_porch=48;c.timings.hsync_front_porch=16;
  c.timings.vsync_pulse_width=2;c.timings.vsync_back_porch=33;c.timings.vsync_front_porch=10;
  c.timings.flags.hsync_idle_low=0;c.timings.flags.vsync_idle_low=0;c.flags.fb_in_psram=1;
@@ -123,7 +127,7 @@ bool freslest_video_begin(void){
  gpio_config_t keys={.pin_bit_mask=1ULL<<FL_PIN(RIGHT),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&keys);
  if(!gpio_get_level(FL_PIN(RIGHT)))freslest_video_color_test();
- ESP_LOGW("video","DOOM_VGA:PRIVATE_320x240 RGB332 640x480 59.94 Hz, PCLK %u Hz, wiring %d",(unsigned)FRESLEST_VGA_PCLK_HZ,(int)wiring);return true;
+ ESP_LOGW("video","DOOM_VGA:PRIVATE_320x240 RGB332 640x480 PCLK %u Hz, wiring %d",vga_clock(tune),(int)wiring);return true;
 fail:
  if(panel){esp_lcd_panel_del(panel);panel=NULL;}fb[0]=fb[1]=NULL;pending=false;
  ESP_LOGE("video","VGA init failed. Hold BACK during reset for LCD.");return false;
@@ -200,7 +204,7 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
  (void)doom_vga_try_present(indices,cursor,x,y);
 }
 void freslest_video_diagnostics(void){
- ESP_LOGW("video","output=%s RGB332 PCLK=25.175MHz 640x480 59.94Hz started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
+ ESP_LOGW("video","output=%s RGB332 640x480 started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
  output==FRESLEST_DISPLAY_LCD?"LCD":"VGA",started,(unsigned long)vsyncs,(unsigned long)presentations,
  (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS));
 #ifdef ESP_PLATFORM

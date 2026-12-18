@@ -9,6 +9,8 @@
 #include <LittleFS.h>
 #include "frestore.h"
 #include "party_storage.h"
+#include "fpm_panel.h"
+#include "party_link.h"
 #include <esp_attr.h>
 #include "coreboost.h"
 #endif
@@ -32,7 +34,7 @@ FileBrowser &browser = *new (browserMemory) FileBrowser;
 #else
 FileBrowser browser;
 #endif
-enum View { DISKS, LIST, ACTIONS, DETAILS, TEXT, DELETE_CONFIRM, ERROR_VIEW };
+enum View { DISKS, LIST, ACTIONS, DETAILS, TEXT, DELETE_CONFIRM, ERROR_VIEW, APPLICATION };
 View view = DISKS;
 unsigned selected = 0, top = 0, action = 0, page = 0;
 bool confirmDelete = false, more = false, ready = false;
@@ -54,7 +56,11 @@ struct StorageAccess {
     if(ok && sd)freslestSdRelease();
   }
 };
-enum class Op { Root, Refresh, Parent, Directory, Preview, Remove, NextBatch, PreviousBatch };
+enum class Op { Root, Refresh, Parent, Directory, Preview, Remove, NextBatch, PreviousBatch
+#ifndef FRESLEST_FILES_HOST_TEST
+, AppRead, AppInstall
+#endif
+ };
 struct FileRequest {
   Op op; unsigned index, page; bool usb; uint32_t revision;bool sd;uint64_t identity;
 } request;
@@ -63,6 +69,13 @@ std::atomic<bool> finished{false};
 size_t resultUsed=0,resultTotal=0;
 void work(void *) {
   {
+#ifndef FRESLEST_FILES_HOST_TEST
+    if(request.op==Op::AppInstall){
+      fpm::files.status=fpm::install(request.page,fpm::files.image);
+      mountAvailable=resultOk=true;
+    }else
+#endif
+    {
     StorageAccess access(request.usb,request.sd);
     mountAvailable=access.ok && (request.usb ? usbStorageInfo().revision==request.revision : request.sd ? freslestSdVerify(request.identity) : freslestStorageEnsure());
     resultOk=mountAvailable;
@@ -75,12 +88,21 @@ void work(void *) {
     case Op::Directory: resultOk=browser.openDirectory(request.index);break;
     case Op::Parent: resultOk=browser.parent();break;
     case Op::Remove: resultOk=browser.removeEntry(request.index);break;
+#ifndef FRESLEST_FILES_HOST_TEST
+    case Op::AppRead:{
+      char path[FileBrowser::PATH_SIZE+64];
+      resultOk=browser.entryPath(request.index,path,sizeof path) && fpm::files.image.read(path);
+      break;
+    }
+    case Op::AppInstall:break;
+#endif
     case Op::Preview:
       if(request.page==0)browser.endPreview();
       resultOk=browser.textPage(request.index,request.page,preview,sizeof(preview),resultMore);break;
     }
     if(resultOk && !request.usb && !request.sd && request.op!=Op::Preview){
       resultTotal=LittleFS.totalBytes();resultUsed=LittleFS.usedBytes();
+    }
     }
   } // The requesting task never owns the worker's filesystem mutex.
   finished.store(true);
@@ -129,7 +151,11 @@ void drawFolderGrid(){
         uint16_t bg=selected==top+row?TH().selbg:TH().panel;
         auto r=uiBox(x,y,146,66);
         fmui::panel(r,bg);
-        fmui::symbol(r.x+(r.w-24)/2,r.y+(r.h-40)/2,entry->directory?fmui::Files:fmui::Note,
+        fmui::symbol(r.x+(r.w-24)/2,r.y+(r.h-40)/2,entry->directory?fmui::Files:
+#ifndef FRESLEST_FILES_HOST_TEST
+                     fpm::packageName(entry->name)?fmui::Party:
+#endif
+                     fmui::Note,
                      entry->directory?TH().accent:TH().dim,bg);
         fmui::label({r.x+4,r.y+(r.h-40)/2+25,r.w-8,15},entry->name,TH().text,bg,fmui::Center);
     }
@@ -137,6 +163,9 @@ void drawFolderGrid(){
     label(14,274,text);button(145,263,76,uiLabel("Prev"),false);button(229,263,76,uiLabel("Next"),false);button(355,263,108,uiLabel("Actions"),false);
 }
 void draw() {
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(view==APPLICATION){fpm::files.paint(true);return;}
+#endif
   const bool desktop=desktopHasWindow();
   const bool sidebar=false;
   const int contentX=sidebar?DesktopListX:16;
@@ -262,6 +291,17 @@ void finishRequest(){
     discard=false;view=DISKS;browser.selectMount(FRESLEST_INTERNAL_ROOT);draw();return;
   }
   if(!mountAvailable){browser.selectMount(request.usb?usbStorageRoot():request.sd?freslestSdRoot():FRESLEST_INTERNAL_ROOT);view=DISKS;draw();return;}
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(request.op==Op::AppRead || request.op==Op::AppInstall){
+    if(!resultOk){strcpy(message,"Invalid or incompatible FPM package.");view=ERROR_VIEW;}
+    else {
+      if(request.op==Op::AppRead)fpm::files.open(false);
+      else partyRefreshRegistry();
+      view=APPLICATION;
+    }
+    ready=true;draw();return;
+  }
+#endif
   if(!resultOk){
     snprintf(message,sizeof(message),"%.95s",*browser.error()?browser.error():"Storage busy or unavailable. Retry.");
     view=ERROR_VIEW;ready=true;
@@ -281,7 +321,11 @@ void finishRequest(){
 void submit(Op op,unsigned targetPage=0){
   request={op,selected,targetPage,onUsb,diskRevision,onSd,sdIdentity};
   finished.store(false);pending=true;
-  if(!boost::ioHeadroom(4096) || xTaskCreatePinnedToCore(work,"files_io",4096,nullptr,2,nullptr,boost::ioCore())!=pdPASS){
+  unsigned stack=4096;
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(op==Op::AppRead || op==Op::AppInstall)stack=8192;
+#endif
+  if(!boost::ioHeadroom(stack) || xTaskCreatePinnedToCore(work,"files_io",stack,nullptr,2,nullptr,boost::ioCore())!=pdPASS){
     pending=false;ready=true;view=ERROR_VIEW;
     strcpy(message,"Not enough memory to start file operation.");draw();return;
   }
@@ -292,6 +336,9 @@ void open(){
   const auto *e=browser.entry(selected);
   if(!e)return;
   if(e->directory)submit(Op::Directory);
+#ifndef FRESLEST_FILES_HOST_TEST
+  else if(fpm::packageName(e->name))submit(Op::AppRead);
+#endif
   else if(browser.isText(selected))submit(Op::Preview);
   else {view=DETAILS;draw();}
 }
@@ -329,6 +376,13 @@ void filesLoop(uint32_t now) {
       if(view==DISKS||view==LIST)draw();
     }
   }
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(view==APPLICATION){
+    if(bBack.pressed() || usbPointer.rightClick){view=LIST;draw();}
+    else if(fpm::files.input(true))submit(Op::AppInstall,fpm::files.volume);
+    return;
+  }
+#endif
   if(desktop && (view==DISKS||view==LIST)){
     for(unsigned v=0;v<3;++v)if(available(v)&&uiCanvasHit(tabX(v),48,90,28)){
       disk=v;onSd=v==2;onUsb=v==1;selected=top=0;submit(Op::Root);return;

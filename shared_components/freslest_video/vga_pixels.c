@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // RGB565/indexed source -> physical RGB332, same bit order as V1.0 VGA core.
 #include "vga_pixels.h"
+#include "vga_tuning.h"
 #include "freslest_cursor.h"
 #include <stddef.h>
 #include <string.h>
@@ -15,6 +16,16 @@ void vga_os_color_depth(bool single_rg, bool single_blue){
  }
  for(unsigned i=0;i<64;++i)green[i]=single_rg?(i>=20?0x10:0):((i*7+31)/63)<<2;
  colors_ready=true;limited_colors=single_blue;
+}
+void vga_os_tune(uint32_t tune,bool single_rg,bool single_blue){
+ if((tune&0xffff)==VGA_DEFAULT){vga_os_color_depth(single_rg,single_blue);return;}
+ unsigned mode=tune&15,rg=mode?mode:single_rg?3:1,b=mode?mode:single_blue?3:1;
+ for(unsigned i=0;i<32;i++){
+  red[i]=vga_channel(i,31,vga_part(tune,1),rg,0,4)<<5;
+  blue[i]=vga_channel(i,31,vga_part(tune,3),b,1,4);
+ }
+ for(unsigned i=0;i<64;i++)green[i]=vga_channel(i,63,vga_part(tune,2),rg,0,4)<<2;
+ colors_ready=limited_colors=true;
 }
 static uint8_t from565(uint16_t c){return red[c>>11]|green[(c>>5)&63]|blue[c&31];}
 static uint8_t from_wire565(uint16_t c){return from565(__builtin_bswap16(c));}

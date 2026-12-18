@@ -163,7 +163,9 @@ int main(int argc,char**argv){
    damage={};screen={};fl_damage_add(&damage,3,head-3,9,5);assert(desktopPatch(pixels,damage,screen));
    assert(screen.count==1 && screen.rect[0].top==body.y && screen.rect[0].bottom==body.y+2);
    auto r=windows[0].box;
-   click(r.x+30,r.y+4,380,true);usbPointer.x=400;desktopUpdate(390);usbPointer.left=false;desktopUpdate(400);
+   click(r.x+30,r.y+4,380,true);usbPointer.x=400;desktopUpdate(390);
+   int gx,gy,gw,gh;assert(desktopDrag(gx,gy,gw,gh));assert(!dirty);assert(!desktopCompose(pixels,false));
+   usbPointer.left=false;desktopUpdate(400);assert(!desktopDrag(gx,gy,gw,gh));assert(dirty);
    assert(windows[0].box.x!=r.x);
  }
  auto front=windows[0];click(front.box.x+front.box.w-31,front.box.y+6,500);

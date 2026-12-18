@@ -160,6 +160,23 @@ int main(void){
    host_frame();oldx=x;oldy=y;
   }
  }
+ assert(!freslest_vga_apply(0xffffffff,false));
+ assert(freslest_vga_apply(0x1aaa2,false) && requested_hz==24000000 && !stored_rgb);
+ assert(freslest_vga_apply(VGA_DEFAULT,false) && requested_hz==25175000);
+ for(unsigned fit=80;fit<=100;fit+=5){
+  assert(freslest_video_save_fit(fit));
+  assert(freslest_video_rgb565(desktop,640,480,true,false,0,0));host_frame();
+  for(int i=0;i<32;i++){
+   int x=(17*i)%221,y=30+i*3,cx=x+20,cy=y+8;
+   assert(freslest_video_drag(desktop,x,y,400,280,cx,cy));
+   assert(vga_convert_fit(reference,desktop,640,480,NULL,true,true,cx,cy,fit));
+   vga_viewport_t v=vga_viewport(fit);
+   fl_rect_t edge={v.x+x*v.w/640,v.y+y*v.h/480,v.x+(x+400)*v.w/640,v.y+(y+280)*v.h/480};
+   outline(reference,edge);
+   assert(!memcmp(reference,host_selected,sizeof reference));
+   host_frame();
+  }
+ }
  unsigned count=presentations;freslest_video_rgb565(NULL,1,1,false,false,0,0);freslest_video_rgb565(raw,481,2,false,false,0,0);assert(presentations==count);
  for(int i=0;i<3;i++){now_us+=17000;host_frame();}assert(freslest_video_healthy()&&!freslest_video_starting());
  now_us+=500001;assert(!freslest_video_healthy()&&!freslest_video_starting());

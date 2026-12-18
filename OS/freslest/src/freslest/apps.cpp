@@ -436,6 +436,7 @@ void appWindowTransition(AppId next,bool suspend,bool resume){
   suspendingWindow=restoringWindow=false;
 }
 static void prepareApp(AppId next) {
+  if(app==APP_SET_DISPLAY)setDisplayExit();
   if(app==APP_MANAGER&&!suspendingWindow)managerExit();
   if(app==APP_TEST_3D)test3dExit();
   const bool managed=next==APP_MANAGER||next==APP_TEST_3D||next==APP_TEST_BUTTONS;

@@ -266,7 +266,64 @@ void setBtExit() {
 
 // ===== Display output =====
 static int displayChoice=0;
-static constexpr int DisplayRows=5, DisplayStep=26;
+#include <vga_tuning.h>
+static constexpr int DisplayRows=6, DisplayStep=25;
+void setDisplayEnter();
+static bool tuning=false,testing=false,tuneError=false;
+static int tuneRow;
+static uint32_t draft,until;
+static void drawTune(){
+ const char *modes[]={"Auto","RGB332","RGB221","RGB111"};
+ const char *labels[]={"VGA RGB","Red","Green","Blue","VGA MHz","Reset VGA colors and clock"};
+ tft.fillScreen(TH().bg);drawHeader("Settings: Display");clearBody();
+ drawFooter("UP/DOWN Select  OK Apply","BACK Cancel");
+ for(int i=0;i<6;++i){
+  char text[24]={};
+  if(i==0)snprintf(text,sizeof(text),"%s",modes[draft&15]);
+  else if(i<=3)snprintf(text,sizeof(text),"%u%%",vga_part(draft,i)*10);
+  else if(i==4)snprintf(text,sizeof(text),"%u.%03u MHz",vga_clock(draft)/1000000,vga_clock(draft)%1000000/1000);
+  fmui::row(settingBox(20,58+i*DisplayStep,440,DisplayStep-2),uiLabel(labels[i]),i==tuneRow,text);
+ }
+ settingHint(214,uiLabel(tuneError?"VGA preview failed":testing?"OK saves. Auto revert in 12 s.":"LEFT / RIGHT to change. OK to test."));
+ fmui::button(settingBox(20,236,440,34),uiLabel(testing?"Keep settings":"Test VGA"),testing);
+}
+void setDisplayExit(){
+ if(testing){freslest_vga_apply(freslest_vga_settings(),false);gfxInvalidate();}
+ testing=tuning=false;
+}
+static void tuneLoop(uint32_t now){
+ const bool ok=bOk.pressed()||settingHit(20,236,440,34);
+ if(testing){
+  if(int32_t(now-until)>=0 || ok){
+   bool keep=int32_t(now-until)<0 && ok;
+   tuneError=keep && !freslest_vga_apply(draft,true);
+   if(!keep || tuneError)freslest_vga_apply(freslest_vga_settings(),false);
+   testing=false;gfxInvalidate();
+   if(keep&&!tuneError){tuning=false;setDisplayEnter();return;}
+   drawTune();
+  }
+  return;
+ }
+ int step=bLeft.pressed()?-1:bRight.pressed()?1:0;
+ if(settingHit(20,58,440,6*DisplayStep)){
+  tuneRow=(settingPointerY()-58)/DisplayStep;
+  if(tuneRow<0||tuneRow>5){tuneRow=0;return;}
+  step=settingPointerX()<135?-1:settingPointerX()>=305?1:0;
+ }else if(bUp.pressed()||bDown.pressed())tuneRow=(tuneRow+(bUp.pressed()?5:1))%6;
+ else if(!step&&!ok)return;
+ tuneError=false;
+ if(tuneRow==5&&(step||ok)){draft=VGA_DEFAULT;tuneRow=0;}
+ else if(step){
+  unsigned shift=tuneRow*4;int value=vga_part(draft,tuneRow)+step;
+  if(tuneRow==0||tuneRow==4)value=(value+4)%4;
+  else value=value<5?5:value>15?15:value;
+  draft=(draft&~(15u<<shift))|(unsigned(value)<<shift);
+ }else if(ok){
+  testing=freslest_vga_apply(draft,false);tuneError=!testing;
+  until=now+12000;gfxInvalidate();
+ }
+ drawTune();
+}
 static bool displayConfirm=false,displaySaveError=false,displayProfileHint=false;
 #if FRESLEST_LCD_MODEL == 9341
 static constexpr int loadedLcd=1;
@@ -278,7 +335,7 @@ static void drawDisplayPage(){
  drawFooter(displayConfirm?"OK Restart + apply":"UP/DOWN Select  OK Apply",freslest_video_output()==FRESLEST_DISPLAY_VGA?"FIRE Raw color test | BACK Cancel":"BACK Cancel");
  char fitLabel[32];snprintf(fitLabel,sizeof(fitLabel),uiLabel("VGA size: %u%%"),freslest_video_fit());
  const char* names[]={"ILI9488 LCD (480x320)","ILI9341 LCD (320x240)",
-  "VGA (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel};
+  "VGA (640x480)",usbInputViewerMode()?"USB PC Viewer: ON":"USB PC Viewer: OFF",fitLabel,"VGA RGB / MHz"};
  for(int i=0;i<DisplayRows;i++)
    fmui::row(settingBox(20,58+i*DisplayStep,440,DisplayStep-2),uiLabel(names[i]),i==displayChoice,i==loadedLcd?uiLabel(" [loaded]"):nullptr);
  if(displayProfileHint)settingHint(216,"Use Installer to enable this display.");
@@ -286,7 +343,7 @@ static void drawDisplayPage(){
  fmui::button(settingBox(20,236,440,34),uiLabel(displayProfileHint?"Install matching OS + Doom profile.":displayConfirm?"Save selection? OK confirms.":"OK Apply / Open selected display settings"),displayConfirm);
  if(displaySaveError)settingHint(276,"Save failed. Output has not changed.");
 }
-void setDisplayEnter(){displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
+void setDisplayEnter(){setDisplayExit();displayChoice=freslest_video_output()==FRESLEST_DISPLAY_VGA?2:loadedLcd;displayConfirm=false;displaySaveError=false;displayProfileHint=false;drawDisplayPage();}
 static void changeVgaFit(int step){
  int fit=(int)freslest_video_fit()+step;
  if(fit<80)fit=100;
@@ -294,12 +351,13 @@ static void changeVgaFit(int step){
  displayConfirm=false;displaySaveError=!freslest_video_save_fit((unsigned)fit);drawDisplayPage();
 }
 void setDisplayLoop(uint32_t now){
- (void)now;
+ if(tuning){tuneLoop(now);return;}
  if(freslest_video_output()==FRESLEST_DISPLAY_VGA&&bFire.pressed()){
   freslest_video_color_test();gfxInvalidate();drawDisplayPage();return;
  }
  if(settingHit(20,58,440,DisplayRows*DisplayStep)){
   int row=(settingPointerY()-58)/DisplayStep;
+  if(row<0 || row>=DisplayRows)return;
   displayChoice=row;
   displayConfirm=false;displaySaveError=false;displayProfileHint=false;
   drawDisplayPage();return;
@@ -312,6 +370,10 @@ void setDisplayLoop(uint32_t now){
  if(settingHit(20,236,440,34))bOk.pressedEdge=true;
  if(!bOk.pressed())return;
  if(displayChoice==4){changeVgaFit(5);return;}
+ if(displayChoice==5){
+  if(freslest_video_output()!=FRESLEST_DISPLAY_VGA){settingHint(216,uiLabel("Switch to VGA first."));return;}
+  tuning=true;tuneError=false;tuneRow=0;draft=freslest_vga_settings();drawTune();return;
+ }
  if((displayChoice<2&&(displayChoice!=loadedLcd||!FL_HAS(LCD)))||(displayChoice==2&&!FL_HAS(VGA))){displayProfileHint=true;displayConfirm=false;drawDisplayPage();return;}
  freslest_display_t selected=displayChoice==2?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;
  if(displayChoice<3&&selected==freslest_video_output()){enterApp(APP_SETTINGS);return;}

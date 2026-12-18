@@ -179,12 +179,13 @@ bool handleShell(uint32_t now){
     bool click=usbPointer.visible && usbPointer.click;
     if(!active() && (now-catalogAt>=1500 || !catalogAt)){catalogAt=now;refreshInstalled();if(selection>=itemCount())select(0);}
     if(dragging||resizing){
-        if(!active()||!usbPointer.left||!usbPointer.visible)dragging=resizing=false;
+        if(!active()||!usbPointer.left||!usbPointer.visible){dirty=true;dragging=resizing=false;}
         else{
             Rect &r=windows[count-1].box;
             if(dragging){r.x=constrain(usbPointer.x-dragX,0,layout.width-r.w);r.y=constrain(usbPointer.y-dragY,layout.status(),layout.task()-r.h);}
             else {r.w=constrain(usbPointer.x-r.x+1,320,layout.width-r.x);r.h=constrain(usbPointer.y-r.y+1,220,layout.task()-r.y);}
-            dirty=true;
+            // During a gesture the VGA layer owns the live outline.
+            // Recompose the actual client once, on release.
         }
         return true;
     }
@@ -514,4 +515,10 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
         }
     }
     taskbar();drawNotice(notice);return true;
+}
+
+bool desktopDrag(int &x,int &y,int &w,int &h){
+    if(!(dragging||resizing) || !layout.vga() || !desktopHasWindow())return false;
+    auto r=windows[count-1].box;
+    x=r.x;y=r.y;w=r.w;h=r.h;return true;
 }

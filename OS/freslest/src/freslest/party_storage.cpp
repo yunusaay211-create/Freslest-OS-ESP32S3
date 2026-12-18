@@ -1,5 +1,6 @@
 #include "party_storage.h"
 #include "party_origin.h"
+#include "fpm_panel.h"
 #include <nvs.h>
 #include "frestore_starter.h"
 #include "storage_init.h"
@@ -128,6 +129,35 @@ bool scanDir(Scan &list, unsigned v,unsigned owner,bool legacy,char *buf) {
     }
     closedir(d);return ok;
 }
+constexpr unsigned LocalOwner=4;
+void localPath(char (&dst)[96],unsigned v,const char *id){
+    snprintf(dst,sizeof(dst),"%s/FPM/%s.fpm",root(v),id);
+}
+bool scanLocal(Scan &scan,unsigned v){
+    char dir[70];snprintf(dir,sizeof(dir),"%s/FPM",root(v));
+    DIR *d=opendir(dir);
+    if(!d)return true;
+    auto *p=new(std::nothrow) fpm::Program;
+    bool ok=p!=nullptr;
+    unsigned visited=0;
+    auto media=mediaIdentity(v,false);
+    while(ok && visited<64){
+        auto *e=readdir(d);if(!e)break;
+        if(!fpm::packageName(e->d_name) || strlen(e->d_name)>28)continue;
+        ++visited;
+        char file[96];snprintf(file,sizeof(file),"%s/FPM/%.28s",root(v),e->d_name);
+        if(!p->read(file))continue;
+        localPath(file,v,p->id());
+        if(strcasecmp(strrchr(file,'/')+1,e->d_name))continue;
+        Item item{};
+        item.where={uint8_t(v),LocalOwner,false,media,{},p->version()};
+        strcpy(item.where.id,p->id());
+        snprintf(item.name,sizeof(item.name),"[Local] %.26s",p->name());
+        item.category=p->data[9]-1;ok=scan.add(item);
+        vTaskDelay(1);
+    }
+    delete p;closedir(d);return ok;
+}
 bool matchesMedia(const Location &item) {
     if(item.volume==Sd)return freslestSdVerify(item.media);
     return present(item.volume) && (item.volume==Internal || mediaIdentity(item.volume,false)==item.media);
@@ -206,6 +236,7 @@ bool scanRegistry() {
     bool ok=true;
     for(unsigned v=0;v<Volumes && ok;++v){
         Disk disk(v);if(!disk.ok) continue;
+        ok=scanLocal(scanned,v);
         for(unsigned i=0;i<4 && ok;++i){
             if(!owners[i].fingerprint[0])continue;
             bool duplicate=false;
@@ -255,15 +286,35 @@ bool findInstalled(const char *id, Item &out,int volume) {
 }
 bool readInstalled(const Location &where,frestore::Card &out) {
     Disk disk(where.volume);
+    fpm::store.image.size=0;
     if(!disk.ok || !matchesMedia(where)) return false;
+    if(where.owner==LocalOwner){
+        char file[96];localPath(file,where.volume,where.id);
+        auto &p=fpm::store.image;
+        return p.read(file) && !strcmp(p.id(),where.id) && p.version()==where.version;
+    }
     char dir[70];directory(dir,where.volume,where.owner,where.legacy);
     auto *buf=static_cast<char*>(malloc(frestore::PackageBytes));if(!buf)return false;
-    bool ok=newest(dir,where.id,where.owner,out,buf) && out.version==where.version;
-    free(buf);return ok;
+    char slot=newest(dir,where.id,where.owner,out,buf);free(buf);
+    if(!slot || out.version!=where.version)return false;
+    if(out.count && !strcmp(out.lines[0],"FPM1 / Freslest VM")){
+        char file[112];path(file,dir,where.id,slot,true);
+        auto &p=fpm::store.image;
+        return p.read(file) && p.size==out.assetSize && !strcmp(p.id(),out.id) &&
+            p.version()==out.version && !strcmp(p.name(),out.name) &&
+            fpm::matchesHash(p.data,p.size,out.assetDigest);
+    }
+    return true;
 }
 bool removeInstalled(const Location &where) {
     Disk disk(where.volume);
     if(!disk.ok || !matchesMedia(where))return false;
+    if(where.owner==LocalOwner){
+        char file[96];localPath(file,where.volume,where.id);
+        auto *p=new(std::nothrow) fpm::Program;
+        bool ok=p && p->read(file) && !strcmp(p->id(),where.id) && p->version()==where.version && eraseFile(file);
+        delete p;return ok;
+    }
     char dir[70];directory(dir,where.volume,where.owner,where.legacy);
     auto *buf=static_cast<char*>(malloc(frestore::PackageBytes));if(!buf)return false;
     frestore::Card card{};
@@ -327,10 +378,19 @@ const char *Install::append(const uint8_t *bytes,size_t n) {
 const char *Install::commit(){
     if(!staged || !present(target) || (target==Sd && !freslestSdVerify(media)) || mediaIdentity(target,false)!=media || written!=card.assetSize)
         return fail("Transfer incomplete or storage changed.");
+    const bool vm=card.count && !strcmp(card.lines[0],"FPM1 / Freslest VM");
+    if(vm && (!asset || written>fpm::Limit))return fail("Missing or oversized FPM application.");
     if(asset) {
         uint8_t digest[32];
         bool valid=mbedtls_sha256_finish(&sha,digest)==0 && !memcmp(card.assetDigest,digest,32);
         bool saved=finish(asset,valid);asset=nullptr;
+        if(saved && vm){
+            auto *app=new(std::nothrow) fpm::Program;
+            saved=app && app->read(pendingAsset) && !strcmp(app->id(),card.id) &&
+                  !strcmp(app->name(),card.name) && app->version()==card.version &&
+                  fpm::matchesHash(app->data,app->size,card.assetDigest);
+            delete app;
+        }
         if(!saved || rename(pendingAsset,finalAsset)!=0)return fail("Asset verification or commit failed.");
     }
     if(rename(pending,finalCard)!=0) {
@@ -353,4 +413,29 @@ void Install::cancel() {
     if(staged){staged=false;installing.clear();}
     pending[0]=pendingAsset[0]=0;media=0;written=0;
 }
+}
+
+// Local developer installs have a separate directory and never replace signed entries.
+const char *fpm::install(unsigned volume,const Program &p){
+    if(volume>=party::Volumes || !p.valid())return "Invalid package";
+    Disk lock(volume);
+    if(!lock.ok)return "Storage unavailable";
+    auto space=volumeUnlocked(volume);
+    if(!space.mounted || space.free<p.size+(volume?98304:8192))return "Storage full or offline";
+    char dir[70],file[96],temp[96];
+    snprintf(dir,sizeof(dir),"%s/FPM",root(volume));
+    if(!makeDir(dir))return "Cannot create FPM folder";
+    localPath(file,volume,p.id());
+    struct stat st{};
+    if(!stat(file,&st) || errno!=ENOENT)return "Already installed. Remove first.";
+    snprintf(temp,sizeof(temp),"%s/.install.tmp",dir);
+    FILE *f=fopen(temp,"wb");
+    if(!f || !finish(f,fwrite(p.data,1,p.size,f)==p.size)){
+        eraseFile(temp);return "Cannot write package";
+    }
+    auto *check=new(std::nothrow) Program;
+    bool ok=check && check->read(temp) && check->size==p.size && !memcmp(check->data,p.data,p.size);
+    delete check;
+    if(!ok || rename(temp,file)){eraseFile(temp);return "Installation failed";}
+    return "Installed. Open Installed Apps.";
 }

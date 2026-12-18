@@ -38,6 +38,6 @@ bool matches(const char *data, size_t size, const App &app);
 bool validId(const char *id);
 bool fingerprint(const char *key, char (&hex)[17]);
 bool parseOsUpdate(const char *data, size_t size, const char *key,
-                   const char *profile, OsUpdate &update);
+                   const char *profile, OsUpdate &update, bool doom=false);
 bool newerOsVersion(const char *candidate, const char *running);
 }
