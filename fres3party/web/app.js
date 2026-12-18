@@ -122,11 +122,15 @@ async function details(id){
     const body=$("detail-body"),actions=$("actions");body.replaceChildren();actions.replaceChildren();$("targets").replaceChildren();
     $("detail-title").textContent=info.name;
     body.append(icon(info),node("p",info.description),node("p",info.developer+" · Version "+info.version+" · "+info.downloads+" downloads"),
-        node("p","ZIP "+bytes(info.zip_bytes)+" · Installed "+bytes(info.installed_bytes)+" · Requires ESP32-S3, Freslest OS "+info.min_os+"+"),
+        node("p",(info.package_type==="fpm"?"FPM · "+info.language+" · "+info.permissions+" · ":"ZIP ")+bytes(info.zip_bytes)+" · Installed "+bytes(info.installed_bytes)+" · Requires ESP32-S3, Freslest OS "+info.min_os+"+"),
         node("p","Updated "+new Date(info.updated*1000).toLocaleDateString()));
     if(info.release_notes)body.append(node("p",info.release_notes));
     const shots=node("div",undefined,"shots");for(let i=0;i<info.screenshots;i++){const img=node("img");img.alt=info.name+" screenshot "+(i+1);img.src="/api/apps/"+info.id+"/"+info.version+"/media/screen-"+i;shots.append(img);}body.append(shots);
-    const link=node("a","Download ZIP","button");link.href="/api/apps/"+info.id+"/"+info.version+"/zip";actions.append(link);
+    const vm=info.package_type==="fpm";
+    const link=node("a",vm?"Download .fpm":"Download ZIP","button");
+    link.href=vm?"/v1/packages/"+info.id+"/"+info.version+"/asset":"/api/apps/"+info.id+"/"+info.version+"/zip";
+    if(vm){link.download=info.id+".fpm";link.title="SHA-256 "+info.asset_sha256;}
+    actions.append(link);
     const setup=button(installedVersion(id)&&installedVersion(id)<info.version?"Update on device":"Install on device",async()=>{
         try{if(!state.device)await connect();await chooseTarget(info);}
         catch(e){$("targets").textContent=e.message;}
@@ -217,6 +221,13 @@ $("privilege-form").onsubmit=guard(async e=>{
     message(unlimited?"Unlimited publishing granted.":"Weekly publication limit restored.");
 });
 const form=$("publish-form"),metadata=$("metadata");let previewSeq=0;
+form.ondragover=e=>e.preventDefault();
+form.ondrop=e=>{
+    e.preventDefault();
+    if(e.dataTransfer.files.length!==1){message("Drop one package.",true);return;}
+    form.elements.package.files=e.dataTransfer.files;
+    form.elements.package.dispatchEvent(new Event("change"));
+};
 form.elements.package.onchange=guard(async()=>{
     const seq=++previewSeq;metadata.disabled=true;$("publish-btn").disabled=true;$("receipt").replaceChildren();
     const file=form.elements.package.files[0];if(!file)return;
@@ -224,7 +235,13 @@ form.elements.package.onchange=guard(async()=>{
     const data=new FormData();data.set("package",file);
     const info=await api("/api/preview",{method:"POST",body:data});if(seq!==previewSeq)return;
     for(const k of ["name","developer","version","description","min_os","release_notes","category"])form.elements[k].value=info[k];
-    metadata.disabled=false;$("publish-btn").disabled=false;message("Package validated.");
+    const vm=info.package_type==="fpm";
+    for(const key of ["name","developer","description","version","category","min_os","icon","screens"]){
+        const field=form.elements[key];
+        if(field)field.disabled=vm;
+    }
+    metadata.disabled=false;$("publish-btn").disabled=false;
+    message(vm?"FPM1 verified · "+info.language+" · "+info.permissions+" · Edit metadata in fpm.json and rebuild.":"Package validated.");
 });
 form.onsubmit=guard(async e=>{
     e.preventDefault();$("publish-btn").disabled=true;
