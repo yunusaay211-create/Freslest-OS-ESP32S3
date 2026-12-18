@@ -112,6 +112,7 @@ void clockLoop(uint32_t now);
 
 // ===== Settings =====
 void setDisplayEnter();
+void setDisplayExit();
 void setDisplayLoop(uint32_t now);
 void setBrightnessEnter();
 void setBrightnessLoop(uint32_t now);

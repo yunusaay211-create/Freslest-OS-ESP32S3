@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstring>
 #include <esp_app_desc.h>
+#include <esp_ota_ops.h>
 #include <mbedtls/md.h>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
@@ -40,7 +41,19 @@ Page page = Page::Ready;
 // pinned publisher. A manually configured legacy store cannot redirect OTA.
 constexpr char Origin[]="https://freslest-updates.cladthrush8.chatgpt.site";
 constexpr char PublisherKey[]="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELR/vsepmjVTyjgUT6B8u83em1MPpCQRySypcxrYr/S4eDK4WxSDDJg88YgoJATx0iXIQ4v4r0WZrd4K7/yg6AQ==";
-bool silent=false, noUpdate=false;
+bool silent=false, noUpdate=false,doom=false;
+char doomVersion[33]="0.0";
+void readDoomVersion(){
+    const auto *part=esp_partition_find_first(ESP_PARTITION_TYPE_APP,ESP_PARTITION_SUBTYPE_APP_OTA_2,"doom");
+    esp_app_desc_t desc{};
+    strcpy(doomVersion,"0.0");
+    if(part && part->address==0x20000 && part->size==FRESLEST_DOOM_SLOT_SIZE &&
+       esp_ota_get_partition_description(part,&desc)==ESP_OK &&
+       !strncmp(desc.project_name,"freslest_doom_s3",sizeof(desc.project_name))){
+        memcpy(doomVersion,desc.version,32);doomVersion[32]=0;
+    }
+}
+const char *installedVersion(){return doom?doomVersion:esp_app_get_description()->version;}
 uint32_t nextCheck=0;
 frestore::OsUpdate offer;
 char fingerprint[17], error[96];
@@ -59,7 +72,7 @@ bool fail(const char *message) {
 bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &received, bool firmware) {
     received = 0;
     char url[200];
-    const int length=snprintf(url,sizeof(url),"%s/v2/os/%s/%s",Origin,Profile,suffix);
+    const int length=snprintf(url,sizeof(url),"%s/v2/%s/%s/%s",Origin,doom?"doom":"os",Profile,suffix);
     if(length<0 || size_t(length)>=sizeof(url))return fail("Invalid update path.");
     ota::Proof proof{};
     if(WiFi.status()!=WL_CONNECTED || !ota::signRequest(url+sizeof(Origin)-1,time(nullptr),proof))
@@ -122,9 +135,9 @@ bool check() {
     size_t length;
     if (!download("manifest", reinterpret_cast<uint8_t *>(manifest), sizeof(manifest), length, false))
         return false;
-    if (!frestore::parseOsUpdate(manifest, length, PublisherKey, Profile, offer))
+    if (!frestore::parseOsUpdate(manifest, length, PublisherKey, Profile, offer, doom))
         return fail("Update signature or compatibility check failed.");
-    if (!frestore::newerOsVersion(offer.version, esp_app_get_description()->version)){
+    if (!frestore::newerOsVersion(offer.version, installedVersion())){
         noUpdate=true;
         return false;
     }
@@ -144,11 +157,11 @@ bool install() {
     }
     if (ok) {
         freslest_update_package package{};
-        package.target = FRESLEST_UPDATE_OS;
+        package.target = doom?FRESLEST_UPDATE_DOOM:FRESLEST_UPDATE_OS;
         package.image_size = offer.size;
         strcpy(package.version, offer.version);
         memcpy(package.sha256, offer.digest, sizeof(package.sha256));
-        ok = freslest_update_stage_os(image, length, &package,
+        ok = (doom?freslest_update_stage_doom:freslest_update_stage_os)(image, length, &package,
             [](unsigned value, const char *) { percent.store(value); }, error, sizeof(error));
     }
     heap_caps_free(image);
@@ -176,13 +189,13 @@ bool active() {return page==Page::Checking || page==Page::Installing;}
 
 void draw() {
     tft.fillScreen(TH().bg);
-    drawHeader("Wi-Fi Update");
-    drawFooter(active() ? "Network update in progress" : "OK Select", "BACK Close / Cancel");
+    drawHeader(doom?"Doom Wi-Fi Update":"Wi-Fi Update");
+    drawFooter(active() ? "Network update in progress" : uiLabel("FIRE: Doom / OS"), "BACK Close / Cancel");
     int w=tft.width()-40;
     if (page == Page::Available) {
         // Keep the complete offer between header and footer on a 320x240 LCD.
         char title[48];
-        snprintf(title,sizeof(title),"FRESLEST OS %s",offer.version);
+        snprintf(title,sizeof(title),doom?"DOOM %s":"FRESLEST OS %s",offer.version);
         fmui::label({20,46,w,22},title,TH().text,TH().bg,fmui::Center);
 #if FRESLEST_LCD_MODEL == 9341
         const char *model="ILI9341 + VGA";
@@ -190,15 +203,15 @@ void draw() {
         const char *model="ILI9488 + VGA";
 #endif
         fmui::label({20,68,w,18},model,TH().accent,TH().bg,fmui::Center);
-        fmui::button({20,90,w,28},uiLabel("Update"),true);
-        fmui::label({20,123,w,18},uiLabel("Release notes"),TH().accent,TH().bg);
+        fmui::button({20,90,w,28},uiLabel(doom?"Update Doom":"Update"),true);
+        fmui::label({20,123,w,18},uiLabel(doom?"Single Doom slot. Keep power on.":"Release notes"),TH().accent,TH().bg);
         text(144,offer.notes[0]?offer.notes:"Signed system update",tft.height()-48);
         fmui::format({20,tft.height()-46,w,20},TH().text,TH().bg,uiLabel("Installed %s  /  %u KiB"),
-                     esp_app_get_description()->version,unsigned((offer.size+1023)/1024));
+                     installedVersion(),unsigned((offer.size+1023)/1024));
         return;
     }
     fmui::panel({16,46,w+8,28},TH().panel);
-    fmui::format({22,46,w-4,28},TH().accent,TH().panel,uiLabel("Installed OS: %s  |  Profile: %s"),esp_app_get_description()->version,Profile);
+    fmui::format({22,46,w-4,28},TH().accent,TH().panel,uiLabel(doom?"Doom %s  |  %s":"Installed OS: %s  |  Profile: %s"),installedVersion(),Profile);
     if (active()) {
         drawnPercent = percent.load();
         drawnTransfer = transfer.load();
@@ -214,10 +227,12 @@ void draw() {
     else text(88,"Waiting for Wi-Fi and time sync.");
 
     const int y = tft.height() - 60;
+    fmui::button({20,y-34,w,26},uiLabel(doom?"Freslest OS":"Doom Update"),false);
     fmui::button({20,y,w,27},uiLabel("Check for updates"),true);
 }
 
 void start(bool installing, bool background=false) {
+    if(background)doom=false;
     silent=background;
     noUpdate=false;
     struct tm clock{};
@@ -263,7 +278,7 @@ void networkUpdatePoll() {
 
 void networkUpdateEnter() {
     silent=false;
-    if(!active())start(false);
+    if(!active()){doom=false;start(false);}
     else draw();
 }
 
@@ -278,7 +293,7 @@ void networkUpdateLoop() {
             return;
         }
         if (succeeded && page == Page::Installing) {
-            text(170, "Verified. Restarting to test the new OS.");
+            text(170,doom?"Doom verified. Restarting.":"Verified. Restarting to test the new OS.");
             settingsSave();
             audioStop();
             gfxPresent();
@@ -295,6 +310,11 @@ void networkUpdateLoop() {
         return;
     }
     const bool available=page==Page::Available;
+    if(bFire.pressed() || (!available && usbInputHit(20,tft.height()-94,tft.width()-40,26))){
+        doom=!doom;
+        if(doom)readDoomVersion();
+        offer={};start(false);return;
+    }
     if(bOk.pressed() || usbInputHit(20,available?90:tft.height()-60,tft.width()-40,available?28:27)){
         start(page==Page::Available);
     } else if(page==Page::Ready) {

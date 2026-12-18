@@ -20,6 +20,10 @@ public:
   bool parent();
   bool removeEntry(unsigned);
   bool isText(unsigned) const;
+  bool entryPath(unsigned i,char *dest,size_t cap) const {
+    const Entry *e=entry(i);
+    return e && !e->directory && fullPath(e->name,dest,cap);
+  }
   void endPreview() { cachedEntry_=MAX_ENTRIES; }
   bool textPage(unsigned, unsigned, char *, size_t, bool &);
   const Entry *entry(unsigned i) const {

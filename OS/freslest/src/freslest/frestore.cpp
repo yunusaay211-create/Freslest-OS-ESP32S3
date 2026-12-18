@@ -2,6 +2,7 @@
 #include "party_link.h"
 #include "party_origin.h"
 #include "party_storage.h"
+#include "fpm_panel.h"
 #include "../../gfx.h"
 #include "../../input.h"
 #include "../../usb_input.h"
@@ -144,7 +145,10 @@ bool start(Job next){
 void finishJob(){
     if(job==Job::Idle || !done.load(std::memory_order_acquire))return;
     auto last=job;job=Job::Idle;message=workerMessage?workerMessage:"";
-    if(last==Job::Open && !*message){view=View::Card;lineTop=0;}
+    if(last==Job::Open && !*message){
+        if(fpm::store.image.size)fpm::store.open(local.where.owner!=4);
+        view=View::Card;lineTop=0;
+    }
     if(last==Job::Install || last==Job::Remove)view=View::List;
     dirty=true;
 }
@@ -174,6 +178,7 @@ void wrap(const char *s,int x,int y,int maxRows){
 }
 void draw(){
     int w=tft.width(),h=tft.height();dirty=false;
+    if(job==Job::Idle && view==View::Card && fpm::store.image.size){fpm::store.paint(false);return;}
     tft.fillScreen(TH().bg);drawHeader(installedOnly?"Installed Apps":"Fres3Party");
     drawFooter("OK Select   FIRE Refresh","BACK Return");
     if(job!=Job::Idle){
@@ -328,6 +333,12 @@ void frestoreLoop(){
     if(job!=Job::Idle){
         if((job==Job::Catalog || job==Job::Install) && (bBack.pressed() || usbInputHit(12,125,76,20)))cancelled.store(true);
         if(dirty || shown!=progress.load()){shown=progress.load();draw();}
+        return;
+    }
+    if(view==View::Card && fpm::store.image.size){
+        if(bBack.pressed() || usbPointer.rightClick){view=View::Detail;draw();}
+        else if(dirty)draw();
+        else fpm::store.input(false);
         return;
     }
     if(edit){auto result=textEntryTakeResult(query,sizeof(query));if(result==TextEntryResult::None)return;

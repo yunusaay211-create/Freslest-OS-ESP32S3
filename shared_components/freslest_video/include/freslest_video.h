@@ -25,6 +25,9 @@ bool freslest_video_healthy(void);
 bool freslest_video_starting(void);
 void freslest_video_diagnostics(void);
 unsigned freslest_video_fit(void);
+uint32_t freslest_vga_settings(void);
+bool freslest_vga_apply(uint32_t value,bool save);
+bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int cy);
 bool freslest_video_save_fit(unsigned percent);
 // Dedicated Doom protocol: original PLAYPAL RGB triplets and 320x240 indices.
 void freslest_video_doom_palette(const uint8_t *rgb888);

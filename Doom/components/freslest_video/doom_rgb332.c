@@ -2,14 +2,34 @@
 // Doom owns the palette cache and the RGB332-to-DMA-word transfer contract.
 #include "doom_rgb332.h"
 #include "vga_pixels.h"
+#include "vga_tuning.h"
 #include "freslest_cursor.h"
 #include <string.h>
-static uint16_t palette_words[256];
-static uint16_t columns[VGA_WIDTH];
+static uint16_t palette_words[4][256];
+static uint32_t tune=VGA_DEFAULT;
+static unsigned mode=1;
+static bool one_blue;
+static uint8_t last_rgb[768];
 static bool palette_ready;
+void doom_rgb332_tune(uint32_t value,bool single_rg,bool single_blue){
+ tune=vga_tune_valid(value)?value:VGA_DEFAULT;
+ mode=tune&15;
+ if(!mode)mode=single_rg?3:1;
+ one_blue=single_blue && !(tune&15);
+ if(palette_ready)doom_rgb332_palette(last_rgb);
+}
+static uint16_t columns[VGA_WIDTH];
 void doom_rgb332_palette(const uint8_t *rgb){
  if(!rgb)return;
- for(unsigned i=0;i<256;++i)palette_words[i]=(uint16_t)vga_pack_rgb332(rgb[i*3],rgb[i*3+1],rgb[i*3+2]);
+ if(rgb!=last_rgb)memcpy(last_rgb,rgb,768);
+ const unsigned phases[4]={1,5,7,3};
+ for(unsigned j=0;j<4;j++)for(unsigned i=0;i<256;++i){
+  const uint8_t *c=rgb+i*3;
+  uint8_t b=tune==VGA_DEFAULT && !one_blue && mode==1?vga_pack_rgb332(c[0],c[1],c[2]):
+            vga_palette_color(tune,mode,c,phases[j]);
+  if(one_blue)b=(b&0xfc)|(vga_level(c[2],255,vga_part(tune,3),1,phases[j])*3);
+  palette_words[j][i]=b;
+ }
  palette_ready=true;
 }
 bool doom_rgb332_frame(uint16_t *dest,const uint8_t *src,bool cursor,int cx,int cy,unsigned fit){
@@ -28,7 +48,11 @@ bool doom_rgb332_frame(uint16_t *dest,const uint8_t *src,bool cursor,int cx,int 
   memset(row+view.x+view.w,0,(size_t)view.x*sizeof(*row));
   uint16_t *out=row+view.x;
   const uint8_t *indices=src+sy*320;
-  for(int x=0;x<view.w;++x)out[x]=palette_words[indices[columns[x]]];
+  const uint16_t *a=palette_words[(y&1)*2],*b=palette_words[(y&1)*2+1];
+  for(int x=0;x<view.w;x+=2){
+   out[x]=a[indices[columns[x]]];
+   out[x+1]=b[indices[columns[x+1]]];
+  }
   if(cursor && sy>=cy && sy<cy+FRESLEST_CURSOR_H && cx<320 && cx> -FRESLEST_CURSOR_W){
    int left=cx<0?0:cx, right=cx+FRESLEST_CURSOR_W>320?320:cx+FRESLEST_CURSOR_W;
    for(int x=(left*view.w+319)/320;x<(right*view.w+319)/320;++x){

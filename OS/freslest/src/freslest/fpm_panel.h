@@ -1,0 +1,18 @@
+#pragma once
+#include "fpm_vm.h"
+
+namespace fpm {
+struct Panel {
+    Program image;
+    Machine vm;
+    unsigned volume;
+    bool trusted;
+    const char *status;
+    void open(bool signedStore);
+    void paint(bool portable);
+    bool input(bool portable);
+};
+extern Panel files,store;
+bool packageName(const char *name);
+const char *install(unsigned volume,const Program &p);
+}

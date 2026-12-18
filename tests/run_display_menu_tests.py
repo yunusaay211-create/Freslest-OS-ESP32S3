@@ -18,6 +18,9 @@ bool usbInputSwitchViewer(bool on){if(!saveOk)return false;viewerRole=on;viewerS
 static freslest_display_t active;
 static unsigned fit=90,fitSaves;
 static unsigned rawTests,invalidations;
+static uint32_t stored=0xaaa0,preview=0xaaa0;
+uint32_t freslest_vga_settings(){return stored;}
+bool freslest_vga_apply(uint32_t v,bool commit){if(commit)stored=v;preview=v;return true;}
 
 bool freslest_video_color_test(){++rawTests;return true;}
 void gfxInvalidate(){++invalidations;}
@@ -62,7 +65,14 @@ int main(){assert(fmui::prepareAtlas());
  bLeft.edge=true;setDisplayLoop(0);edges();assert(fit==85&&displayChoice==4&&fitSaves==1&&!displayConfirm);
  saveOk=false;bRight.edge=true;setDisplayLoop(0);edges();assert(fit==85&&displaySaveError);
  saveOk=true;ok();assert(fit==90&&!displayConfirm);
- static_assert(DisplayRows==5,"No wiring editor");
+ static_assert(DisplayRows==6);
+ choose(5);ok();assert(tuning);
+ bRight.edge=true;setDisplayLoop(0);edges();ok();assert(testing && preview==0xaaa1 && stored==0xaaa0);
+ setDisplayLoop(12001);assert(!testing && preview==stored);
+ for(int i=0;i<4;i++){bDown.edge=true;setDisplayLoop(0);edges();}
+ bRight.edge=true;setDisplayLoop(0);edges();ok();assert(testing && preview==0x1aaa1);
+ ok();assert(!testing && !tuning && stored==0x1aaa1);
+ choose(5);ok();bRight.edge=true;setDisplayLoop(0);edges();ok();setDisplayExit();assert(preview==stored);
  puts("PASS: both LCD models listed; unavailable profile never falsely applied; LCD/VGA/Viewer switching, native/legacy bounds, TV size, NVS failure and restart");
 }
 '''

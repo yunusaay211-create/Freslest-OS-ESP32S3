@@ -530,6 +530,26 @@ static bool write_firmware(const esp_partition_t *target, const uint8_t *image,
   return ok;
 }
 
+bool freslest_update_stage_doom(const uint8_t *image, size_t size,
+                                const freslest_update_package *package,
+                                freslest_flash_progress report,
+                                char *error, size_t error_size) {
+  const esp_partition_t *target=esp_partition_find_first(ESP_PARTITION_TYPE_APP,
+      ESP_PARTITION_SUBTYPE_APP_OTA_2,"doom");
+  if(!image || !package || !report || package->target!=FRESLEST_UPDATE_DOOM ||
+     !os_partition() || !target || target->address!=0x20000 ||
+     target->size!=FRESLEST_DOOM_SLOT_SIZE) {
+    snprintf(error,error_size,"Unexpected Doom partition or OS state.");
+    return false;
+  }
+  if(!freslest_update_validate_image(image,size,package,error,error_size))return false;
+  if(!compatible_chip(image)){
+    snprintf(error,error_size,"Incompatible chip revision.");return false;
+  }
+  return write_firmware(target,image,size,package->sha256,"Writing the single Doom slot",
+                        report,error,error_size);
+}
+
 bool freslest_update_stage_os(const uint8_t *image, size_t size,
                               const freslest_update_package *package,
                               freslest_flash_progress report,

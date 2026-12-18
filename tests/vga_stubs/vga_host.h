@@ -10,9 +10,9 @@ typedef int esp_err_t,nvs_handle_t;
 #include "../../common/board/fl_board.h"
 static fl_board_t fixture=FL_BOARD_DEFAULT;
 const fl_board_t *fl_board(void){return &fixture;}
-static uint32_t display_id;
-static inline int nvs_get_u32(int h,const char *k,uint32_t *out){(void)h;assert(!strcmp(k,"display_id"));*out=display_id;return 0;}
-static inline int nvs_set_u32(int h,const char *k,uint32_t id){(void)h;assert(!strcmp(k,"display_id"));display_id=id;return 0;}
+static uint32_t display_id,stored_rgb,requested_hz;
+static inline int nvs_get_u32(int h,const char *k,uint32_t *out){(void)h;if(!strcmp(k,"vga_rgb1")){*out=stored_rgb;return stored_rgb?0:-1;}assert(!strcmp(k,"display_id"));*out=display_id;return 0;}
+static inline int nvs_set_u32(int h,const char *k,uint32_t id){(void)h;if(!strcmp(k,"vga_rgb1")){stored_rgb=id;return 0;}assert(!strcmp(k,"display_id"));display_id=id;return 0;}
 #define ESP_OK 0
 #define ESP_FAIL -1
 #define IRAM_ATTR
@@ -26,6 +26,7 @@ static inline int nvs_set_u32(int h,const char *k,uint32_t id){(void)h;assert(!s
 #define pdMS_TO_TICKS(x) (x)
 typedef struct {uint64_t pin_bit_mask;int mode,pull_up_en;} gpio_config_t;
 typedef void* esp_lcd_panel_handle_t;
+static inline int esp_lcd_rgb_panel_set_pclk(void *p,uint32_t hz){assert(p);requested_hz=hz;return 0;}
 typedef struct {int dummy;} esp_lcd_rgb_panel_event_data_t;
 typedef struct {bool (*on_vsync)(esp_lcd_panel_handle_t,const esp_lcd_rgb_panel_event_data_t*,void*);bool (*on_frame_buf_complete)(esp_lcd_panel_handle_t,const esp_lcd_rgb_panel_event_data_t*,void*);} esp_lcd_rgb_panel_event_callbacks_t;
 typedef struct {int clk_src,data_width,bits_per_pixel,num_fbs;size_t bounce_buffer_size_px,dma_burst_size;int hsync_gpio_num,vsync_gpio_num,pclk_gpio_num,de_gpio_num,disp_gpio_num;int data_gpio_nums[16];struct {int pclk_hz,h_res,v_res,hsync_pulse_width,hsync_back_porch,hsync_front_porch,vsync_pulse_width,vsync_back_porch,vsync_front_porch;struct {int hsync_idle_low,vsync_idle_low;}flags;}timings;struct {int fb_in_psram;}flags;} esp_lcd_rgb_panel_config_t;

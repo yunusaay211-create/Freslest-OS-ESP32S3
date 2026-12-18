@@ -3,6 +3,8 @@
 #include "freslest_video.h"
 #include "vga_pixels.h"
 #include "vga_wiring.h"
+#include "vga_tuning.h"
+#include "freslest_cursor.h"
 #include <string.h>
 #include <stdio.h>
 #include "driver/gpio.h"
@@ -45,6 +47,28 @@ static int64_t queued_us;
 static volatile uint32_t frame_events,last_frame_us;
 static uint32_t dropped;
 static unsigned fit_percent=90;
+static uint32_t tune=VGA_DEFAULT,saved_tune=VGA_DEFAULT;
+uint32_t freslest_vga_settings(void){return saved_tune;}
+bool freslest_vga_apply(uint32_t value,bool save){
+ if(!vga_tune_valid(value) || !started || output!=FRESLEST_DISPLAY_VGA)return false;
+ if(vga_clock(tune)!=vga_clock(value) && esp_lcd_rgb_panel_set_pclk(panel,vga_clock(value))!=ESP_OK)return false;
+ if(save){
+  nvs_handle_t n;
+  esp_err_t err=nvs_open("fl_video",NVS_READWRITE,&n);
+  if(err==ESP_OK){
+   err=nvs_set_u32(n,"vga_rgb1",value);
+   if(err==ESP_OK)err=nvs_commit(n);
+   nvs_close(n);
+  }
+  if(err!=ESP_OK){
+   esp_lcd_rgb_panel_set_pclk(panel,vga_clock(tune));return false;
+  }
+  saved_tune=value;
+ }
+ tune=value;
+ vga_os_tune(tune,FL_PIN(D2)<0,FL_PIN(D0)<0);
+ return true;
+}
 static volatile uint32_t vsyncs,last_vsync_us;
 static uint32_t presentations;
 static int64_t started_us;
@@ -83,6 +107,7 @@ freslest_display_t freslest_video_boot_output(void){
  puts(VGA_PRESET_MARKER);
 #endif
  if(nvs_open("fl_video",NVS_READONLY,&n)==ESP_OK){video_read_output(n,&value);
+  if(nvs_get_u32(n,"vga_rgb1",&tune)!=ESP_OK || !vga_tune_valid(tune))tune=VGA_DEFAULT;
   uint8_t fit=90;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
 #if FRESLEST_VGA_PRESET_ID != 0
   uint8_t seen=0;preset_seen=nvs_get_u8(n,VGA_PRESET_KEY,&seen)==ESP_OK&&seen==1;
@@ -90,6 +115,8 @@ freslest_display_t freslest_video_boot_output(void){
   nvs_close(n);}
  gpio_config_t c={.pin_bit_mask=1ULL<<FL_PIN(BACK),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&c);vTaskDelay(pdMS_TO_TICKS(5));
+ if(!gpio_get_level(FL_PIN(BACK)))tune=VGA_DEFAULT;
+ saved_tune=tune;
  bool recovery=FL_HAS(LCD) && !gpio_get_level(FL_PIN(BACK));
 #if FRESLEST_VGA_PRESET_ID != 0
  if(!preset_seen && !fl_board()->install_id){
@@ -126,14 +153,14 @@ bool freslest_video_begin(void){
  const int8_t *pins=&fl_board()->gpio[FP_D0];
  vga_park_tft();
 #ifdef FRESLEST_FMUI_VGA
- vga_os_color_depth(pins[2]<0,pins[0]<0);
+ vga_os_tune(tune,pins[2]<0,pins[0]<0);
 #endif
  esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=8;c.bits_per_pixel=8;c.num_fbs=2;c.bounce_buffer_size_px=VGA_WIDTH*20;
  // ESP-IDF 5.4 derives internal and external alignment from this burst size.
  c.dma_burst_size=64;
  c.hsync_gpio_num=FL_PIN(HS);c.vsync_gpio_num=FL_PIN(VS);c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
  for(int i=0;i<8;i++)c.data_gpio_nums[i]=pins[i];
- c.timings.pclk_hz=FRESLEST_VGA_PCLK_HZ;c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
+ c.timings.pclk_hz=vga_clock(tune);c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
  c.timings.hsync_pulse_width=96;c.timings.hsync_back_porch=48;c.timings.hsync_front_porch=16;
  c.timings.vsync_pulse_width=2;c.timings.vsync_back_porch=33;c.timings.vsync_front_porch=10;
  c.timings.flags.hsync_idle_low=0;c.timings.flags.vsync_idle_low=0;c.flags.fb_in_psram=1;
@@ -157,7 +184,7 @@ bool freslest_video_begin(void){
  gpio_config_t keys={.pin_bit_mask=1ULL<<FL_PIN(RIGHT),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
  gpio_config(&keys);
  if(!gpio_get_level(FL_PIN(RIGHT)))freslest_video_color_test();
- ESP_LOGW("video","VGA 640x480 59.94 Hz, PCLK %u Hz, wiring %d",(unsigned)FRESLEST_VGA_PCLK_HZ,(int)wiring);return true;
+ ESP_LOGW("video","VGA 640x480 PCLK %u Hz, wiring %d",vga_clock(tune),(int)wiring);return true;
 fail:
  if(panel){esp_lcd_panel_del(panel);panel=NULL;}fb[0]=fb[1]=NULL;pending=false;
  ESP_LOGE("video","VGA init failed. Hold BACK during reset for LCD.");return false;
@@ -259,7 +286,7 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
  if(target&&vga_convert_doom(target,indices,cursor,x,y,fit_percent))publish_frame(target);
 }
 void freslest_video_diagnostics(void){
- ESP_LOGW("video","output=%s RGB332 PCLK=25.175MHz 640x480 59.94Hz started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
+ ESP_LOGW("video","output=%s RGB332 640x480 started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
  output==FRESLEST_DISPLAY_LCD?"LCD":"VGA",started,(unsigned long)vsyncs,(unsigned long)presentations,
  (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS));
 #ifdef ESP_PLATFORM
@@ -277,4 +304,38 @@ void freslest_video_diagnostics(void){
   gpio_dump_io_configuration(stdout,mask);
  }
 #endif
+}
+
+// Overlay only inside the writable buffer. A complete repaint initializes
+// each back buffer once per gesture. Subsequent moves touch its old border,
+// the old pointer and the new border/pointer. No canvas writes or PSRAM copy.
+static void outline(uint8_t *fb0,fl_rect_t r){
+ for(int x=r.left;x<r.right;x++){
+  fb0[r.top*640+x]^=255;fb0[(r.bottom-1)*640+x]^=255;
+ }
+ for(int y=r.top+1;y<r.bottom-1;y++){
+  fb0[y*640+r.left]^=255;fb0[y*640+r.right-1]^=255;
+ }
+}
+bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int cy){
+ static struct {fl_rect_t edge;int x,y;uint32_t seen;} history[2];
+ static uint32_t last_drag;
+ if(last_drag!=presentations)history[0].seen=history[1].seen=0;
+ if(!src || x<0 || y<0 || w<2 || h<2 || w>640-x || h>480-y)return false;
+ uint8_t *dest=acquire_frame(false);if(!dest)return false;
+ unsigned slot=front^1;
+ vga_viewport_t v=vga_viewport(fit_percent);
+ fl_rect_t edge={v.x+x*v.w/640,v.y+y*v.h/480,v.x+(x+w)*v.w/640,v.y+(y+h)*v.h/480};
+ if(!history[slot].seen || presentations-history[slot].seen!=1){
+  vga_convert_fit(dest,src,640,480,NULL,true,true,cx,cy,fit_percent);
+ }else{
+  outline(dest,history[slot].edge);
+  fl_damage_t region={0};
+  fl_damage_add(&region,history[slot].x,history[slot].y,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
+  vga_convert_regions(dest,src,640,480,&region,true,cx,cy,fit_percent);
+ }
+ outline(dest,edge);
+ if(!publish_frame(dest)){history[slot].seen=0;return false;}
+ history[slot].edge=edge;history[slot].x=cx;history[slot].y=cy;history[slot].seen=last_drag=presentations;
+ return true;
 }
