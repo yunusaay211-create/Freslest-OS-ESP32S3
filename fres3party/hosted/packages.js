@@ -55,9 +55,67 @@ function field(val,limit,label,empty=false){
     check(typeof val==="string" && val.length<=limit && (empty||val.length) && !/[^ -~]/.test(val),"Invalid "+label+".");
     return val;
 }
+// FPM1 has no paths or archives. Its executable bytes become a signed card asset.
+async function prepareFPM(file,form,env){
+    check(file.size>=245 && file.size<=4096,"FPM1 must be 245 to 4096 bytes.");
+    const b=new Uint8Array(await file.arrayBuffer()),v=viewOf(b),u32=at=>v.getUint32(at,true);
+    check(b.length===file.size && [70,80,77,49,2,9,1].every((x,i)=>b[i]===x) &&
+        [1,3].includes(b[7]) && b[8]<4 && b[9]>=1 && b[9]<=4 &&
+        [1,5,4,0,0].every((x,i)=>b[203+i]===x),"Unsupported FPM target, ABI or permissions.");
+    const n=v.getUint16(10,true),end=208+5*n,limit=b.length-32,starts=new Set(),jumps=[];
+    check(n>0 && n<=512 && end<=limit && !b[end-5] &&
+          await digest(b.subarray(0,limit))===hex(b.slice(limit)),"FPM integrity check failed.");
+    let depth=0,pool=end;
+    for(let i=0;i<n;i++){
+        if(!depth)starts.add(i);
+        const op=b[208+5*i],a=u32(209+5*i);
+        check(op<=23 && (!a||[1,2,3,15,16,17].includes(op)) &&
+            (![2,3].includes(op)||a<32) && (op!==20||b[7]===3),"Invalid VM operation.");
+        if(op===15||op===16)jumps.push(a);
+        if([1,2,20,23].includes(op))depth++;
+        if([3,16,18,21].includes(op))depth--;
+        if(op===22)depth-=5;
+        if(op>=4&&op<=14){check(depth>=2,"Invalid expression.");depth--;}
+        check(depth>=0&&depth<=16&&(![0,15,16].includes(op)||!depth),"Invalid VM stack.");
+        if(op===17){
+            const stop=b.indexOf(0,pool);
+            check(end+a===pool&&stop>=pool&&stop<limit&&stop-pool<=45,"Invalid string table.");
+            let text;try{text=decoder.decode(b.subarray(pool,stop));}catch{fail(400,"Invalid UTF-8.");}
+            check(!/[\x00-\x1f\x7f]/.test(text),"Invalid text.");
+            pool=stop+1;
+        }
+    }
+    check(pool===limit&&jumps.every(i=>starts.has(i)),"Bad VM target or trailing bytes.");
+    function read(start,stop){
+        const cutoff=b.indexOf(0,start);
+        check(cutoff>start && cutoff<stop && b.subarray(cutoff,stop).every(x=>!x) &&
+              b.subarray(start,cutoff).every(x=>x>=32&&x<=126),"Invalid FPM field.");
+        const value=String.fromCharCode(...b.subarray(start,cutoff));
+        check(value.trim().length>0,"Empty FPM field.");return value;
+    }
+    const id=read(16,41),version=u32(12),name=read(41,76),developer=read(76,106),
+          description=read(106,203),category=b[9],min_os="1.5.4",target_mask=7;
+    check(appId.test(id)&&version>=1&&version<=999999,"Invalid FPM id or version.");
+    for(const [k,x] of Object.entries({version,name,developer,description,category,min_os})){
+        check(!form.has(k)||form.get(k)===String(x),"Change the FPM project and rebuild to edit "+k+".");
+    }
+    check(!form.get("icon")?.name&&!form.get("screens")?.name,"Use an unmodified FPM package.");
+    const release_notes=field(form.get("release_notes")||"",512,"release notes",true);
+    const language=["C","C++","C#","Python"][b[8]],permissions=b[7]===3?"Screen + buttons":"Screen only";
+    const asset_sha256=await digest(b),asset_size=b.length;
+    const card=await signed(env,{format:"frestore-card-1",target:"esp32s3",abi:1,id,name,version,category,
+        min_os,target_mask,lines:["FPM1 / Freslest VM","Requires FPM-enabled OS 1.5.4",language,permissions],asset_size,asset_sha256});
+    return {info:{id,name,developer,description,version,category,size:card.length,sha256:await digest(card),
+        package_type:"fpm",language,permissions,asset_sha256,dependencies:[],asset_size,target_mask,min_os,
+        zip_bytes:b.length,installed_bytes:b.length+card.length,release_notes,icon:false,screenshots:0,target:"esp32s3"},
+        parts:new Map([["card",card],["asset",b]])};
+}
+
+
 async function preparePackage(form,publish,env){
     const file=form.get("package");
     check(file && typeof file.arrayBuffer==="function" && file.size<=maxZip,"Choose a ZIP of up to 32 MiB.");
+    if(/\.fpm$/i.test(file.name))return prepareFPM(file,form,env);
     let members, manifest, obj;
     async function read(e){
         try{return await expand(e);}catch{fail(400,"Invalid ZIP data or checksum.");}
@@ -106,6 +164,7 @@ async function preparePackage(form,publish,env){
     const name=field(obj.name,34,"name"),developer=field(obj.developer,29,"developer"),description=field(obj.description,96,"description");
     check(Number.isInteger(version)&&version>=1&&version<=999999 && Number.isInteger(category)&&category>=1&&category<=4,"Invalid version or category.");
     check(Array.isArray(lines)&&lines.length>0&&lines.length<=20,"Supply 1 to 20 card lines.");
+    check(lines[0]!=="FPM1 / Freslest VM","Submit the original .fpm file.");
     lines.forEach(s=>field(s,45,"card line",true));
     check((obj.entry??"card")==="card" && (obj.target??"esp32s3")==="esp32s3" && (obj.abi??1)===1 &&
         Array.isArray(obj.dependencies??[]) && !(obj.dependencies??[]).length,"Only ESP32-S3 ABI 1 cards are supported.");

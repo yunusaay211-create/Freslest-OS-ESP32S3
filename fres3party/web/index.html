@@ -30,8 +30,8 @@
 <div class="account-row"><strong id="account-name"></strong><button type="button" id="signout">Sign out</button></div>
 <label>Publisher ID<input id="publisher-id" readonly></label>
 </div></div>
-<div id="publisher-tools" hidden><form id="publish-form"><label>Application ZIP<input type="file" name="package" required accept=".zip"></label>
-<p>Use a Freslest card manifest and its assets. You can review and edit release details before publishing.</p>
+<div id="publisher-tools" hidden><form id="publish-form"><label>FPM application or card ZIP<input type="file" name="package" required accept=".zip,.fpm"></label>
+<p>Choose a .fpm file from your project’s dist folder or an existing card ZIP. FPM apps require an FPM-enabled OS build.</p>
 <fieldset id="metadata" disabled><legend>Release details</legend>
 <div class="grid"><label>Application name<input name="name" maxlength="34"></label><label>Developer<input name="developer" maxlength="29"></label>
 <label>Version<input name="version" type="number" min="1" max="999999"></label><label>Minimum OS<input name="min_os" maxlength="14"></label>
