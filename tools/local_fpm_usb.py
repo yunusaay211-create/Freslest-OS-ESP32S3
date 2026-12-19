@@ -1,7 +1,7 @@
 """Create individual two-member USB ZIPs from validated local N16R8 releases."""
 from pathlib import Path
 from make_doom_update_zip import checked_image, _manifest, _write_package, OS_PROJECT, OS_SLOT_SIZE, DOOM_PROJECT, DOOM_SLOT_SIZE
-from local_firmware_release import checksums
+from local_firmware_release import OS_VERSION, checksums
 import sys, subprocess, os, zipfile
 
 def package(os_dir,doom_dir,dest):
@@ -12,7 +12,7 @@ def package(os_dir,doom_dir,dest):
             path=doom_dir/(profile+'.bin') if game else os_dir/('firmware'+('' if short=='VGA' else '-'+profile)+'.bin')
             project=DOOM_PROJECT if game else OS_PROJECT
             image=checked_image(path,project,DOOM_SLOT_SIZE if game else OS_SLOT_SIZE,profile)
-            assert image[48:80].split(b'\0')[0]==(b'6.11' if game else b'1.5.4')
+            assert image[48:80].split(b'\0')[0]==(b'6.11' if game else OS_VERSION.encode('ascii'))
             filename=dest/(target.upper()+short+'.ZIP')
             manifest='freslest-doom-update.json' if game else 'freslest-update.json'
             _write_package(filename,[(manifest,_manifest(target,image,profile,True)),

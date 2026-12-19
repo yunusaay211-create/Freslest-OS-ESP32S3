@@ -1,2 +1,2 @@
 """Version of the source-built Freslest OS installer payload."""
-OS_VERSION = "1.5.4"
+OS_VERSION = "1.5.5"

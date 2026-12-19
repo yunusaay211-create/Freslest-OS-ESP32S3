@@ -22,6 +22,7 @@
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
+#include <esp_log.h>
 #include <esp_timer.h>
 #include <freslest_ota.h>
 
@@ -69,6 +70,27 @@ bool fail(const char *message) {
     return false;
 }
 
+// The v2 gateway returns a short JSON error. Never display or log arbitrary
+// server text, device identity, or request proofs.
+const char *denialReason(esp_http_client_handle_t client, int64_t bytes) {
+    char reply[128];
+    if (bytes > 0 && bytes < int64_t(sizeof(reply)) &&
+        esp_http_client_read_response(client, reply, int(bytes)) == bytes) {
+        reply[bytes] = 0;
+        if (!strcmp(reply, R"({"error":"Bu OS sürümü tanınmıyor."})"))
+            return "403: OS build not registered.";
+        if (!strcmp(reply, R"({"error":"Freslest OS doğrulanamadı."})"))
+            return "403: OS build does not match.";
+        if (!strcmp(reply, R"({"error":"Erişim kapalı."})"))
+            return "403: Card access disabled.";
+        if (!strcmp(reply, R"({"error":"Geçersiz OS profili."})"))
+            return "403: Invalid OS profile.";
+        if (!strcmp(reply, R"({"error":"Freslest OS kurulumu gerekli."})"))
+            return "403: OS installation required.";
+    }
+    return "403: Card access denied.";
+}
+
 bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &received, bool firmware) {
     received = 0;
     char url[200];
@@ -91,6 +113,8 @@ bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &receiv
     config.disable_auto_redirect = true;
     config.timeout_ms = 6000;
     config.buffer_size = 2048;
+    // The signed OS and Doom requests exceed the 512-byte default TX buffer.
+    config.buffer_size_tx = 2048;
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return fail("Cannot allocate the HTTPS connection.");
     bool ok = false;
@@ -104,7 +128,10 @@ bool download(const char *suffix, uint8_t *data, size_t capacity, size_t &receiv
     if (headers && esp_http_client_open(client, 0) == ESP_OK) {
         const int64_t bytes = esp_http_client_fetch_headers(client);
         const int status = esp_http_client_get_status_code(client);
-        if (status == 403) fail("Card access denied.");
+        if (status == 403) {
+            fail(denialReason(client, bytes));
+            ESP_LOGE("OTA", "%s %s OS %s - %s", doom ? "doom" : "os", Profile, appInfo->version, error);
+        }
         else if (status == 401) fail("Check the system clock and retry.");
         else if (status == 404 && !firmware) noUpdate=true;
         else if (status != 200) fail("Update server returned an error.");
