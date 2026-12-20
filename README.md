@@ -1,12 +1,43 @@
-# Freslest OS 1.5.5
+# Freslest OS
 
-[Turkish guide](README_TR.md) · [Installation](#install-and-update) · [Pin connections](#pin-connections) · [Build from source](#build-the-board-firmware)
+**A desktop experience on a microcontroller.**
 
-Freslest OS runs a windowed desktop on the **ESP32-S3 N16R8** with an ILI9488, ILI9341 or VGA display. Open **Games** for Doom and NES, **Files** for storage or **Manager** for diagnostics. Choose Turkish in **Settings → Language** or run `lang tr`.
+Freslest OS is a desktop-style embedded system for the **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM). Explore a windowed desktop, play DOOM and NES games, manage files and connect peripherals — all on an ESP32-S3.
 
-**Version 1.5.5 fixes Wi-Fi updates for OS and Doom.** Both signed requests now use a 2,048-byte HTTP send buffer. The updater distinguishes an unrecognized OS build from a blocked card when the server provides the reason. Install the OS update to get this fix. You can keep Doom 6.11 installed.
+**Current release:** [1.5.5](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/tag/1.5.5) · **Firmware:** C/C++ · **SDK:** ESP-IDF 5.4.4
 
-The [firmware project](OS/CMakeLists.txt) and [Windows installer](installer/release_version.py) both target **1.5.5**. The [local build checks](DOGRULAMA.txt) cover all three display profiles. Physical board testing is pending.
+[Download Windows Installer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) · [Download USB Updates](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) · [Türkçe](README_TR.md) · [Report an issue](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
+
+## Highlights
+
+| Feature | What it does |
+| --- | --- |
+| FMUI | Windowed desktop, taskbar, Start menu and file manager |
+| Graphics | ILI9488, ILI9341 and RGB332 VGA output |
+| Games | DOOM and NES emulation support |
+| Fres3Party | Self-hosted signed application distribution over USB or Wi-Fi |
+| Manager & CoreBoost | Dual-core, RAM, PSRAM and task diagnostics |
+| Connectivity | USB host peripherals, BLE keyboard/mouse and Wi-Fi |
+| Updates | Signed Wi-Fi and USB updates, with recovery options |
+
+Game data and additional hardware may be required. See [hardware requirements](#hardware-requirements).
+
+## Quick start
+
+1. Check that your board is ESP32-S3 N16R8 and choose an ILI9488, ILI9341 or VGA display.
+2. Follow the [hardware and pin wiring guide](#pin-connections).
+3. **New installation:** download the [Windows x64 installer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe), connect your board, select its display profile and COM port, and follow the installer.
+4. **Existing A/B v2 installation:** download the [USB update bundle](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) and follow the [USB update guide](#usb-update). Do not use the update bundle for a first installation.
+
+Back up your files and game saves before flashing. Keep power connected while writing firmware.
+
+[Installation and updates](#install-and-update) · [Pin connections](#pin-connections) · [Build from source](#build-the-board-firmware) · [USB viewer](#usb-screen-viewer)
+
+## What's new in 1.5.5
+
+**Version 1.5.5 addresses Wi-Fi update request failures for OS and Doom.** Both signed requests now use a 2,048-byte HTTP send buffer. The updater distinguishes an unrecognized OS build from a blocked card when the server provides the reason. Install the OS update to get this fix. You can keep Doom 6.11 installed.
+
+The [firmware project](OS/CMakeLists.txt) and [Windows installer](installer/release_version.py) both target **1.5.5**. The [local build checks](DOGRULAMA.txt) cover all three display profiles. Local firmware integrity checks and 12 OTA request tests passed. Physical board testing, live OTA testing and Windows installer launch verification are still pending.
 
 ## Manager & CoreBoost
 
@@ -158,7 +189,7 @@ An SD module that pulls GPIO46 high during reset can block ROM download mode. [E
 
 ### Windows installer
 
-1. Open **Freslest Installer.exe** and choose **Türkçe** or **English**.
+1. Download and open [Freslest.Installer.exe](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) and choose **Türkçe** or **English**.
 2. Select **ILI9488**, **ILI9341** or **VGA**, then choose the ESP32-S3 COM port.
 3. Review the flash warning and keep the board connected until installation finishes.
 
@@ -166,7 +197,7 @@ Back up personal files and game saves first. Full installation writes the intern
 
 ### USB update
 
-For an existing A/B v2 installation, extract the outer bundle on a computer. Copy the matching inner ZIP **without extracting it** to the root of a FAT16/FAT32 USB drive.
+For an existing A/B v2 installation, download [Freslest_OS_1.5.5_USB_Updates.zip](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) and extract the outer bundle on a computer. Copy the matching inner ZIP **without extracting it** to the root of a FAT16/FAT32 USB drive.
 
 | Profile | Resolution | OS 1.5.5 | Doom 6.11 |
 | --- | --- | --- | --- |
@@ -186,6 +217,14 @@ Open **Wi-Fi Update** and press **FIRE** to switch between OS and Doom. Check th
 - **Native USB CDC.** Enable **Settings → Display → USB PC Viewer**, confirm and restart. This dedicates native USB to the viewer device role.
 
 Use **Fit** to show the whole screen. Frame throughput depends on the port and connection mode. [USB connection modes](NATIVE_USB.md)
+
+## Develop for Freslest OS
+
+- [Freslest Package Manager (FPM)](https://github.com/yunusaay211-create/freslest-package-manager-fpm) — companion packaging project. Check its own documentation for supported formats and current limitations.
+- [Fres3Party source and deployment](fres3party) — application distribution infrastructure.
+- [Report bugs or suggest features](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues) — include the OS version, board, display profile, steps to reproduce and any relevant logs.
+
+Firmware is built locally; GitHub Actions is not used to compile firmware. If you want to contribute, start by discussing the proposed change in Issues.
 
 ## Publishing and license
 
