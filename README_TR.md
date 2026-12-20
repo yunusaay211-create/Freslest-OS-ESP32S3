@@ -1,12 +1,26 @@
-# Freslest OS 1.5.5
+# Freslest OS
 
-[English README](README.md) · [Kurulum ve ekran seçimi](docs/FMUI_FRES3PARTY_1_5_TR.md) · [Wi-Fi güncellemesi](docs/UPDATE_1_5_5_TR.md) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
+**Mikrodenetleyicide masaüstü deneyimi.**
 
-Freslest OS, **ESP32-S3 N16R8** üzerinde ILI9488, ILI9341 ve VGA ekranlarla çalışan bir masaüstü ortamıdır. **Games** menüsünden Doom ve NES’e, **Files** üzerinden dosyalarına ulaşabilirsin. Türkçe için **Settings → Language** menüsünü aç veya `lang tr` yaz.
+Freslest OS, **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM) üzerinde çalışan pencere tabanlı bir gömülü sistemdir. Masaüstü, dosya yönetimi, DOOM ve NES oyun desteği, USB, Wi-Fi ve uygulama ekosistemi sunar.
+
+**Güncel sürüm:** [1.5.5](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/tag/1.5.5) · **Firmware:** C/C++ · **SDK:** ESP-IDF 5.4.4
+
+[Windows Kurucusu](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) · [USB Güncellemeleri](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) · [English](README.md) · [Hata bildir](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
+
+## Hızlı başlangıç
+
+- Yeni kart: Windows kurucusunu indir, ekran profilini ve COM portunu seç.
+- Mevcut A/B v2 kurulum: USB güncelleme paketini indir ve uygun iç ZIP dosyasını seç.
+- [Donanım ve bağlantılar](README.md#pin-connections) · [Kurulum ve güncelleme](#155-kurulumu-ve-usb-güncellemesi) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
+
+Tam kurulumdan önce dosyalarını ve kayıtlarını yedekle. Güncelleme sırasında gücü kesme.
+
+## 1.5.5 yenilikleri
 
 **1.5.5 ile OS ve Doom’un Wi-Fi güncelleme istekleri için HTTP gönderme tamponu 2048 bayta çıktı.** Sunucu nedeni bildirdiğinde tanınmayan OS derlemesi ve engellenen kart için ayrı uyarılar görürsün. Bu düzeltme için yalnızca OS’yi güncellemen yeterli.
 
-[OS kaynak kodu](OS/CMakeLists.txt) ve [Windows kurucusu](installer/release_version.py) aynı **1.5.5** sürümünü kullanır. Üç ekran profili için [yerel doğrulama bilgilerine](DOGRULAMA.txt) bakabilirsin. Fiziksel kart testi bekliyor.
+[OS kaynak kodu](OS/CMakeLists.txt) ve [Windows kurucusu](installer/release_version.py) aynı **1.5.5** sürümünü kullanır. Üç ekran profili için [yerel doğrulama bilgilerine](DOGRULAMA.txt) bakabilirsin. Firmware bütünlük denetimleri ve 12 OTA isteği testi geçti. Fiziksel kart, canlı OTA ve Windows kurucusunun açılış testleri bekliyor.
 
 ## Manager ve CoreBoost
 
@@ -23,9 +37,9 @@ Masaüstündeki **Manager** simgesinden veya Start menüsünden açılır. CoreB
 
 ## 1.5.5 kurulumu ve USB güncellemesi
 
-**İlk kurulum** için `Freslest_OS_1.5.5_Windows_Installer.zip` arşivini bilgisayarda çıkar ve **Freslest Installer.exe** dosyasını aç. Tam kurulum dahili dosya sistemini yeniden yazar. Önce dosyalarını ve oyun kayıtlarını yedekle. Ekranı, [GPIO bağlantılarını](docs/INSTALLER_GPIO_TR.md) ve COM portunu kontrol et.
+**İlk kurulum** için [Freslest.Installer.exe](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) dosyasını indir ve aç. Tam kurulum dahili dosya sistemini yeniden yazar. Önce dosyalarını ve oyun kayıtlarını yedekle. Ekranı, [GPIO bağlantılarını](docs/INSTALLER_GPIO_TR.md) ve COM portunu kontrol et.
 
-**Mevcut A/B v2 kurulumunda** aşağıdaki uygun ZIP’i açmadan FAT16/FAT32 USB belleğin ana dizinine kopyala. **USB Update** menüsünde dosyayı seçip onayla. Kart yeniden açılana kadar gücü kesme.
+**Mevcut A/B v2 kurulumunda** [USB güncelleme paketini](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) indir ve dış arşivi bilgisayarda çıkar. Aşağıdaki uygun iç ZIP’i açmadan FAT16/FAT32 USB belleğin ana dizinine kopyala. **USB Update** menüsünde dosyayı seçip onayla. Kart yeniden açılana kadar gücü kesme.
 
 | Ekran | Çözünürlük | OS 1.5.5 | Doom 6.11 |
 | --- | --- | --- | --- |
@@ -53,3 +67,11 @@ SD modülü reset sırasında GPIO46’yı yüksek tutarsa ESP32-S3 ROM yükleme
 ## Derleme
 
 ESP-IDF **5.4.4** ortamında üç ekran profilinin OS dosyalarını yerel olarak hazırlamak için `python tools/local_firmware_release.py` çalıştır. [Derleme, adresler ve Release denetimleri](docs/LOCAL_FIRMWARE_TR.md) tam kurulumdan farklıdır. Tam kurucu için `python tools/build_lcd_profiles.py` ile OS ve Doom imajlarını yerelde hazırla. Windows x64 ortamında `python build_windows.py` ile kurucuyu ve Viewer uygulamasını paketle. GitHub Actions firmware derlemez.
+
+## Uygulama geliştir ve katkıda bulun
+
+- [Freslest Package Manager (FPM)](https://github.com/yunusaay211-create/freslest-package-manager-fpm) — ayrı paketleme projesi; desteklenen biçimler ve sınırlamalar için kendi belgelerine bak.
+- [Fres3Party](fres3party) — uygulama dağıtım altyapısı.
+- [GitHub Issues](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues) — sürüm, kart, ekran profili, hata adımları ve ilgili günlüklerle hata veya öneri bildir.
+
+Proje lisansı ve üçüncü taraf bileşenlerinin koşulları inceleme aşamasındadır. [Üçüncü taraf kaynaklar](THIRD_PARTY.md).
