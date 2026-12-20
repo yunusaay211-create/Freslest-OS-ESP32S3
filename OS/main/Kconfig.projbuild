@@ -1,0 +1,30 @@
+menu "Freslest FreStore"
+config FRESLEST_STORE_ORIGIN
+    string "HTTPS origin, without a path or trailing slash"
+    default ""
+    help
+        Use a certificate that chains to the ESP-IDF root bundle.
+        FreStore can also add a personal HTTPS server from its Server menu.
+
+config FRESLEST_STORE_PUBLIC_KEY
+    string "Publisher ECDSA P-256 public key (base64 DER)"
+    default ""
+    help
+        Use the public key printed by FreStore keygen.
+        Never include the private key in firmware.
+endmenu
+
+config FRESLEST_COREBOOST
+    bool "Start Freslest CoreBoost"
+    default y
+    help
+        Disable for a matched on-board comparison with the standard scheduler policy.
+
+menu "Fres3Party public distribution"
+config FRES3PARTY_ORIGIN
+    string "HTTPS origin of the deployed public catalog"
+    default ""
+config FRES3PARTY_PUBLIC_KEY
+    string "Pinned catalog ECDSA P-256 public key (base64 DER)"
+    default ""
+endmenu

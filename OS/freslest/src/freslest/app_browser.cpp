@@ -14,6 +14,7 @@
 #include "text_entry.h"
 #include <algorithm>
 #include <cstring>
+#include "ui_canvas.h"
 namespace {
 enum View { Home, Page, Help };
 View view = Home;
@@ -27,7 +28,9 @@ char address[web_lite::URL] = "https://", history[8][web_lite::URL]{};
 unsigned historyCount = 0;
 const char *urls[] = {"https://www.google.com/", "https://www.youtube.com/",
                       "https://chatgpt.com/"};
-int visibleLines() { return (tft.height() - 116) / 13; }
+int pageY(){return uiCanvasCompact()?60:76;}
+int lineHeight(){return uiCanvasCompact()?11:13;}
+int visibleLines(){return (tft.height()-46-pageY())/lineHeight();}
 void release() {
   if (pageSlot >= 0)
     nativeBrowserRelease(pageSlot);
@@ -36,23 +39,14 @@ void release() {
 }
 void footer() { drawFooter("UP/DOWN Scroll L/R Link", "BACK Browser"); }
 void toolbar() {
-  tft.fillRect(0, 44, 480, 28, TH().panel);
-  const char *labels[] = {"< History", "Home", "Address", "Reload", "Info"};
-  tft.setTextSize(1);
-  for (int i = 0; i < 5; i++) {
-    tft.drawRect(20 + i * 88, 47, 84, 21, TH().dim);
-    tft.setTextColor(TH().text, TH().panel);
-    tft.setCursor(25 + i * 88, 54);
-    tft.print(labels[i]);
-  }
+  const char *labels[] = {"History", "Home", "Address", "Reload", "Info"};
+  for(int i=0;i<5;++i)
+    fmui::button(uiBox(20+i*88,47,84,21),labels[i],i==2);
 }
 void notice(const char *s) {
-  int y = tft.height() - 41;
-  tft.fillRect(12, y - 3, 456, 17, TH().bg);
-  tft.setTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  tft.setCursor(18, y);
-  tft.printf("%.73s", s);
+  int y=tft.height()-45;
+  tft.fillRect(8,y,tft.width()-16,20,TH().bg);
+  fmui::label({12,y,tft.width()-24,20},s,TH().dim,TH().bg);
 }
 void drawHome() {
   tft.fillScreen(TH().bg);
@@ -65,15 +59,9 @@ void drawHome() {
                           "Open address",
                           "Wi-Fi settings",
                           "Browser capabilities"};
-  tft.setTextSize(1);
-  for (int i = 0; i < 6; i++) {
-    int y = 60 + 34 * i;
-    tft.fillRoundRect(20, y, 440, 30, 5, i == row ? TH().selbg : TH().panel);
-    tft.setTextColor(TH().text, i == row ? TH().selbg : TH().panel);
-    tft.setCursor(32, y + 10);
-    tft.print(labels[i]);
-  }
-  notice("Runs on ESP32. HTML/text, links, GET forms, JPEG. No PC required.");
+  for (int i=0;i<6;++i)
+    fmui::row(uiBox(20,60+i*34,440,30),labels[i],i==row);
+  notice("HTML, links, GET forms and JPEG on ESP32.");
 }
 void drawHelp() {
   tft.fillScreen(TH().bg);
@@ -81,31 +69,22 @@ void drawHelp() {
   clearBody();
   drawFooter("OK / BACK Return", "No external PC");
   const char *lines[] = {
-      "The ESP32 downloads pages directly using Wi-Fi.",
-      "HTTP and verified HTTPS, HTML text, links, GET forms,",
-      "and JPEG images are supported. No server setup is needed.",
-      "",
-      "CSS layouts and JavaScript are not executed.",
-      "YouTube video, MP4/H.264 and the full ChatGPT web app",
-      "cannot run in this browser. Their links may show text",
-      "or a request to use a full browser.",
-      "",
-      "UP/DOWN scroll. LEFT/RIGHT selects a link. OK opens it.",
-      "Mouse clicks links. Form fields use the screen keyboard.",
-      "HTTPS needs valid time: Wi-Fi sets it through NTP."};
-  tft.setTextSize(1);
-  tft.setTextColor(TH().text, TH().bg);
-  for (unsigned i = 0; i < sizeof(lines) / sizeof(*lines); i++) {
-    tft.setCursor(18, 60 + i * 17);
-    tft.print(lines[i]);
-  }
+      "ESP32-S3   /   HTTP and verified HTTPS",
+      "HTML text, links, GET forms and JPEG images.",
+      "No PC or extra server is required.",
+      "CSS and JavaScript are unavailable.",
+      "Video and full web apps need another browser.",
+      "Use Wi-Fi with NTP for HTTPS.",
+      "UP/DOWN scrolls. LEFT/RIGHT selects a link.",
+      "OK or a mouse click opens the link.",
+      "Use the screen keyboard to fill in forms."};
+  for(unsigned i=0;i<sizeof(lines)/sizeof(*lines);++i)
+    fmui::mono(uiBox(18,55+i*25,444,21),lines[i],i?TH().text:TH().accent,TH().bg);
 }
-bool jpegOutput(int16_t x, int16_t y, uint16_t w, uint16_t h,
-                uint16_t *pixels) {
-  if (x < 18 || y < 76 || x + w > 462 || y + h > tft.height() - 48)
-    return false;
-  tft.pushImage(x, y, w, h, pixels);
-  return true;
+bool jpegOutput(int16_t x,int16_t y,uint16_t w,uint16_t h,uint16_t*pixels){
+  int left=uiCanvasCompact()?12:18,top=uiCanvasCompact()?60:76;
+  if(x<left||y<top||x+w>tft.width()-left||y+h>tft.height()-48)return false;
+  tft.pushImage(x,y,w,h,pixels);return true;
 }
 void drawPage() {
   tft.fillScreen(TH().bg);
@@ -113,7 +92,7 @@ void drawPage() {
   clearBody();
   toolbar();
   footer();
-  tft.setTextSize(1);
+
   if (!page) {
     notice(nativeBrowserStatus().message);
     return;
@@ -125,16 +104,11 @@ void drawPage() {
     TJpgDec.setCallback(jpegOutput);
     if (TJpgDec.getJpgSize(&w, &h, page->jpeg, page->jpegLength) == JDR_OK &&
         w && h) {
-      unsigned scale = 1;
-      while (scale < 8 &&
-             ((w + scale - 1) / scale > 444 ||
-              (h + scale - 1) / scale > (unsigned)tft.height() - 124))
-        scale *= 2;
-      if ((w + scale - 1) / scale <= 444 &&
-          (h + scale - 1) / scale <= (unsigned)tft.height() - 124) {
+      unsigned scale=1;int maxW=tft.width()-(uiCanvasCompact()?24:36),maxH=tft.height()-(uiCanvasCompact()?108:124);
+      while(scale<8&&((w+scale-1)/scale>(unsigned)maxW||(h+scale-1)/scale>(unsigned)maxH))scale*=2;
+      if((w+scale-1)/scale<=(unsigned)maxW&&(h+scale-1)/scale<=(unsigned)maxH){
         TJpgDec.setJpgScale(scale);
-        TJpgDec.drawJpg(18 + (444 - (w + scale - 1) / scale) / 2, 76,
-                        page->jpeg, page->jpegLength);
+        TJpgDec.drawJpg((uiCanvasCompact()?12:18)+(maxW-(w+scale-1)/scale)/2,uiCanvasCompact()?60:76,page->jpeg,page->jpegLength);
         TJpgDec.setJpgScale(1);
       } else
         imageError = "JPEG dimensions are too large for the display.";
@@ -144,26 +118,24 @@ void drawPage() {
     int count = visibleLines();
     for (int i = 0; i < count && top + i < page->document.lineCount; i++) {
       auto &line = page->document.lines[top + i];
-      int y = 77 + i * 13;
-      bool focused = line.link >= 0 && line.link == selected;
-      if (focused)
-        tft.fillRect(16, y - 2, 448, 13, TH().selbg);
-      tft.setTextColor(line.link >= 0 ? TH().accent : TH().text,
-                       focused ? TH().selbg : TH().bg);
-      tft.setCursor(18, y);
-      if (line.link >= 0 &&
-          page->document.links[line.link].kind == web_lite::Field) {
-        auto &f = page->document.fields[page->document.links[line.link].index];
-        tft.printf("[%.30s] %.35s", f.name, f.secret ? "***" : f.value);
-      } else
-        tft.print(line.text);
+      int y=pageY()+i*lineHeight(),x=uiCanvasX(18);
+      bool focused=line.link>=0 && line.link==selected;
+      uint16_t bg=focused?TH().selbg:TH().bg;
+      if(focused)tft.fillRect(x-2,y,tft.width()-2*x+4,lineHeight(),bg);
+      const char *content=line.text;
+      char form[72];
+      if(line.link>=0 && page->document.links[line.link].kind==web_lite::Field){
+        auto &f=page->document.fields[page->document.links[line.link].index];
+        snprintf(form,sizeof(form),"[%.30s] %.35s",f.name,f.secret?"***":f.value);
+        content=form;
+      }
+      fmui::mono({x,y,tft.width()-2*x,lineHeight()},content,line.link>=0?TH().accent:TH().text,bg);
     }
-    if (page->document.lineCount == 1 && !page->document.lines[0].text[0]) {
-      tft.setCursor(18, 98);
-      tft.printf("%.72s", page->message);
-      if (strlen(page->message) > 72) {
-        tft.setCursor(18, 116);
-        tft.printf("%.47s", page->message + 72);
+    if(page->document.lineCount==1 && !page->document.lines[0].text[0]){
+      const char *msg=page->message;
+      for(int i=0;i<3 && *msg;++i){
+        fmui::mono({12,pageY()+12+i*13,tft.width()-24,13},msg,TH().text,TH().bg);
+        msg+=uiPrefix(msg,(tft.width()-24)/6);
       }
     }
   }
@@ -323,8 +295,8 @@ void browserLoop(uint32_t) {
       changed = true;
     }
     bool choose = bOk.pressed();
-    if (usbInputHit(20, 60, 440, 204)) {
-      row = (usbPointer.y - 60) / 34;
+    if (uiCanvasHit(20, 60, 440, 204)) {
+      row = (uiCanvasPointerY() - 60) / 34;
       choose = true;
     }
     if (changed)
@@ -361,7 +333,7 @@ void browserLoop(uint32_t) {
       notice(status.message);
   }
   for (int i = 0; i < 5; i++)
-    if (usbInputHit(20 + i * 88, 47, 84, 21)) {
+    if (uiCanvasHit(20 + i * 88, 47, 84, 21)) {
       if (i == 0)
         back();
       if (i == 1)
@@ -397,8 +369,8 @@ void browserLoop(uint32_t) {
     moveLink(-1);
   if (bRight.pressed())
     moveLink(1);
-  if (usbInputHit(16, 75, 448, visibleLines() * 13)) {
-    int line = top + (usbPointer.y - 75) / 13;
+  if (usbInputHit(uiCanvasX(16),pageY(),uiCanvasX(448),visibleLines()*lineHeight())) {
+    int line = top + (usbPointer.y-pageY())/lineHeight();
     if (line < page->document.lineCount) {
       selected = page->document.lines[line].link;
       follow(selected);

@@ -11,3 +11,6 @@ bool freslestRecoveryRequested();
 void freslestRecoveryRun(const char *error = nullptr);
 void freslestSafetyTick(uint32_t now, bool healthy);
 void freslestIdleUpdate(uint32_t now);
+
+bool freslestPowerCanStop();
+bool freslestPowerExecute(bool sleep,bool resetPending=false);

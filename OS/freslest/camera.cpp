@@ -1,8 +1,10 @@
 #include <WiFi.h>
 #include <TJpg_Decoder.h>
+#include <esp_heap_caps.h>
 #include "gfx.h"
 #include "src/freslest/apps.h"
 #include "input.h"
+#include "src/freslest/fmui_controls.h"
 // ================= WIFI =================
 static const char* ssid = "FRESLEST_CAM";
 static const char* password = "12345678";
@@ -12,26 +14,18 @@ static const uint16_t CAM_PORT = 80;
 static WiFiClient client;
 
 // ================= BUFFER =================
-static uint8_t jpgBuf[60000];
+static constexpr size_t JpegCapacity = 60000;
+static uint8_t *jpgBuf = nullptr;
 
 // ================= DRAW =================
 static int drawX = 0;
 static int drawY = 0;
 
 static int ledLevel = 0; // 0-255
-bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t* bitmap)
-{
-  static bool centered = false;
-
-  if (!centered)
-  {
-    drawX = (480 - w) / 2;
-    drawY = (320 - h) / 2;
-    centered = true;
-  }
-
-  tft.pushImage(drawX + x, drawY + y, w, h, bitmap);
-  return true;
+bool tft_output(int16_t x,int16_t y,uint16_t w,uint16_t h,uint16_t* bitmap){
+  // TJpgDec already supplies coordinates including the drawJpg origin.
+  if(x<0||y<0||x+w>tft.width()||y+h>tft.height()-25)return false;
+  tft.pushImage(x,y,w,h,bitmap);return true;
 }
 
 // ================= STATE =================
@@ -58,23 +52,21 @@ static bool uiDrawn = false;
 // ================= UI =================
 static void cameraDrawStatus(const char* line1, const char* line2 = nullptr)
 {
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setCursor(10, 10);
-  tft.print(line1);
-  if (line2)
-  {
-    tft.setCursor(10, 30);
-    tft.print(line2);
-  }
+  int w=tft.width(),y=tft.height()/2-49;
+  tft.fillScreen(TH().bg);
+  fmui::panel({12,y,w-24,98},TH().panel);
+  fmui::symbol(26,y+10,fmui::Camera,TH().accent,TH().panel);
+  fmui::label({58,y+8,w-84,28},"Wi-Fi Camera",TH().accent,TH().panel);
+  fmui::label({26,y+40,w-52,22},line1,TH().text,TH().panel);
+  if(line2)fmui::label({26,y+65,w-52,22},line2,TH().dim,TH().panel);
 }
 
 static void cameraDrawBar()
 {
-  tft.fillRect(0, 295, 480, 25, TFT_DARKGREY);
-  tft.setTextColor(TFT_WHITE, TFT_DARKGREY);
-  tft.setCursor(10, 300);
-  tft.print("WIFI CAMERA");
+  int y=tft.height()-25,w=tft.width();
+  tft.fillRect(0,y,w,25,TH().panel);
+  fmui::label({12,y,w-94,25},"Wi-Fi Camera",TH().text,TH().panel);
+  fmui::label({w-82,y,70,25},"BACK",TH().accent,TH().panel,fmui::Right);
 }
 
 // ================= RESET HELPERS =================
@@ -94,6 +86,7 @@ static void cameraRestartTcp()
 }
 void cameraExit()
 {
+  if (!jpgBuf) return;
   Serial.println("📴 CAMERA FULL EXIT");
 
   // 🔌 TCP kapat
@@ -110,7 +103,8 @@ void cameraExit()
   jpgRead = 0;
 
   // 🧼 buffer temizle
-  memset(jpgBuf, 0, sizeof(jpgBuf));
+  heap_caps_free(jpgBuf);
+  jpgBuf = nullptr;
 
   // 🎥 decoder reset (opsiyonel ama iyi)
   TJpgDec.setCallback(nullptr);
@@ -124,6 +118,14 @@ void cameraExit()
 // ================= ENTER =================
 void cameraEnter()
 {
+  if (jpgBuf) cameraExit();
+  jpgBuf = static_cast<uint8_t *>(heap_caps_malloc(JpegCapacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!jpgBuf) {
+    cameraDrawStatus("Camera needs free PSRAM.");
+    return;
+  }
+  cameraResetFrameRead();
+  uiDrawn = false;
   Serial.begin(115200);
 
   WiFi.mode(WIFI_STA);
@@ -137,9 +139,24 @@ void cameraEnter()
   camState = CAM_WIFI_CONNECTING;
 }
 
+static bool cameraDecodeFrame(){
+  uint16_t w=0,h=0;
+  if(TJpgDec.getJpgSize(&w,&h,jpgBuf,frameLen)!=JDR_OK||!w||!h)return false;
+  unsigned scale=1;
+  while(scale<8&&((w+scale-1)/scale>(unsigned)tft.width()||(h+scale-1)/scale>(unsigned)tft.height()-25))scale*=2;
+  unsigned sw=(w+scale-1)/scale,sh=(h+scale-1)/scale;
+  if(sw>(unsigned)tft.width()||sh>(unsigned)tft.height()-25)return false;
+  drawX=(tft.width()-sw)/2;drawY=(tft.height()-25-sh)/2;
+  tft.fillRect(0,0,tft.width(),tft.height()-25,TFT_BLACK);
+  TJpgDec.setJpgScale(scale);tft.startWrite();
+  TJpgDec.drawJpg(drawX,drawY,jpgBuf,frameLen);
+  tft.endWrite();TJpgDec.setJpgScale(1);return true;
+}
+
 // ================= LOOP =================
 void cameraLoop(uint32_t now)
 {
+  if (!jpgBuf) return;
   static uint32_t lastDebug = 0;
   // 🔆 LED KONTROL (gönderilecek)
   if (bUp.pressed())
@@ -264,7 +281,7 @@ void cameraLoop(uint32_t now)
       Serial.print("📦 FRAME LEN: ");
       Serial.println(frameLen);
 
-      if (frameLen < 1000 || frameLen > sizeof(jpgBuf))
+      if (frameLen < 1000 || frameLen > JpegCapacity)
       {
         Serial.print("❌ BAD LEN: ");
         Serial.println(frameLen);
@@ -319,9 +336,7 @@ void cameraLoop(uint32_t now)
 
       Serial.println("🎥 FRAME COMPLETE");
 
-      tft.startWrite();
-      TJpgDec.drawJpg(drawX, drawY, jpgBuf, frameLen);
-      tft.endWrite();
+      cameraDecodeFrame();
 
       cameraDrawBar();
 

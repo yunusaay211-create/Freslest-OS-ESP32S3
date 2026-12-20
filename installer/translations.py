@@ -1,10 +1,37 @@
 """Installer interface messages in Turkish and English."""
+from release_version import OS_VERSION
+
 LANGUAGES = {'tr': 'Türkçe', 'en': 'English'}
 MESSAGES = {
+    'sd_button': ('SD karta ses yükle','Install SD sounds'),
+    'sd_heading': ('SD KART SESLERİ','SD CARD SOUNDS'),
+    'sd_help': ('DFPlayer’ın SD kartını kart okuyucu ile bilgisayara bağla ve kartın sürücüsünü seç. ESP32 COM bağlantısı gerekmez.','Connect the DFPlayer SD card to your computer with a card reader and select its drive. No ESP32 COM connection is needed.'),
+    'sd_choose': ('SD sürücüsünü seç','Choose SD drive'),
+    'sd_contents': ('112 dosya: Doom müzikleri (0001–0104) ve 8 OS sesi (0105–0112). Dosyalar MP3 klasörüne yüklenir ve doğrulanır.','112 files: Doom music (0001–0104) and 8 OS sounds (0105–0112). Files are installed in the MP3 folder and verified.'),
+    'sd_notice': ('Kart FAT/FAT32 olmalı. Biçimlendirme yapılmaz. Yalnız MP3/0001.mp3–0112.mp3 dosyaları güncellenir; diğer dosyalar korunur.','Use a FAT/FAT32 card. The card is not formatted. Only MP3/0001.mp3–0112.mp3 are updated; other files are preserved.'),
+    'sd_confirm': ('Sesler bu sürücüye yüklensin mi?\n{path}\n\nMP3 klasöründeki aynı numaralı 112 dosyanın üzerine yazılabilir.','Install sounds to this drive?\n{path}\n\nThe 112 matching numbered files in MP3 may be overwritten.'),
+    'sd_copying': ('SESLER KOPYALANIYOR VE DOĞRULANIYOR','COPYING AND VERIFYING SOUNDS'),
+    'sd_complete': ('{verified} ses doğrulandı; {copied} dosya kopyalandı.','Verified {verified} sounds; copied {copied} files.'),
+    'sd_success': ('SD SESLERİ HAZIR','SD SOUNDS READY'),
+    'sd_failure': ('SD SES YÜKLEMESİ TAMAMLANAMADI','SD SOUND INSTALLATION INCOMPLETE'),
+    'sd_next': ('Kartı Windows’tan güvenle çıkar, cihaz kapalıyken DFPlayer’a tak. Ardından OS’de Settings → Sound üzerinden ses testini çalıştır.','Safely eject the card in Windows, insert it into DFPlayer with the device powered off, then run the sound test in OS Settings → Sound.'),
+    'sd_retry_help': ('Kart bağlantısını ve boş alanı kontrol edip yeniden dene. Tamamlanan dosyalar yeniden kopyalanmadan doğrulanır.','Check the card connection and free space, then retry. Completed files will be verified without being copied again.'),
+    'sd_busy': ('Sesler kopyalanırken kartı çıkarma. İşlemin bitmesini bekle.','Do not remove the card while sounds are being copied. Wait for completion.'),
     'welcome': ('Tek tıklamalı Windows yükleyicisine hoş geldin. ESP-IDF veya Python kurman gerekmiyor.',
                 'Welcome to the one-click Windows installer. No ESP-IDF or Python installation is required.'),
-    'steps': ('• Adım 1: Başlangıç\n• Adım 2: COM portunu seç\n• Adım 3: Firmware yükle',
-              '• Step 1: Welcome\n• Step 2: Select a COM port\n• Step 3: Install firmware'),
+    'steps': ('• Adım 1: Ekranlar\n• Adım 2: COM portunu seç\n• Adım 3: Firmware yükle',
+              '• Step 1: Displays\n• Step 2: Select a COM port\n• Step 3: Install firmware'),
+    'displays_heading': ('1 / 3   EKRANLAR', '1 / 3   DISPLAYS'),
+    'display_help': ('Cihazının LCD veya VGA profilini seç. OS ve Doom için seçilen firmware yüklenir.',
+                     'Select your LCD or VGA profile. Matching OS and Doom firmware will be installed.'),
+    'display_hint': ('LCD: ILI9488 480×320, ILI9341 320×240; pinler aynıdır.\nVGA: 25.175 MHz, 640×480 / 59.94 Hz; 800×525 toplam zamanlama.\nVGA profilinde LCD geri dönüşü ILI9341’dir. LCD kurtarma: BACK basılıyken RESET yap.',
+                     'LCD: ILI9488 480×320, ILI9341 320×240; same pins.\nVGA: 25.175 MHz, 640×480 / 59.94 Hz; 800×525 total timing.\nVGA uses ILI9341 as LCD fallback. LCD recovery: hold BACK and press RESET.'),
+    'missing_display': ('{display} firmware paketi eksik. Bu ekran için derlenmiş kurulum paketini kullan.',
+                        'Firmware package missing for {display}. Use an installer built with this display profile.'),
+    'wrong_version': ('Derlenen Freslest OS surumu {version} olmali.',
+                      'The bundled Freslest OS must be version {version}.'),
+    'wrong_display': ('{name}, seçilen {display} ekranına uygun değil. Yükleme durduruldu.',
+                      '{name} does not match the selected {display} display. Installation stopped.'),
     'backup': ('Not: Kurulum başlangıç LittleFS içeriğini değiştirir. Mevcut dosyalarını yedekle.',
                'Note: Installation replaces the initial LittleFS contents. Back up your existing files.'),
     'continue': ('Devam et  →', 'Continue  →'),
@@ -22,8 +49,8 @@ MESSAGES = {
     'invalid_port': ('Geçerli bir Windows COM portu seç (örnek: COM7).',
                      'Select a valid Windows COM port (for example, COM7).'),
     'confirm_title': ('Kurulum onayı', 'Confirm installation'),
-    'confirm': ('{port} portuna Freslest 1.0 yüklensin mi?\n\nOS/Doom/WAD/LittleFS üzerine yazılacaktır. Mevcut dosyalarını yedeklediğine emin ol.',
-                'Install Freslest 1.0 on {port}?\n\nOS/Doom/WAD/LittleFS will be overwritten. Make sure you have backed up your files.'),
+    'confirm': ('{port} portuna Freslest {version} yüklensin mi?\nEkran: {display}\n\nOS/Doom/WAD/LittleFS üzerine yazılacaktır. Mevcut dosyalarını yedeklediğine emin ol.',
+                'Install Freslest {version} on {port}?\nDisplay: {display}\n\nOS/Doom/WAD/LittleFS will be overwritten. Make sure you have backed up your files.'),
     'flash_heading': ('3 / 3   FIRMWARE YÜKLENİYOR', '3 / 3   INSTALLING FIRMWARE'),
     'close': ('Kapat', 'Close'),
     'verified': ('Doğrulandı: {name}\n', 'Verified: {name}\n'),
@@ -33,7 +60,7 @@ MESSAGES = {
     'error_prefix': ('HATA: ', 'ERROR: '),
     'success_heading': ('KURULUM TAMAMLANDI', 'INSTALLATION COMPLETE'),
     'failure_heading': ('KURULUM BAŞARISIZ', 'INSTALLATION FAILED'),
-    'success_summary': ('Freslest OS 1.0 cihazına yüklendi.', 'Freslest OS 1.0 has been installed on your device.'),
+    'success_summary': ('Freslest OS {version} cihazına yüklendi.', 'Freslest OS {version} has been installed on your device.'),
     'failure_summary': ('Cihaza bağlantı veya yükleme sırasında bir hata oluştu.', 'A connection or installation error occurred.'),
     'success_next': ('Kart açıldıktan sonra Freslest USB Viewer.exe ile ekranını görüntüleyebilir ve kontrol edebilirsin.',
                      'After the board starts, open Freslest USB Viewer.exe to view and control its screen.'),
@@ -52,4 +79,4 @@ MESSAGES = {
 
 
 def translate(key, language='tr', **values):
-    return MESSAGES[key][1 if language == 'en' else 0].format(**values)
+    return MESSAGES[key][1 if language == 'en' else 0].format(version=OS_VERSION, **values)

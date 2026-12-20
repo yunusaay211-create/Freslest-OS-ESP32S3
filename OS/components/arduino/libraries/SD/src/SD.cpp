@@ -26,7 +26,7 @@ SDFS::~SDFS() {
   end();
 }
 
-bool SDFS::begin(uint8_t ssPin, SPIClass &spi, uint32_t frequency, const char *mountpoint, uint8_t max_files, bool format_if_empty) {
+bool SDFS::begin(uint8_t ssPin, SPIClass &spi, uint32_t frequency, const char *mountpoint, uint8_t max_files, bool format_if_empty, bool open_drain_cs) {
   if (_pdrv != 0xFF) {
     return true;
   }
@@ -35,7 +35,7 @@ bool SDFS::begin(uint8_t ssPin, SPIClass &spi, uint32_t frequency, const char *m
     return false;
   }
 
-  _pdrv = sdcard_init(ssPin, &spi, frequency);
+  _pdrv = sdcard_init(ssPin, &spi, frequency, open_drain_cs);
   if (_pdrv == 0xFF) {
     return false;
   }
@@ -126,6 +126,7 @@ uint64_t SDFS::usedBytes() {
 bool SDFS::readRAW(uint8_t *buffer, uint32_t sector) {
   return sd_read_raw(_pdrv, buffer, sector);
 }
+bool SDFS::readCID(uint8_t (&cid)[16]) { return sd_read_cid(_pdrv,cid); }
 
 bool SDFS::writeRAW(uint8_t *buffer, uint32_t sector) {
   return sd_write_raw(_pdrv, buffer, sector);

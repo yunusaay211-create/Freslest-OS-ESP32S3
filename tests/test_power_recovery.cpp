@@ -4,7 +4,7 @@ void resetGlobals(bool erase=true){
  if(erase)nv.clear();handles.clear();logger=defaultLogger;record={};logRing={};storeOk=false;healthyBoot=false;inRecovery=false;stable=false;stableAt=0;
  idle.begin(0);fakeNow=100;resetReason=ESP_RST_POWERON;pinLevels.clear();script.clear();scriptAt=0;onPoll={};drawn.clear();
  radioCalls=restarts=sleeps=settingsWrites=otaSelects=rtcDeinits=0;wifiEnabled=btEnabled=true;
- nvsOk=commitOk=available=correctProject=hashOk=verifyOk=storageSleepOk=true;portalActive=browserBusy=deviceRole=false;
+ nvsOk=commitOk=available=correctProject=hashOk=verifyOk=storageSleepOk=true;portalActive=browserBusy=deviceRole=storeBusy=false;
  running={0x100000,0x1b0000,16};previousPart={0x2b0000,0x1b0000,17};previousState=ESP_OTA_IMG_VALID;
  wakeResult=btStopResult=wifiStopResult=selectResult=otaStateResult=ESP_OK;btHost=btController=0;ble={};disk={};app=APP_MENU;lastHid=0;
  for(Button*b:{&bUp,&bDown,&bLeft,&bRight,&bOk,&bBack,&bFire}){b->stable=HIGH;b->lastRead=HIGH;b->pressedEdge=false;}
@@ -61,13 +61,14 @@ void sleepTests(){
  resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);
  fakeNow=299999;freslestIdleUpdate(fakeNow);assert(!sleeps);
  fakeNow=300000;try{freslestIdleUpdate(fakeNow);assert(false);}catch(Slept&){}
- assert(sleeps==1&&wakeMask==((1ULL<<BTN_OK)|(1ULL<<BTN_BACK))&&wakeMode==ESP_EXT1_WAKEUP_ANY_LOW&&!record.policy.armed);
+ assert(sleeps==1&&wakeMask==((1ULL<<BTN_OK)|(1ULL<<BTN_BACK))&&wakeMode==ESP_EXT1_WAKEUP_ANY_LOW&&nv.at("fl_safe/clean").at(0)==1);
  for(int a:{APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_NOTE,APP_PAINT,APP_CAMERA}){
   resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);app=a;fakeNow=300000;freslestIdleUpdate(fakeNow);assert(!sleeps&&idle.last==fakeNow);
  }
- for(int blocker=0;blocker<4;++blocker){resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;
+ for(int blocker=0;blocker<5;++blocker){resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;
   if(blocker==0)disk.state=UsbStorageState::Ready;if(blocker==1)browserBusy=true;if(blocker==2)portalActive=true;
   if(blocker==3)deviceRole=true;
+  if(blocker==4)storeBusy=true;
   freslestIdleUpdate(fakeNow);assert(!sleeps);
  }
  resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;bOk.stable=LOW;freslestIdleUpdate(fakeNow);assert(!sleeps);
@@ -81,4 +82,15 @@ void sleepTests(){
  fakeNow++;try{freslestIdleUpdate(fakeNow);assert(false);}catch(Slept&){}
  puts("PASS sleep: exact 300000 ms inactivity, button/HID activity, USB/update/editor/portal/browser/disk blockers, RTC ANY_LOW wake, clean exit marker, failed wake setup stays awake, both radio stacks stop, millis wraparound.");
 }
-int main(){bootTests();recoveryTests();validationTests();sleepTests();}
+void manualPowerTests(){
+ resetGlobals();freslestSafetyBegin();healthyBoot=true;
+ gpioInitResult=ESP_FAIL;assert(!freslestPowerExecute(true)&&!sleeps&&!radioCalls);gpioInitResult=ESP_OK;
+ terminalActive=true;assert(!freslestPowerExecute(false));terminalActive=false;
+ settingsOk=false;assert(!freslestPowerExecute(true));assert(!restarts&&!sleeps&&!radioCalls);settingsOk=true;
+ try{freslestPowerExecute(false);assert(false);}catch(Restart&){}
+ assert(restarts==1 && !sleeps);
+ resetGlobals();freslestSafetyBegin();healthyBoot=true;
+ try{freslestPowerExecute(false,true);assert(false);}catch(Restart&){}
+ assert(restarts==1 && !settingsWrites);
+}
+int main(){bootTests();recoveryTests();validationTests();sleepTests();manualPowerTests();}

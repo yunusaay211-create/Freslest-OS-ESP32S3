@@ -35,10 +35,10 @@ typedef struct {
 } Button;
 
 static Button buttons[] = {
-    {BTN_UP, &key_up, 0, 0, 0, 0}, {BTN_DOWN, &key_down, 0, 0, 0, 0},
-    {BTN_LEFT, &key_left, 0, 0, 0, 0}, {BTN_RIGHT, &key_right, 0, 0, 0, 0},
-    {BTN_OK, &key_use, 0, 0, 0, 0}, {BTN_BACK, &key_escape, 0, 0, 0, 0},
-    {BTN_FIRE, &key_fire, 0, 0, 0, 0}
+    {0, &key_up, 0, 0, 0, 0}, {0, &key_down, 0, 0, 0, 0},
+    {0, &key_left, 0, 0, 0, 0}, {0, &key_right, 0, 0, 0, 0},
+    {0, &key_use, 0, 0, 0, 0}, {0, &key_escape, 0, 0, 0, 0},
+    {0, &key_fire, 0, 0, 0, 0}
 };
 #define BUTTON_COUNT (sizeof(buttons) / sizeof(buttons[0]))
 #define OK_INDEX 4
@@ -154,7 +154,10 @@ static void repair_released_keys(int64_t now)
 void gamepadInit(void)
 {
     uint64_t mask = 0;
-    for (unsigned i = 0; i < BUTTON_COUNT; ++i) mask |= 1ULL << buttons[i].pin;
+    for (unsigned i = 0; i < BUTTON_COUNT; ++i) {
+        buttons[i].pin=fl_board()->gpio[FP_UP+i];
+        mask |= 1ULL << buttons[i].pin;
+    }
     gpio_config_t cfg = {
         .pin_bit_mask = mask, .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,

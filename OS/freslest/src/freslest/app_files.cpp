@@ -7,119 +7,233 @@
 #include "apps.h"
 #include "storage_init.h"
 #include <LittleFS.h>
+#include "frestore.h"
+#include "party_storage.h"
+#include "fpm_panel.h"
+#include "party_link.h"
+#include <esp_attr.h>
+#include "coreboost.h"
 #endif
+#include "desktop.h"
+#include "flash_capacity.h"
 #include "file_browser.h"
 #include "usb_storage.h"
 #include <algorithm>
+#include <atomic>
+#include <new>
 #include <cstring>
+#include "ui_canvas.h"
 #ifndef FRESLEST_INTERNAL_ROOT
 #define FRESLEST_INTERNAL_ROOT "/littlefs"
 #endif
 namespace {
+// Directory entries and the two-page read-ahead cache never feed DMA.
+#ifndef FRESLEST_FILES_HOST_TEST
+alignas(FileBrowser) EXT_RAM_BSS_ATTR unsigned char browserMemory[sizeof(FileBrowser)];
+FileBrowser &browser = *new (browserMemory) FileBrowser;
+#else
 FileBrowser browser;
-enum View { DISKS, LIST, ACTIONS, DETAILS, TEXT, DELETE_CONFIRM, ERROR_VIEW };
+#endif
+enum View { DISKS, LIST, ACTIONS, DETAILS, TEXT, DELETE_CONFIRM, ERROR_VIEW, APPLICATION };
 View view = DISKS;
 unsigned selected = 0, top = 0, action = 0, page = 0;
 bool confirmDelete = false, more = false, ready = false;
-bool onUsb=false;
+bool onUsb=false,onSd=false,sdPresent=false;
+uint64_t sdIdentity=0;
+uint32_t sdPollAt=0;
 unsigned disk=0;
 uint32_t diskRevision=0;
 size_t used = 0, total = 0;
 char preview[FileBrowser::TEXT_PAGE + 1], message[96];
 constexpr unsigned ROWS = 6;
-struct UsbAccess {
-  bool held=false,ok=true;
-  explicit UsbAccess(bool needed){if(needed)ok=held=usbStorageLock();}
-  ~UsbAccess(){if(held)usbStorageUnlock();}
-};
-void refresh() {
-  ready = (onUsb?usbStorageInfo().state==UsbStorageState::Ready:freslestStorageEnsure()) && browser.refresh();
-  if (ready&&!onUsb) {
-    total = LittleFS.totalBytes();
-    used = LittleFS.usedBytes();
+constexpr int SidebarX = 12, SidebarW = 128, DesktopListX = 156, ListRight = 464;
+struct StorageAccess {
+  bool usb,sd,ok;
+  StorageAccess(bool useUsb,bool useSd):usb(useUsb),sd(useSd),
+    ok(usb ? usbStorageLock() : !sd || freslestSdAcquire()) {}
+  ~StorageAccess(){
+    if(ok && usb)usbStorageUnlock();
+    if(ok && sd)freslestSdRelease();
   }
-  if (!browser.count())
-    selected = 0;
-  else if (selected >= browser.count())
-    selected = browser.count() - 1;
-  top = selected / ROWS * ROWS;
+};
+enum class Op { Root, Refresh, Parent, Directory, Preview, Remove, NextBatch, PreviousBatch
+#ifndef FRESLEST_FILES_HOST_TEST
+, AppRead, AppInstall
+#endif
+ };
+struct FileRequest {
+  Op op; unsigned index, page; bool usb; uint32_t revision;bool sd;uint64_t identity;
+} request;
+bool pending=false, discard=false, resultOk=false, resultMore=false, mountAvailable=false;
+std::atomic<bool> finished{false};
+size_t resultUsed=0,resultTotal=0;
+void work(void *) {
+  {
+#ifndef FRESLEST_FILES_HOST_TEST
+    if(request.op==Op::AppInstall){
+      fpm::files.status=fpm::install(request.page,fpm::files.image);
+      mountAvailable=resultOk=true;
+    }else
+#endif
+    {
+    StorageAccess access(request.usb,request.sd);
+    mountAvailable=access.ok && (request.usb ? usbStorageInfo().revision==request.revision : request.sd ? freslestSdVerify(request.identity) : freslestStorageEnsure());
+    resultOk=mountAvailable;
+    if(resultOk)switch(request.op){
+    case Op::Root:
+      browser.selectMount(request.usb?usbStorageRoot():request.sd?freslestSdRoot():FRESLEST_INTERNAL_ROOT);
+      resultOk=browser.refresh(); break;
+    case Op::Refresh: resultOk=browser.refresh();break;
+    case Op::NextBatch:case Op::PreviousBatch:resultOk=browser.changeBatch(request.op==Op::NextBatch);break;
+    case Op::Directory: resultOk=browser.openDirectory(request.index);break;
+    case Op::Parent: resultOk=browser.parent();break;
+    case Op::Remove: resultOk=browser.removeEntry(request.index);break;
+#ifndef FRESLEST_FILES_HOST_TEST
+    case Op::AppRead:{
+      char path[FileBrowser::PATH_SIZE+64];
+      resultOk=browser.entryPath(request.index,path,sizeof path) && fpm::files.image.read(path);
+      break;
+    }
+    case Op::AppInstall:break;
+#endif
+    case Op::Preview:
+      if(request.page==0)browser.endPreview();
+      resultOk=browser.textPage(request.index,request.page,preview,sizeof(preview),resultMore);break;
+    }
+    if(resultOk && !request.usb && !request.sd && request.op!=Op::Preview){
+      resultTotal=LittleFS.totalBytes();resultUsed=LittleFS.usedBytes();
+    }
+    }
+  } // The requesting task never owns the worker's filesystem mutex.
+  finished.store(true);
+  vTaskDelete(nullptr);
 }
 void label(int x, int y, const char *text, unsigned size = 1) {
-  tft.setTextSize(size);
-  tft.setCursor(x, y);
-  tft.print(text);
+  int px=uiCanvasX(x),py=uiCanvasY(y);
+  int width=tft.width()-px-8;
+  if(y==274)width=uiCanvasX(140)-px;
+  if(y==278&&view==LIST)width=uiCanvasX(350)-px;
+  if(size>1)fmui::label({px,py,width,16},text,TH().text,TH().bg);
+  else fmui::mono({px,py,width,10},text,TH().dim,TH().bg);
 }
-void button(int x, int y, int w, const char *text, bool active) {
-  uint16_t bg = active ? TH().selbg : TH().panel;
-  tft.fillRoundRect(x, y, w, 28, 6, bg);
-  tft.drawRoundRect(x, y, w, 28, 6, active ? TH().accent : TH().dim);
-  tft.setTextColor(TH().text, bg);
-  label(x + 10, y + 9, text);
+void button(int x,int y,int w,const char *text,bool active) {
+  auto r=uiBox(x,y,w,28);
+  if(w>200)fmui::row(r,uiLabel(text),active);
+  else fmui::button(r,uiLabel(text),active);
+}
+const char *volumeName(unsigned v){return uiLabel(v==0?"Internal":v==1?"USB":"SD Card");}
+bool available(unsigned v){return v==0?true:v==1?usbStorageInfo().state==UsbStorageState::Ready:sdPresent;}
+int tabX(unsigned v){return v==0?12:v==1?204:108;}
+void tabs(){
+    for(unsigned v=0;v<3;++v)if(available(v))button(tabX(v),48,90,volumeName(v),v==disk);
+}
+void drawFolderGrid(){
+    char text[72];
+    tabs();
+    snprintf(text,sizeof(text),"%s %.45s",volumeName(disk),view==LIST?browser.path():"/");label(16,84,text);
+    if(view==DISKS){
+        fmui::label(uiBox(16,115,448,27),uiLabel("Select a storage volume"),TH().text,TH().bg);
+        if(disk==0){
+            const uint32_t bytes=systemFlashBytes();
+            if(bytes)snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
+            else snprintf(text,sizeof(text),"%s",uiLabel("Physical flash: unavailable"));
+            fmui::row(uiBox(16,148,448,34),text,false);
+            const auto files=fres3Volume(0);
+            if(files.mounted)snprintf(text,sizeof(text),uiLabel("Files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
+            else snprintf(text,sizeof(text),"%s",uiLabel("Internal files: unavailable"));
+            fmui::row(uiBox(16,186,448,34),text,false);
+        }
+        return;
+    }
+    if(!browser.count()){label(16,130,uiLabel("This folder is empty"));return;}
+    for(unsigned row=0;row<ROWS && top+row<browser.count();++row){
+        const auto *entry=browser.entry(top+row);int x=12+(row%3)*154,y=109+(row/3)*71;
+        uint16_t bg=selected==top+row?TH().selbg:TH().panel;
+        auto r=uiBox(x,y,146,66);
+        fmui::panel(r,bg);
+        fmui::symbol(r.x+(r.w-24)/2,r.y+(r.h-40)/2,entry->directory?fmui::Files:
+#ifndef FRESLEST_FILES_HOST_TEST
+                     fpm::packageName(entry->name)?fmui::Party:
+#endif
+                     fmui::Note,
+                     entry->directory?TH().accent:TH().dim,bg);
+        fmui::label({r.x+4,r.y+(r.h-40)/2+25,r.w-8,15},entry->name,TH().text,bg,fmui::Center);
+    }
+    snprintf(text,sizeof(text),"%u-%u  %s",browser.offset()+top+1,browser.offset()+std::min(top+ROWS,browser.count()),browser.hasNextBatch()?"More":"");
+    label(14,274,text);button(145,263,76,uiLabel("Prev"),false);button(229,263,76,uiLabel("Next"),false);button(355,263,108,uiLabel("Actions"),false);
 }
 void draw() {
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(view==APPLICATION){fpm::files.paint(true);return;}
+#endif
+  const bool desktop=desktopHasWindow();
+  const bool sidebar=false;
+  const int contentX=sidebar?DesktopListX:16;
+  const int driveX=desktop?DesktopListX:20, driveW=460-driveX;
   tft.fillScreen(TH().bg);
-  drawHeader("Apps: Files");
+  drawHeader("Files");
   clearBody();
   drawFooter(view == DISKS ? "OK Open  FIRE Eject USB" : view == LIST ? "OK Open  FIRE Actions" : "OK Select",
-             view == DISKS ? "BACK Apps" : view == LIST ? "BACK Parent / Disks" : "BACK Cancel");
-  tft.setTextColor(TH().dim, TH().bg);
+             view == DISKS ? (desktop?"BACK Close":"BACK Apps") : view == LIST ? "BACK Parent / Disks" : "BACK Cancel");
+  if(desktop && (view==DISKS || (view==LIST && ready))){drawFolderGrid();return;}
+
   char text[80];
   if(view==DISKS){
     UsbStorageInfo usb=usbStorageInfo();
-    label(20,56,"Disks",2);
-    button(20,96,440,"C:  Internal flash",disk==0);
-    tft.setTextColor(TH().dim,TH().bg);
-    label(30,134,freslestStorageStatus());
+    label(driveX,56,desktop?"Hard Disk Drives":"Disks",2);
+    button(driveX,96,driveW,"C:  Internal flash",disk==0);
+
+    label(driveX+10,134,freslestStorageStatus());
     if(usb.present()){
-      button(20,164,440,"D:  USB drive",disk==1);
-      tft.setTextColor(TH().dim,TH().bg);
+      button(driveX,164,driveW,"D:  USB drive",disk==1);
+
       if(usb.state==UsbStorageState::Ready){
         if(usb.bytes)snprintf(text,sizeof(text),"FAT16/FAT32 | Drive capacity: %llu MB",(unsigned long long)(usb.bytes/(1024*1024)));
         else snprintf(text,sizeof(text),"FAT USB drive ready");
-        label(30,202,text);
+        label(driveX+10,202,text);
       }
-    }else label(24,180,"Connect a USB drive to USB/OTG.");
-    snprintf(text,sizeof(text),"%.72s",usb.message);label(24,224,text);
-    if(!usbInputHostMode())button(20,250,300,"FIRE: Switch to USB host",false);
+    }else label(driveX+4,180,"Connect a USB drive to USB/OTG.");
+    snprintf(text,sizeof(text),"%.*s",desktop?49:72,usb.message);label(driveX+4,224,text);
+    if(!usbInputHostMode())button(driveX,250,300,"FIRE: Switch to USB host",false);
     return;
   }
   if(onUsb)snprintf(text,sizeof(text),"D: USB drive | FAT16/FAT32");
-  else snprintf(text, sizeof(text), "C: Internal flash | %u / %u KB used",
+  else if(onSd)snprintf(text, sizeof(text), "SD Card");
+  else snprintf(text, sizeof(text), "Internal files | %u / %u KiB used",
            (unsigned)(used / 1024), (unsigned)(total / 1024));
-  label(16, 48, text);
-  snprintf(text, sizeof(text), "%c:%.70s",onUsb?'D':'C',browser.path());
-  label(16, 64, text);
+  label(contentX, 48, text);
+  snprintf(text, sizeof(text), "%c:%.*s",onUsb?'D':'C',sidebar?49:70,browser.path());
+  label(contentX, 64, text);
   if (!ready) {
-    label(20, 112, "Storage unavailable", 2);
-    label(20, 152, onUsb?usbStorageInfo().message:freslestStorageStatus());
-    label(20, 182, browser.error());
-    button(20, 230, 160, "OK: Retry", true);
+    const int x=contentX+4;
+    label(x, 112, "Storage unavailable", 2);
+    snprintf(text,sizeof(text),"%.*s",sidebar?49:72,onUsb?usbStorageInfo().message:freslestStorageStatus());
+    label(x, 152, text);
+    snprintf(text,sizeof(text),"%.*s",sidebar?49:72,browser.error());
+    label(x, 182, text);
+    button(x, 230, 160, "OK: Retry", true);
     return;
+  }
+  if(view==ERROR_VIEW){
+    fmui::label(uiBox(20,140,440,26),message,TFT_RED,TH().bg);label(20,186,"OK / BACK: return to files");return;
   }
   if (view == LIST) {
     if (!browser.count()) {
-      label(30, 120, "This folder is empty", 2);
-      label(30, 156, "BACK opens the parent folder.");
+      label(contentX+14, 120, "This folder is empty", 2);
+      label(contentX+14, 156, "BACK opens the parent folder.");
     }
     for (unsigned row = 0; row < ROWS && top + row < browser.count(); row++) {
       unsigned i = top + row;
       const auto *e = browser.entry(i);
       bool sel = i == selected;
       int y = 84 + row * 30;
-      uint16_t bg = sel ? TH().selbg : TH().bg;
-      tft.fillRoundRect(16, y, 448, 28, 6, bg);
-      if (sel)
-        tft.drawRoundRect(16, y, 448, 28, 6, TH().accent);
-      tft.setTextColor(sel ? TH().text : TH().dim, bg);
-      snprintf(text, sizeof(text), "%s %.31s", e->directory ? "[+]" : "   ",
-               e->name);
-      label(24, y + 6, text, 2);
+      fmui::row(uiBox(contentX,y,ListRight-contentX,28),e->name,sel,e->directory?"Folder":nullptr);
     }
-    tft.setTextColor(TH().dim, TH().bg);
+
     snprintf(text, sizeof(text), "%u items | L/R Page%s", browser.count(),
              browser.truncated() ? " | List limited" : "");
-    label(20, 278, text);
-    button(358, 268, 106, "Actions", false);
+    label(contentX+4, 278, text);
+    if (!desktop) button(358, 268, 106, "Actions", false);
     return;
   }
   const auto *e = browser.entry(selected);
@@ -129,8 +243,8 @@ void draw() {
     return;
   }
   snprintf(text, sizeof(text), "%.36s", e->name);
-  tft.setTextColor(TH().text, TH().bg);
-  label(20, 86, text, 2);
+
+  label(20, 84, text, 2);
   if (view == ACTIONS) {
     const char *actions[] = {"Open", "Details", "Delete"};
     for (unsigned i = 0; i < 3; i++)
@@ -140,82 +254,112 @@ void draw() {
           e->directory               ? "Type: folder"
           : browser.isText(selected) ? "Type: text file"
                                      : "Type: binary file");
-    snprintf(text, sizeof(text), "Size: %lu bytes", (unsigned long)e->bytes);
+    snprintf(text, sizeof(text), uiLabel("Size: %lu bytes"), (unsigned long)e->bytes);
     label(24, 148, text);
-    label(24, 178, onUsb?"Location: D: USB FAT":"Location: C: internal LittleFS");
+    label(24, 178, onUsb?"Location: USB FAT":onSd?"Location: SD Card":"Location: internal LittleFS");
     label(24, 202, onUsb?"USB drive files are separate from internal storage.":"Note: C:/note.txt | NES: C:/games/nes");
     label(24, 232, "DFPlayer microSD is managed separately.");
   } else if (view == TEXT) {
     // Fixed byte pages show every byte, even when a file has many short lines.
     size_t n = strlen(preview);
-    for (unsigned row = 0; row < 12 && row * 64 < n; row++) {
+    for (unsigned row = 0; row < 12 && row * (uiCanvasCompact()?46u:64u) < n; row++) {
       char line[65] = {};
-      size_t offset = row * 64, length = std::min<size_t>(64, n - offset);
+      size_t columns=uiCanvasCompact()?46:64;
+      size_t offset=row*columns,length=std::min<size_t>(columns,n-offset);
       memcpy(line, preview + offset, length);
       for (size_t i = 0; i < length; i++)
         if (line[i] == '\n' || line[i] == '\r' || line[i] == '\t')
           line[i] = ' ';
-      label(20, 112 + row * 13, line);
+      fmui::mono({uiCanvasX(20),uiCanvasY(109)+int(row)*(uiCanvasCompact()?10:13),tft.width()-2*uiCanvasX(20),10},line,TH().text,TH().bg);
     }
     snprintf(text, sizeof(text), "Page %u | L/R Page%s", page + 1,
              more ? " | More" : " | End");
     label(20, 278, text);
   } else if (view == DELETE_CONFIRM) {
     label(24, 132,
-          e->directory ? "Delete this empty folder?"
-                       : "Permanently delete this file?",
+          uiLabel(e->directory ? "Delete this empty folder?"
+                       : "Permanently delete this file?"),
           2);
-    label(24, 168, "This cannot be undone. BACK cancels.");
+    label(24, 168, uiLabel("This cannot be undone. BACK cancels."));
     button(40, 218, 180, "Cancel", !confirmDelete);
     button(260, 218, 180, "Delete", confirmDelete);
-  } else {
-    tft.setTextColor(TFT_RED, TH().bg);
-    label(20, 140, message);
-    label(20, 186, "OK / BACK: return to files");
   }
 }
-void error() {
-  snprintf(message, sizeof(message), "%.95s", browser.error());
-  view = ERROR_VIEW;
-  draw();
-}
-void open() {
-  const auto *e = browser.entry(selected);
-  if (!e)
-    return;
-  if (e->directory) {
-    if (!browser.openDirectory(selected)) {
-      error();
-      return;
+void finishRequest(){
+  pending=false;
+  if(discard || (request.usb && usbStorageInfo().revision!=request.revision) || (request.sd && (!fres3Volume(1).mounted || party::mediaIdentity(1,false)!=request.identity))){
+    discard=false;view=DISKS;browser.selectMount(FRESLEST_INTERNAL_ROOT);draw();return;
+  }
+  if(!mountAvailable){browser.selectMount(request.usb?usbStorageRoot():request.sd?freslestSdRoot():FRESLEST_INTERNAL_ROOT);view=DISKS;draw();return;}
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(request.op==Op::AppRead || request.op==Op::AppInstall){
+    if(!resultOk){strcpy(message,"Invalid or incompatible FPM package.");view=ERROR_VIEW;}
+    else {
+      if(request.op==Op::AppRead)fpm::files.open(false);
+      else partyRefreshRegistry();
+      view=APPLICATION;
     }
-    selected = top = 0;
-    view = LIST;
-    draw();
-    return;
+    ready=true;draw();return;
   }
-  if (!browser.isText(selected)) {
-    view = DETAILS;
-    draw();
-    return;
+#endif
+  if(!resultOk){
+    snprintf(message,sizeof(message),"%.95s",*browser.error()?browser.error():"Storage busy or unavailable. Retry.");
+    view=ERROR_VIEW;ready=true;
+  }else{
+    ready=true;
+    total=resultTotal;used=resultUsed;
+    if(request.op==Op::Preview){view=TEXT;page=request.page;more=resultMore;}
+    else{
+      view=LIST;
+      selected=request.op==Op::Remove && browser.count()?std::min(selected,browser.count()-1):0;
+      if(request.op==Op::PreviousBatch && browser.count())selected=browser.count()-1;
+      top=selected/ROWS*ROWS;
+    }
   }
-  page = 0;
-  if (!browser.textPage(selected, page, preview, sizeof(preview), more)) {
-    error();
-    return;
-  }
-  view = TEXT;
   draw();
+}
+void submit(Op op,unsigned targetPage=0){
+  request={op,selected,targetPage,onUsb,diskRevision,onSd,sdIdentity};
+  finished.store(false);pending=true;
+  unsigned stack=4096;
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(op==Op::AppRead || op==Op::AppInstall)stack=8192;
+#endif
+  if(!boost::ioHeadroom(stack) || xTaskCreatePinnedToCore(work,"files_io",stack,nullptr,2,nullptr,boost::ioCore())!=pdPASS){
+    pending=false;ready=true;view=ERROR_VIEW;
+    strcpy(message,"Not enough memory to start file operation.");draw();return;
+  }
+  if(finished.load()){finishRequest();return;}
+  clearBody(); label(22,120,uiLabel("Working...  BACK to leave"));
+}
+void open(){
+  const auto *e=browser.entry(selected);
+  if(!e)return;
+  if(e->directory)submit(Op::Directory);
+#ifndef FRESLEST_FILES_HOST_TEST
+  else if(fpm::packageName(e->name))submit(Op::AppRead);
+#endif
+  else if(browser.isText(selected))submit(Op::Preview);
+  else {view=DETAILS;draw();}
 }
 } // namespace
 void filesEnter() {
+  discard=pending;
   usbStorageBegin(); // Allocate the MSC service only when Files is opened.
-  view = DISKS;onUsb=false;disk=0;
-  selected = top = 0;ready=freslestStorageEnsure();
+  view=DISKS;onUsb=onSd=false;disk=0;sdPresent=fres3Volume(1).mounted;sdIdentity=sdPresent?party::mediaIdentity(1,false):0;
+  selected = top = 0;ready=!pending && freslestStorageEnsure();
   diskRevision=usbStorageInfo().revision;
   draw();
 }
 void filesLoop(uint32_t now) {
-  (void)now;
+
+  if(pending){
+    if(finished.load())finishRequest();
+    else if(bBack.pressed()){discard=true;enterApp(APP_APPS);}
+    return;
+  }
+  const bool desktop=desktopHasWindow();
+  const int driveX=desktop?DesktopListX:20, listX=desktop?DesktopListX:16;
   UsbStorageInfo usb=usbStorageInfo();
   if(usb.revision!=diskRevision){
     diskRevision=usb.revision;
@@ -223,13 +367,45 @@ void filesLoop(uint32_t now) {
     if(!usb.present()&&disk==1)disk=0;
     if(view==DISKS)draw();
   }
+  if(now-sdPollAt>=1500){
+    sdPollAt=now;bool present=fres3Volume(1).mounted;
+    uint64_t identity=present?party::mediaIdentity(1,false):0;
+    if(present!=sdPresent || identity!=sdIdentity){
+      sdPresent=present;sdIdentity=identity;
+      if(onSd){onSd=false;disk=0;view=DISKS;browser.selectMount(FRESLEST_INTERNAL_ROOT);}
+      if(view==DISKS||view==LIST)draw();
+    }
+  }
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(view==APPLICATION){
+    if(bBack.pressed() || usbPointer.rightClick){view=LIST;draw();}
+    else if(fpm::files.input(true))submit(Op::AppInstall,fpm::files.volume);
+    return;
+  }
+#endif
+  if(desktop && (view==DISKS||view==LIST)){
+    for(unsigned v=0;v<3;++v)if(available(v)&&uiCanvasHit(tabX(v),48,90,28)){
+      disk=v;onSd=v==2;onUsb=v==1;selected=top=0;submit(Op::Root);return;
+    }
+    if(view==LIST){
+      for(unsigned i=0;i<ROWS && top+i<browser.count();++i){
+        int x=12+(i%3)*154,y=109+(i/3)*71;
+        if(uiCanvasHit(x,y,146,66)){selected=top+i;open();return;}
+        if(usbPointer.rightClick && uiCanvasPointerX()>=x&&uiCanvasPointerX()<x+146&&uiCanvasPointerY()>=y&&uiCanvasPointerY()<y+66){
+          selected=top+i;view=ACTIONS;action=0;draw();return;
+        }
+      }
+      if(uiCanvasHit(355,263,108,28)&&browser.count()){view=ACTIONS;action=0;draw();return;}
+    }
+  }
   if(view==DISKS){
     if(bBack.pressed()||usbPointer.rightClick){enterApp(APP_APPS);return;}
-    if(!usbInputHostMode()&&(bFire.pressed()||usbInputHit(20,250,300,28))){usbInputSwitchMode(false);return;}
+    if(!usbInputHostMode()&&(bFire.pressed()||uiCanvasHit(driveX,250,300,28))){usbInputSwitchMode(false);return;}
     bool ok=bOk.pressed(),changed=false;
-    if((bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed())&&usb.present()){disk^=1;changed=true;}
-    if(usbInputHit(20,96,440,28)){disk=0;ok=true;}
-    if(usb.present()&&usbInputHit(20,164,440,28)){disk=1;ok=true;}
+    if((bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed()) ){
+      do{disk=(disk+1)%3;}while(disk && !available(disk));changed=true;}
+    if(!desktop&&uiCanvasHit(driveX,96,460-driveX,28)){disk=0;ok=true;}
+    if(!desktop&&usb.present()&&uiCanvasHit(driveX,164,460-driveX,28)){disk=1;ok=true;}
     if(bFire.pressed()&&usb.present()){usbStorageEject();return;}
     if(changed)draw();
     if(!ok)return;
@@ -237,16 +413,15 @@ void filesLoop(uint32_t now) {
       if(usb.state==UsbStorageState::Error||usb.state==UsbStorageState::Ejected)usbStorageRetry();
       return;
     }
-    onUsb=disk==1;UsbAccess access(onUsb);if(!access.ok)return;
-    browser.selectMount(onUsb?usbStorageRoot():FRESLEST_INTERNAL_ROOT);
-    selected=top=0;view=LIST;refresh();draw();return;
+    onUsb=disk==1;onSd=disk==2;selected=top=0;submit(Op::Root);return;
   }
-  UsbAccess access(onUsb);
-  if(!access.ok){view=DISKS;draw();return;}
+  if (desktop && view == LIST && uiCanvasHit(12,80,140,22)) {
+    view=DISKS;disk=onSd?2:onUsb?1:0;draw();return;
+  }
   if (usbPointer.rightClick) {
-    if (view == LIST && usbPointer.x >= 16 && usbPointer.x < 464 &&
-        usbPointer.y >= 84 && usbPointer.y < 264) {
-      unsigned i = top + (usbPointer.y - 84) / 30;
+    if (!desktop && view == LIST && uiCanvasPointerX() >= listX && uiCanvasPointerX() < ListRight &&
+        uiCanvasPointerY() >= 84 && uiCanvasPointerY() < 264) {
+      unsigned i = top + (uiCanvasPointerY() - 84) / 30;
       if (i < browser.count()) {
         selected = i;
         view = ACTIONS;
@@ -264,19 +439,15 @@ void filesLoop(uint32_t now) {
       return;
     }
     if (strcmp(browser.path(), "/")) {
-      browser.parent();
-      selected = top = 0;
-      refresh();
-      draw();
+      submit(Op::Parent);
       return;
     }
-    view=DISKS;disk=onUsb?1:0;draw();
+    view=DISKS;disk=onSd?2:onUsb?1:0;draw();
     return;
   }
   if (!ready) {
-    if (bOk.pressed() || usbInputHit(20, 230, 160, 28)) {
-      refresh();
-      draw();
+    if (bOk.pressed() || uiCanvasHit(view==LIST?listX+4:20, 230, 160, 28)) {
+      submit(Op::Refresh);
     }
     return;
   }
@@ -285,29 +456,32 @@ void filesLoop(uint32_t now) {
     unsigned count = browser.count();
     if (!count) {
       if (ok) {
-        refresh();
-        draw();
+        submit(Op::Refresh);
       }
       return;
     }
-    if (bUp.pressed()) {
+    if (bUp.pressed() || usbPointer.wheel > 0) {
+      if(!selected && browser.offset()){submit(Op::PreviousBatch);return;}
       selected = selected ? selected - 1 : count - 1;
       changed = true;
     }
-    if (bDown.pressed()) {
+    if (bDown.pressed() || usbPointer.wheel < 0) {
+      if(selected+1>=count && browser.hasNextBatch()){submit(Op::NextBatch);return;}
       selected = (selected + 1) % count;
       changed = true;
     }
-    if (bLeft.pressed()) {
+    if (bLeft.pressed() || (desktop && uiCanvasHit(145,263,76,28))) {
+      if(selected<ROWS && browser.offset()){submit(Op::PreviousBatch);return;}
       selected = selected >= ROWS ? selected - ROWS : 0;
       changed = true;
     }
-    if (bRight.pressed()) {
+    if (bRight.pressed() || (desktop && uiCanvasHit(229,263,76,28))) {
+      if(selected+ROWS>=count && browser.hasNextBatch()){submit(Op::NextBatch);return;}
       selected = std::min(selected + ROWS, count - 1);
       changed = true;
     }
-    if (usbInputHit(16, 84, 448, ROWS * 30)) {
-      unsigned i = top + (usbPointer.y - 84) / 30;
+    if (!desktop && uiCanvasHit(listX, 84, ListRight-listX, ROWS * 30)) {
+      unsigned i = top + (uiCanvasPointerY() - 84) / 30;
       if (i < count) {
         selected = i;
         ok = true;
@@ -317,7 +491,7 @@ void filesLoop(uint32_t now) {
       top = selected / ROWS * ROWS;
       draw();
     }
-    if (bFire.pressed() || usbInputHit(358, 268, 106, 28)) {
+    if (bFire.pressed() || (desktop?uiCanvasHit(20,130,112,28):uiCanvasHit(358,268,106,28))) {
       view = ACTIONS;
       action = 0;
       draw();
@@ -335,7 +509,7 @@ void filesLoop(uint32_t now) {
       changed = true;
     }
     for (unsigned i = 0; i < 3; i++)
-      if (usbInputHit(40, 126 + i * 42, 400, 28)) {
+      if (uiCanvasHit(40, 126 + i * 42, 400, 28)) {
         action = i;
         ok = true;
       }
@@ -355,32 +529,22 @@ void filesLoop(uint32_t now) {
       confirmDelete = !confirmDelete;
       draw();
     }
-    if (usbInputHit(40, 218, 180, 28)) {
+    if (uiCanvasHit(40, 218, 180, 28)) {
       confirmDelete = false;
       ok = true;
     }
-    if (usbInputHit(260, 218, 180, 28)) {
+    if (uiCanvasHit(260, 218, 180, 28)) {
       confirmDelete = true;
       ok = true;
     }
     if (ok) {
-      if (confirmDelete && !browser.removeEntry(selected)) {
-        error();
-        return;
-      }
-      view = LIST;
-      refresh();
-      draw();
+      if(confirmDelete)submit(Op::Remove);
+      else {view=LIST;draw();}
     }
   } else if (view == TEXT) {
     bool next = bRight.pressed() && more, prev = bLeft.pressed() && page;
     if (next || prev) {
-      page += next ? 1 : -1;
-      if (!browser.textPage(selected, page, preview, sizeof(preview), more)) {
-        error();
-        return;
-      }
-      draw();
+      submit(Op::Preview,next?page+1:page-1);return;
     }
     if (ok) {
       view = ACTIONS;
@@ -392,3 +556,5 @@ void filesLoop(uint32_t now) {
     draw();
   }
 }
+
+bool filesBusy(){return pending&&!finished.load();}

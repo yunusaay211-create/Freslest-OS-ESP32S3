@@ -1,8 +1,29 @@
-# Freslest OS 1.1
+# Freslest OS 1.5.5
 
-**A graphical, desktop-style embedded environment for the ESP32-S3**, featuring applications, NES emulation, DOOM, USB input, file management, and experimental composite video.
+[Turkish guide](README_TR.md) · [Installation](#install-and-update) · [Pin connections](#pin-connections) · [Build from source](#build-the-board-firmware)
 
-> **Public version:** Freslest OS **1.1**. `OS/CMakeLists.txt` sets `PROJECT_VER` to `1.1`. The packaged OS image also reports `1.1`; its release metadata was updated without rebuilding the compiled OS code. See [DOGRULAMA.txt](DOGRULAMA.txt).
+Freslest OS runs a windowed desktop on the **ESP32-S3 N16R8** with an ILI9488, ILI9341 or VGA display. Open **Games** for Doom and NES, **Files** for storage or **Manager** for diagnostics. Choose Turkish in **Settings → Language** or run `lang tr`.
+
+**Version 1.5.5 fixes Wi-Fi updates for OS and Doom.** Both signed requests now use a 2,048-byte HTTP send buffer. The updater distinguishes an unrecognized OS build from a blocked card when the server provides the reason. Install the OS update to get this fix. You can keep Doom 6.11 installed.
+
+The [firmware project](OS/CMakeLists.txt) and [Windows installer](installer/release_version.py) both target **1.5.5**. The [local build checks](DOGRULAMA.txt) cover all three display profiles. Physical board testing is pending.
+
+## Manager & CoreBoost
+
+Open **Manager** from the desktop or Start menu. CoreBoost starts at boot. Automatic is the default profile. Manager shows per-core load, internal RAM, PSRAM and task diagnostics. The same window opens 3D Testing and Button Tester. [Release notes, build results and board tests (Türkçe)](docs/MANAGER_COREBOOST_TR.md)
+
+## Desktop and connectivity
+
+- **FMUI.** The desktop, taskbar, window controls and application list adapt to the active screen. Installed games also appear in Games.
+- **Fres3Party.** Run your own signed app store with local accounts and no third-party sign-in. Pair it once over native USB in **Device manager → Connect device → Link store**. Use USB locally or Wi-Fi with your HTTPS domain. [Server setup and migration](fres3party/standalone/OKU-BENI.md)
+- **Bluetooth.** BLE stores HID maps and bond-list buffers in PSRAM and checks the remaining internal RAM before pairing. It waits for 2,500 KiB of free PSRAM at startup and reconnects to remembered keyboards and mice.
+- **Doom saves.** The Doom launcher exports verified `.dsg` saves to an SD card, USB drive or a PC over native USB. The original saves stay available in Doom.
+- **Wi-Fi Update.** Once Wi-Fi and the clock are ready, the desktop checks for signed updates. Choose the target and confirm installation on the device.
+- **Display and input.** VGA frame submission handles delayed DMA without blocking the shell. USB Boot HID releases held keyboard and mouse input on disconnect.
+
+## Choosing a package
+
+For a new board, use the **Windows x64 installer**. For an existing A/B v2 installation, use the **USB update ZIP** for the installed OS profile. The GitHub source archive contains the build inputs. Only flash verified firmware for your board.
 
 ## Firmware source code
 
@@ -10,42 +31,41 @@ The ESP32-S3 firmware sources are included directly in this repository:
 
 | Source | Contents |
 |---|---|
-| [OS/freslest](OS/freslest) | Freslest OS C++ and Arduino entry point; apps, settings, NES integration, display, audio and input |
+| [OS/freslest](OS/freslest) | Freslest OS C++ and Arduino entry point, apps, settings, NES integration, display, audio and input |
 | [OS/components](OS/components) | Bundled and modified Arduino, LovyanGFX, TinyUSB, Nofrendo and other dependencies |
 | [Doom](Doom) | ESP-IDF Doom project, PrBoom engine and ESP32-S3 platform code |
-| [common](common) | USB update implementation shared by the firmware |
-| [shared_components](shared_components) | Shared HID, OTA, video, AV and USB host components |
+| [common](common) | Update package validation and flash writer |
+| [fres3party](fres3party) | Standalone store, publisher accounts, web client and native USB transport |
+| [frestore-server](frestore-server) | Optional personal OS publisher, legacy cards and OS update mirroring |
+| [shared_components](shared_components) | Shared HID, OTA, VGA video and USB host components |
 | [installer](installer) / [viewer](viewer) | Python sources for the separate Windows PC applications |
 
 Start with [freslest.ino](OS/freslest/freslest.ino), [apps.cpp](OS/freslest/src/freslest/apps.cpp), or [Doom app_main.c](Doom/main/app_main.c). The board firmware is written in **C and C++**. The installer and viewer are separate PC tools.
 
 ### Build the board firmware
 
-Use an **ESP-IDF v5.4.4** command prompt. The modified Arduino core and other component sources are already bundled in `OS/components`; install the ESP32-S3 toolchain through ESP-IDF.
+Use **ESP-IDF v5.4.4** and run this command from the repository root.
 
-From the repository root:
-
-```powershell
-idf.py -C OS build
-idf.py -C Doom build
+```sh
+python tools/build_lcd_profiles.py
 ```
 
-The outputs are `OS/build/freslest_os_s3.bin` and `Doom/build/freslest_doom_s3.bin`. Both projects use the checked-in partition layout. Full installation and release-packaging scripts also expect the firmware/data assets from the full release package. WADs, NES game ROMs, recorded MP3s, prebuilt EXEs and ELF debug files are separate from this source checkout.
+The full installer builder compiles OS and Doom locally for ILI9488, ILI9341 and VGA. To build only the three OS profiles and prepare the [raw Release files](docs/LOCAL_FIRMWARE_TR.md), run `python tools/local_firmware_release.py` in the local ESP-IDF environment. The firmware version must agree with the installer. GitHub Actions never compiles firmware.
 
-Host checks that compile production C/C++ modules with SDK test doubles include `python tests/run_screen_input_tests.py`, `python tests/run_power_recovery_tests.py`, `python OS/tests/run_ble_tests.py` and `python OS/tests/run_usb_storage_tests.py`. The full NES and Doom host runners additionally require their game-data fixtures.
+Desktop, VGA, LCD, USB input and OTA host checks live in `tests/`, `OS/tests/` and `Doom/tests/`. The full NES and Doom host runners require their game-data fixtures. Physical display, USB accessories and the two-router network require target-device testing.
 
 ## Hardware requirements
 
 - ESP32-S3 N16R8 development board, **16 MB flash / 8 MB OPI PSRAM**
-- **ILI9488 480 × 320 SPI TFT or ILI9341 240x320 SPI TFT** (non-touch configuration)
+- **ILI9488 480×320**, **ILI9341 320×240** SPI TFT, or an RGB332 VGA setup
 - Seven momentary buttons, wired **active-low** (between GPIO and GND)
-- Optional: DFPlayer Mini and microSD, DHT11, composite-video resistor DAC, amplifier, single-cell battery with sensing divider, USB host peripherals
+- Optional: DFPlayer Mini and microSD, DHT11, VGA RGB332 resistor DAC, amplifier, single-cell battery with sensing divider, USB host peripherals
 
 ## Pin connections
 
-These assignments are based on the provided Freslest ESP32-S3 source archive's hardware table. GPIO means a signal on the ESP32-S3, **not a numbered physical header pin**.
+These assignments use ESP32-S3 GPIO signal names.
 
-### ILI9488 TFT display or ILI9341 TFT display
+### ILI9488 and ILI9341 TFT displays
 
 | TFT signal | ESP32-S3 | Notes |
 |---|---:|---|
@@ -53,12 +73,12 @@ These assignments are based on the provided Freslest ESP32-S3 source archive's h
 | SCK / CLK | GPIO12 | SPI clock |
 | CS | GPIO10 | Chip select |
 | DC / RS | GPIO9 | Data/command |
-| RST / RESET | GPIO8 | **See GPIO8 conflict warning below** |
-| LED / backlight control | GPIO41 | PWM to the existing **MOSFET driver**; NOT direct LED supply |
+| RST / RESET | GPIO8 | Shared with VGA D1 |
+| LED / backlight control | GPIO41 | PWM to the existing MOSFET driver. Shared with VGA D0. |
 | MISO / SDO | Not used | Leave disconnected |
 | TFT touch CS / DO / IRQ | Not used | Touch is disabled |
 
-Supply display power at the voltage specified by **your particular module** and connect grounds. TFT breakout boards differ in whether they tolerate 5 V power and logic; do not assume.
+Supply display power at the voltage specified by **your particular module** and connect grounds. Use the power and logic voltages specified for the breakout board.
 
 ### Physical buttons
 
@@ -72,17 +92,17 @@ Supply display power at the voltage specified by **your particular module** and 
 | BACK / EXIT | GPIO16 | GND |
 | FIRE / SHOOT | GPIO3 | GND |
 
-Buttons are active-low. These are the Freslest-specific seven-button assignments, not a generic ESP32-S3 wiring pattern.
+Buttons are active-low. These seven assignments are Freslest-specific.
 
 ### Audio / DFPlayer Mini
 
 | Connection | ESP32-S3 or destination | Notes |
 |---|---|---|
 | DFPlayer TX | GPIO17 (ESP RX) | Cross TX to RX |
-| DFPlayer RX | GPIO18 (ESP TX) | Source project uses **1 kΩ series resistor** |
-| DFPlayer power | Suitable stable supply | Manufacturer typically recommends 5 V; check your board |
+| DFPlayer RX | GPIO18 (ESP TX) | Existing series resistor is **1 kΩ** |
+| DFPlayer power | Suitable stable supply | Check the module's supply rating |
 | DFPlayer GND | ESP32-S3 GND | Common ground required |
-| NES / DOOM live effects output | GPIO21 | To the **existing filter/amplifier circuit**, not a speaker directly |
+| NES / DOOM live effects output | GPIO21 | To the existing filter and amplifier circuit |
 
 The DFPlayer handles recorded music/cues while GPIO21 provides live effects. An amplifier and proper interface are required for audio output.
 
@@ -90,16 +110,18 @@ The DFPlayer handles recorded music/cues while GPIO21 provides live effects. An 
 
 | Signal | ESP32-S3 | Notes |
 |---|---:|---|
-| DHT11 DATA | GPIO38 | Bare DHT11 requires 4.7 kΩ to 10 kΩ pull-up to 3V3; some modules include it |
+| DHT11 DATA | GPIO38 | Use the existing 3V3 pull-up or the module's built-in pull-up |
 | DHT11 VCC | 3V3 | Common GND |
 | DHT11 GND | GND | Common GND |
-| Battery ADC | GPIO1 | Existing **100 kΩ / 47 kΩ** voltage divider; verify orientation and ADC voltage before wiring |
+| Battery ADC | GPIO1 | Existing **100 kΩ / 47 kΩ** divider. Verify orientation and ADC voltage before wiring. |
 | Native USB D− | GPIO19 | Prefer built-in USB/OTG connector |
 | Native USB D+ | GPIO20 | Prefer built-in USB/OTG connector |
 
-**Never connect a Li-ion battery cell directly to GPIO1**. Use the correctly oriented voltage divider and an appropriate protected battery supply/charging circuit. USB connector roles vary by operating mode.
+Connect the battery sense input through the correctly oriented voltage divider and use an appropriate protected battery supply and charging circuit. USB connector roles vary by operating mode.
 
-### VGA (8-bit)
+### VGA RGB332 and shared pins
+
+VGA targets 640×480 at 59.94 Hz and a 25.175 MHz pixel clock. Freslest Desktop uses a 640×480 canvas. VGA uses GPIO41/8/13/14/2/42/40/39 for D0–D7 and GPIO47/48 for HSYNC/VSYNC. Isolate shared LCD and SD lines in hardware as required by the wiring table. [VGA wiring and resistors](VGA_DISPLAY_TR.md)
 
 | ESP32-S3 Pin | RGB332 Signal | Series Resistor | VGA Pin |
 | :--- | :--- | :--- | :--- |
@@ -115,81 +137,58 @@ The DFPlayer handles recorded music/cues while GPIO21 provides live effects. An 
 | GPIO48 | VSYNC | Direct | 14 (VSYNC) |
 | GND | Ground | Direct | 5, 6, 7, 8, 10 (GND) |
 
-The **RGB332 VGA data pin order (D0 → D7)** defined in Freslest OS 1.1 is `GPIO41 → 8 → 13 → 14 → 2 → 42 → 40 → 39`.
+**Do not connect RGB GPIO pins directly to a VGA monitor or television input.** Never connect GPIO pins to VGA pin 9 (+5 V).
 
-**VGA synchronization:** `GPIO47 (HSYNC)` and `GPIO48 (VSYNC)`.
+The table shows the default eight-bit adapter. For a three-wire adapter on GPIO39, GPIO40 and GPIO42, select **Custom → VGA → RGB111** in the installer. A full installation writes the GPIO configuration. USB and Wi-Fi updates preserve it. [GPIO and recovery guide](docs/INSTALLER_GPIO_TR.md)
 
-**This is an 8-bit RGB332 parallel digital-to-analog converter (DAC)** supporting 256 colors at 640×480 resolution, approximately 60 Hz.
+### microSD
 
-The RGB signals require the correct resistor network:
+Insert a FAT16/FAT32 microSD card before powering on to install apps from Fres3Party or export Doom saves.
 
-- **RED:** GPIO39, GPIO40, GPIO42 → VGA Pin 1
-- **GREEN:** GPIO2, GPIO14, GPIO13 → VGA Pin 2
-- **BLUE:** GPIO8, GPIO41 → VGA Pin 3
-- **HSYNC:** GPIO47 → VGA Pin 13
-- **VSYNC:** GPIO48 → VGA Pin 14
-- **GND:** VGA Pins 5, 6, 7, 8, 10
+| SD-SPI signal | ESP32-S3 | Notes |
+| --- | --- | --- |
+| MOSI / DI | GPIO11 | Shared with TFT MOSI |
+| SCK / CLK | GPIO12 | Shared with TFT SCK |
+| MISO / DO | GPIO46 | Boot strapping pin |
+| CS | GPIO0 | Open drain. High at reset for normal flash boot |
 
-Use the resistor values and grounding connections specified in the original Freslest RGB332 VGA documentation.
+An SD module that pulls GPIO46 high during reset can block ROM download mode. [ESP32-S3 boot mode](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html) · [SD pull-up requirements](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32s3/api-reference/peripherals/sd_pullup_requirements.html)
 
-**Do not connect RGB GPIO pins directly to a VGA monitor or television input.** Never connect GPIO pins to VGA Pin 9 (+5V).
-
-**GPIO8 is shared in the documented pin list between TFT RESET and AV DAC D0.** This is a hardware conflict or requires project-specific mode-dependent handling. Do **not** directly attach both endpoints without checking the actual schematic and software behavior. Treat composite wiring as experimental until validated on your board. Some pins may also be unavailable on certain ESP32-S3 module variants.
-
-## Installing on Windows
+## Install and update
 
 ### Windows installer
 
-The **Freslest Installer.exe** workflow:
+1. Open **Freslest Installer.exe** and choose **Türkçe** or **English**.
+2. Select **ILI9488**, **ILI9341** or **VGA**, then choose the ESP32-S3 COM port.
+3. Review the flash warning and keep the board connected until installation finishes.
 
-1. Start the installer and choose **Türkçe** or **English**.
-2. Continue to page 2 and **select your COM port**.
-3. Review the flash/data warning and start installation.
-4. Keep the ESP32-S3 connected until flashing completes, then reset it.
+Back up personal files and game saves first. Full installation writes the internal filesystem, OS, Doom, WAD and GPIO configuration. Close the viewer and serial monitor before selecting the COM port.
 
-The separate **Freslest USB Viewer.exe** launches directly into the viewer interface. Both x64 Windows EXEs were built and passed native launch/close checks; 35 Windows source tests passed. Reports and SHA-256 hashes are included with the Windows download package. Physical ESP32-S3 flashing and USB display/control were not tested in that build environment.
+### USB update
 
-### Developer/manual flashing
+For an existing A/B v2 installation, extract the outer bundle on a computer. Copy the matching inner ZIP **without extracting it** to the root of a FAT16/FAT32 USB drive.
 
-The provided project includes `flash_all.bat COM5` and expects the programming/UART COM port. Follow its instructions for required esptool/Python version. For an initial install, the original manual script supports:
+| Profile | Resolution | OS 1.5.5 | Doom 6.11 |
+| --- | --- | --- | --- |
+| ILI9488 | 480 × 320 | `OS88.ZIP` | `DOOM88.ZIP` |
+| ILI9341 | 320 × 240 | `OS41.ZIP` | `DOOM41.ZIP` |
+| VGA | 640 × 480 | `OSVGA.ZIP` | `DOOMVGA.ZIP` |
 
-```bat
-flash_all.bat COM5 --with-files
-```
+Choose **USB Update** and confirm the package. Keep the board powered through reboot. Select the OS file by the installed firmware profile and the Doom file by the active output. For example, an ILI9488 system displaying on VGA uses `OS88.ZIP` for the OS and `DOOMVGA.ZIP` for the game. [USB update format](UPDATE_FORMAT.md)
 
-**Warning:** `--with-files` replaces the packaged LittleFS image, including user files/ROMs/notes. Back up important data. The custom partition layout includes separate OS and DOOM images; do not use generic `idf.py flash` to overwrite the wrong slot.
+### Wi-Fi update
 
-If the port is stuck connecting, use BOOT/RESET download mode as described in the source package. Close other serial monitors or viewers first.
+Open **Wi-Fi Update** and press **FIRE** to switch between OS and Doom. Check the profile and available version before confirming. A card running an unregistered build needs the matching OS image registered by the channel owner. The server also checks card access. See the [1.5.5 troubleshooting guide](docs/UPDATE_1_5_5_TR.md).
 
 ## USB Screen Viewer
 
-The source documentation describes two PC connection modes:
+- **USB/UART COM.** Connect the viewer through the programming port to keep native USB/OTG available for host peripherals.
+- **Native USB CDC.** Enable **Settings → Display → USB PC Viewer**, confirm and restart. This dedicates native USB to the viewer device role.
 
-- **USB/UART COM:** viewer connects through the programming/serial port, leaving native USB/OTG for external keyboard, mouse or storage.
-- **Native USB CDC:** enable **Settings > Display > USB PC Viewer**, confirm and restart. Native USB may enumerate as a COM port, but in viewer device mode it is **not** simultaneously a USB-host connector.
+Use **Fit** to show the whole screen. Frame throughput depends on the port and connection mode. [USB connection modes](NATIVE_USB.md)
 
-Use **Fit** to include top and bottom bars. Large frames over serial can be slow; throughput depends on port and connection mode. Viewer compatibility should be checked against the final Freslest OS 1.1 firmware before publishing.
+## Publishing and license
 
-## Included applications and features
+Include attribution for Doom port code, bundled libraries and third-party assets. Verify redistribution rights for any ROM, WAD and audio files before publishing. Share SHA-256 sums and record physical board tests separately from local software tests.
 
-- GUI with system status and on-device controls
-- NES library/player and other applications
-- DOOM and sound support
-- Basic file management and USB input support
-- Wi-Fi/BLE features and lightweight standalone browser (not a modern full-browser engine)
-- Experimental AV output and recovery/update functions
-
-## Repository layout
-
-`OS/` and `Doom/` are the ESP-IDF projects; `common/` and `shared_components/` contain shared firmware code. `tests/`, `OS/tests/`, `Doom/tests/` and `validation/` contain host checks. `tools/` contains flashing and packaging helpers. Windows sources are in `installer/` and `viewer/`, with their build workflow in `.github/workflows/`. `prepare_firmware.py` reconstructs the preserved payload and applies the verified OS 1.1 metadata stamp for Windows installer builds.
-
-## Important publishing notes
-
-- Include license and attribution for **DOOM port code, libraries and external assets**, respecting each dependency's license. Do not publish copyrighted commercial game ROMs, MP3 files or WAD assets without redistribution rights.
-- Publish SHA-256 sums for installer and firmware; test releases on the target board before saying “one-click ready”.
-- Future OS source builds use version `1.1`; verify the board behavior before describing a release as hardware-tested.
-- Hardware diagrams, battery safety and AV DAC resistor values must be checked against the finished board-specific wiring before advertising them as fully verified.
-
-## License
-
-License information is **to be confirmed**. Do not claim an open-source license until the code and dependencies have been reviewed and an appropriate license file has been added.
+Project licensing is pending review of the code and bundled dependencies.

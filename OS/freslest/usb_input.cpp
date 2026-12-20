@@ -18,6 +18,7 @@ namespace {
 freslest_hid_state_t pcInput{};
 bool viewerMode=false;
 bool deviceMode = false, resumeNes = false, textMode = false, tasks = false;
+bool doomExportMode = false, resumeDoom = false;
 uint8_t held = 0, pressed = 0, previous = 0, nesPending = 0;
 uint32_t repeatAt = 0, charRepeatAt = 0;
 uint32_t lastActivity = 0;
@@ -25,6 +26,8 @@ unsigned repeatUsage = 0;
 char characters[32];
 unsigned readAt = 0, writeAt = 0;
 const char *specialKey = nullptr;
+int pointerWidth = 0, pointerHeight = 0;
+bool usbAttached = false;
 // This private merger leaves all four external slots available to BLE.
 void mergedInput(freslest_hid_snapshot_t*out,bool consume){
  if(consume)freslest_hid_snapshot(out);else freslest_hid_peek(out);
@@ -108,6 +111,19 @@ void usbInputPcMouse(int x,int y,uint8_t buttons){
 void usbInputPcRelease(){
  freslest_hid_state_disconnect(&pcInput,0);freslest_hid_state_disconnect(&pcInput,1);
 }
+void usbInputViewport(int width, int height) {
+  if (width == pointerWidth && height == pointerHeight) return;
+  const int oldWidth = pointerWidth ? pointerWidth : tft.width();
+  const int oldHeight = pointerHeight ? pointerHeight : tft.height();
+  if (oldWidth > 0 && oldHeight > 0) {
+    usbPointer.x = usbPointer.x * (width ? width : tft.width()) / oldWidth;
+    usbPointer.y = usbPointer.y * (height ? height : tft.height()) / oldHeight;
+  }
+  pointerWidth = width;
+  pointerHeight = height;
+}
+void usbInputPeek(freslest_hid_snapshot_t &snapshot) { mergedInput(&snapshot,false); }
+bool usbInputAttached() { return usbAttached; }
 void usbInputBegin() {
   nvs_handle_t n;
   if (nvs_open("fl_usb", NVS_READWRITE, &n) == ESP_OK) {
@@ -116,7 +132,9 @@ void usbInputBegin() {
     nvs_get_u8(n, "nes", &resume);
     nvs_get_u8(n,"screen",&screen);
     deviceMode = pc;viewerMode=!pc&&screen;
-    resumeNes = resume;
+    doomExportMode = pc == 2;
+    resumeNes = resume == 1;
+    resumeDoom = resume == 2;
     if (resume) {
       nvs_set_u8(n, "nes", 0);
       nvs_commit(n);
@@ -143,16 +161,18 @@ bool usbInputSwitchViewer(bool enabled){
 }
 bool usbInputDeviceMode() { return deviceMode; }
 bool usbInputResumeNes() { return resumeNes; }
-bool usbInputSwitchMode(bool pc) {
-  if (pc == deviceMode && !viewerMode)
+bool usbInputDoomExportMode() { return doomExportMode; }
+bool usbInputResumeDoom() { return resumeDoom; }
+static bool switchMode(bool pc, bool nextDoom) {
+  if (pc == deviceMode && nextDoom == doomExportMode && !viewerMode)
     return true;
   nvs_handle_t n;
   esp_err_t e = nvs_open("fl_usb", NVS_READWRITE, &n);
   if (e == ESP_OK) {
-    e = nvs_set_u8(n,"screen",0);
-    if(e==ESP_OK)e = nvs_set_u8(n, "pc", pc ? 1 : 0);
+    if (!nextDoom && !doomExportMode) e = nvs_set_u8(n,"screen",0);
+    if(e==ESP_OK)e = nvs_set_u8(n, "pc", nextDoom ? 2 : pc ? 1 : 0);
     if (e == ESP_OK)
-      e = nvs_set_u8(n, "nes", (!pc&&deviceMode) ? 1 : 0);
+      e = nvs_set_u8(n, "nes", (!pc&&deviceMode) ? (doomExportMode ? 2 : 1) : 0);
     if (e == ESP_OK)
       e = nvs_commit(n);
     nvs_close(n);
@@ -171,25 +191,29 @@ bool usbInputSwitchMode(bool pc) {
   tft.setTextSize(1);
   tft.setCursor(24, 142);
   tft.print(pc ? "Connect USB/OTG to PC. UART keeps power."
-               : "Reconnect keyboard / mouse to USB/OTG.");
+               : "Restoring the previous USB mode...");
   audioStop();
   gfxPresent();
   delay(300);
   ESP.restart();
   return false;
 }
+bool usbInputSwitchMode(bool pc) { return switchMode(pc, false); }
+bool usbInputSwitchDoomExport() { return switchMode(true, true); }
 void usbInputUpdate(uint32_t now) {
   freslest_hid_snapshot_t s{};
   mergedInput(&s,true);
-  bool active=s.dx || s.dy || s.mouse_buttons || s.mouse_pressed;
+  usbAttached = s.usb_interfaces != 0;
+  bool active=s.dx || s.dy || s.wheel || s.mouse_buttons || s.mouse_pressed;
   for(unsigned i=0;i<sizeof(s.keys);++i)active|=s.keys[i]||s.pressed[i];
   if(active)lastActivity=now;
   usbPointer.visible = s.mice != 0;
   usbPointer.left = s.mouse_buttons & 1;
   usbPointer.click = s.mouse_pressed & 1;
   usbPointer.rightClick = s.mouse_pressed & 2;
-  usbPointer.x = constrain(usbPointer.x + s.dx, 0, tft.width()-1);
-  usbPointer.y = constrain(usbPointer.y + s.dy, 0, tft.height()-1);
+  usbPointer.wheel = s.wheel;
+  usbPointer.x = constrain(usbPointer.x + s.dx, 0, (pointerWidth ? pointerWidth : tft.width())-1);
+  usbPointer.y = constrain(usbPointer.y + s.dy, 0, (pointerHeight ? pointerHeight : tft.height())-1);
   held = uiMask(s.keys);
   pressed = uiMask(s.pressed) | (held & ~previous);
   if (usbPointer.rightClick && app != APP_FILES && app != APP_BROWSER)
@@ -221,9 +245,10 @@ void usbInputUpdate(uint32_t now) {
   if (!textMode)
     return;
   bool shift = key(s.keys, 0xe1) || key(s.keys, 0xe5);
+  const bool pressedShift = shift || key(s.pressed, 0xe1) || key(s.pressed, 0xe5);
   for (unsigned u = 4; u < 128; u++)
     if (key(s.pressed, u)) {
-      int c = ascii(u, shift);
+      int c = ascii(u, pressedShift);
       enqueue(c);
       if (c >= 0) {
         repeatUsage = u;

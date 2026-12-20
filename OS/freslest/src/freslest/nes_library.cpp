@@ -5,6 +5,7 @@
 #include "audio_manager.h"
 #include "nes_usb.h"
 #include "../../usb_input.h"
+#include "ui_canvas.h"
 
 #include <LittleFS.h>
 #include <FS.h>
@@ -72,26 +73,26 @@ void ensureSelectionVisible() {
 
 void drawLibraryFull(){
  tft.fillScreen(TH().bg);drawHeader("NES Library");clearBody();drawFooter("U/D Select OK Open","FIRE USB BACK Game");
- tft.setTextSize(1);tft.setTextColor(TH().dim,TH().bg);tft.setCursor(20,46);tft.printf("%d games | L/R Page | USB keyboard supported",romCount);
+ fmui::format(uiBox(20,44,440,15),TH().dim,TH().bg,"%d games   L/R Page   USB keyboard supported",romCount);
  if(!romCount){
-  tft.setTextSize(2);tft.setCursor(30,92);tft.print("No NES games found");tft.setTextSize(1);tft.setCursor(30,130);tft.print("Choose USB Transfer below to add .nes files.");tft.setCursor(30,154);tft.print("Copy to drive root, EJECT, then return here.");
+  fmui::symbol(tft.width()/2-12,uiCanvasY(74),fmui::Games,TH().accent,TH().bg);
+  fmui::label(uiBox(20,114,440,28),"No NES games found",TH().text,TH().bg,fmui::Center);
+  fmui::mono(uiBox(20,150,440,22),"Choose USB Transfer below to add .nes files.",TH().dim,TH().bg);
+  fmui::mono(uiBox(20,174,440,22),"Copy to drive root, EJECT, then return here.",TH().dim,TH().bg);
  }
  for(int row=0;row<VISIBLE_ROWS&&topIndex+row<romCount;++row){
-  int i=topIndex+row,y=LIST_Y+row*ROW_H;bool sel=i==selected;uint16_t bg=sel?TH().selbg:TH().bg;
-  tft.fillRoundRect(20,y+2,440,32,8,bg);if(sel)tft.drawRoundRect(20,y+2,440,32,8,TH().accent);
-  tft.setTextSize(2);tft.setTextColor(sel?TH().text:TH().dim,bg);tft.setCursor(30,y+10);
-  String shown=roms[i].name;if(shown.length()>31)shown=shown.substring(0,28)+"...";tft.print(sel?"> ":"  ");tft.print(shown);
+  int i=topIndex+row,y=LIST_Y+row*ROW_H;
+  fmui::row(uiBox(20,y+4,440,32),roms[i].name.c_str(),i==selected);
  }
- if(selected<romCount){tft.setTextSize(1);tft.setTextColor(roms[selected].valid?TH().dim:TFT_RED,TH().bg);tft.setCursor(24,218);
-  if(roms[selected].valid)tft.printf("Mapper %u | PRG %u KB | CHR %u KB",roms[selected].mapper,roms[selected].prgKB,roms[selected].chrKB);else tft.print(roms[selected].error);
+ if(selected<romCount){
+  auto r=uiBox(24,211,432,20);
+  const auto &rom=roms[selected];
+  if(rom.valid)fmui::format(r,TH().dim,TH().bg,"Mapper %u | PRG %u KB | CHR %u KB",rom.mapper,rom.prgKB,rom.chrKB);
+  else fmui::mono(r,rom.error.c_str(),TFT_RED,TH().bg);
  }
- const char* actions[]={"USB Transfer to PC","Fullscreen"};
- for(int i=0;i<2;i++){int y=234+i*31;bool sel=selected==romCount+i;uint16_t bg=sel?TH().selbg:TH().panel;
-  tft.fillRoundRect(20,y,440,28,6,bg);if(sel)tft.drawRoundRect(20,y,440,28,6,TH().accent);tft.setTextSize(2);tft.setTextColor(TH().text,bg);tft.setCursor(32,y+6);tft.print(actions[i]);if(i==1)tft.print(nesFullscreen?": ON":": OFF");
- }
+ fmui::row(uiBox(20,234,440,28),"USB Transfer to PC",selected==romCount);
+ fmui::row(uiBox(20,265,440,28),"Fullscreen",selected==romCount+1,nesFullscreen?"ON":"OFF");
 }
-
-
 }
 
 void nesLibraryRefresh() {
@@ -141,9 +142,9 @@ void nesLibraryLoop(uint32_t now){
  if(bUp.pressed()){selected=(selected+count-1)%count;changed=true;}
  if(bDown.pressed()){selected=(selected+1)%count;changed=true;}
  if(bLeft.pressed()||bRight.pressed()){selected=constrain(selected+(bRight.pressed()?VISIBLE_ROWS:-VISIBLE_ROWS),0,count-1);changed=true;}
- if(usbInputHit(20,LIST_Y,440,VISIBLE_ROWS*ROW_H)){int i=topIndex+(usbPointer.y-LIST_Y)/ROW_H;if(i<romCount){selected=i;open=true;changed=true;}}
- if(usbInputHit(20,234,440,28)){selected=romCount;open=true;}
- if(usbInputHit(20,265,440,28)){selected=romCount+1;open=true;}
+ if(uiCanvasHit(20,LIST_Y,440,VISIBLE_ROWS*ROW_H)){int i=topIndex+(uiCanvasPointerY()-LIST_Y)/ROW_H;if(i<romCount){selected=i;open=true;changed=true;}}
+ if(uiCanvasHit(20,234,440,28)){selected=romCount;open=true;}
+ if(uiCanvasHit(20,265,440,28)){selected=romCount+1;open=true;}
  if(changed){if(selected<romCount)ensureSelectionVisible();drawLibraryFull();}
  if(open){
   if(selected==romCount){enterApp(APP_USB_TRANSFER);return;}
@@ -161,9 +162,10 @@ namespace {
 bool playing=false;
 uint32_t lastNesUs=0;
 void drawControlsHelp() {
-  tft.setTextSize(1);tft.setTextColor(TH().dim,TH().bg);
-  tft.setCursor(6,74);tft.print("UP+OK");tft.setCursor(6,90);tft.print("START");
-  tft.setCursor(6,118);tft.print("DOWN+OK");tft.setCursor(6,134);tft.print("SELECT");
+  fmui::row({6,74,94,24},"UP+OK",false);
+  fmui::label({12,100,82,18},"START",TH().dim,TH().bg);
+  fmui::row({6,126,94,24},"DOWN+OK",false);
+  fmui::label({12,152,82,18},"SELECT",TH().dim,TH().bg);
 }
 
 }
@@ -181,8 +183,8 @@ void nesPlayerEnter() {
   String filename=rom?String("/littlefs")+rom->path:String("");
   if(!rom||!rom->valid||!nesCoreStart(filename.c_str())) {
     drawHeader("NES Player");drawFooter("OK Retry","BACK Library");clearBody();
-    tft.setTextSize(2);tft.setTextColor(TFT_RED,TH().bg);tft.setCursor(30,120);tft.print("ROM failed to start");
-    tft.setTextSize(1);tft.setCursor(30,158);tft.print("Check LittleFS, PSRAM and the ROM file.");return;
+    fmui::row({20,114,440,34},"ROM failed to start",true);
+    fmui::label({30,155,420,20},"Check LittleFS, PSRAM and the ROM file.",TH().text,TH().bg);return;
   }
   inputNesBegin();audioGame();playing=true;lastNesUs=micros();if(!nesFullscreen)drawControlsHelp();
 }

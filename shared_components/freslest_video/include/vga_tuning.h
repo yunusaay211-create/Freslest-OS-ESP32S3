@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <stdint.h>
+// Mode, red, green, blue and clock preset are stored as one validated NVS value.
+#define VGA_DEFAULT 0x0AAA0u
+static inline unsigned vga_part(uint32_t v,unsigned i){return (v>>(4*i))&15u;}
+static inline int vga_tune_valid(uint32_t v){
+ if(v>=0x40000u || (v&15)>3)return 0;
+ for(unsigned i=1;i<=3;i++)if(vga_part(v,i)>15 || vga_part(v,i)<5)return 0;
+ return 1;
+}
+static inline unsigned vga_clock(uint32_t v){
+ const unsigned hz[]={25175000,24000000,25000000,26000000};
+ return hz[vga_part(v,4)&3];
+}
+static inline unsigned vga_level(unsigned input,unsigned max,unsigned gain,unsigned levels,unsigned phase){
+ unsigned d=max*10, scaled=input*gain*levels;
+ if(scaled>=levels*d)return levels;
+ return (scaled+d*phase/8)/d;
+}
+// RGB221 replicates full scale on D7/D4/D1 too. It is a color mapping,
+// never a change to the Installer pin map. Phase 4 selects nearest rounding.
+static inline unsigned vga_channel(unsigned value,unsigned max,unsigned gain,
+                                   unsigned mode,unsigned blue,unsigned phase){
+ if(mode==3)return vga_level(value,max,gain,1,phase)*(blue?3:7);
+ if(mode==2){
+  if(blue)return vga_level(value,max,gain,1,phase)*3;
+  unsigned level=vga_level(value,max,gain,3,phase);
+  return level==3?7:level;
+ }
+ return vga_level(value,max,gain,blue?3:7,4);
+}
+static inline uint8_t vga_palette_color(uint32_t tune,unsigned mode,const uint8_t *rgb,unsigned phase){
+ return (uint8_t)((vga_channel(rgb[0],255,vga_part(tune,1),mode,0,phase)<<5)|
+                  (vga_channel(rgb[1],255,vga_part(tune,2),mode,0,phase)<<2)|
+                   vga_channel(rgb[2],255,vga_part(tune,3),mode,1,phase));
+}

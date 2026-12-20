@@ -9,6 +9,8 @@ import sys
 import zipfile
 
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'installer'))
+from release_version import OS_VERSION
 def image(name,version,limit):
     b=(root/'firmware'/name).read_bytes()
     assert 288 <= len(b) <= limit and b[0] == 0xe9
@@ -27,13 +29,13 @@ def image(name,version,limit):
     return {'size':len(b),'spare':limit-len(b),'sha256':hashlib.sha256(b).hexdigest(),'version':version}
 
 def verify(baseline=None):
-    apps={'OS':image('freslest_os_s3.bin','1.0',0x1b0000),'Doom':image('freslest_doom_s3.bin','6.10',0xe0000)}
+    apps={'OS':image('freslest_os_s3.bin',OS_VERSION,0x1b0000),'Doom':image('freslest_doom_s3.bin','6.11',0xe0000)}
     for name,expected in json.loads((root/'firmware/SHA256.json').read_text()).items():
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected,name
-    with zipfile.ZipFile(root/'updates/Freslest-Update-1.0.zip') as z:
+    with zipfile.ZipFile(root/f'updates/Freslest-Update-{OS_VERSION}.zip') as z:
         assert z.testzip() is None
         m=json.loads(z.read('freslest-update.json'))
-        assert m['format_version']==2 and m['layout']=='freslest-s3-ab-v2' and m['version']=='1.0'
+        assert m['format_version']==2 and m['layout']=='freslest-s3-ab-v2' and m['version']==OS_VERSION
         assert z.read(m['image']['file'])==(root/m['image']['file']).read_bytes()
         assert m['image']['sha256']==apps['OS']['sha256'] and m['image']['size']==apps['OS']['size']
     for args in [[],['--os-only'],['--doom-only'],['--files-only'],['--with-files']]:
@@ -48,7 +50,7 @@ def verify(baseline=None):
                 if keep:
                     assert (root/rel).read_bytes()==z.read(name),str(rel)
                     retained+=1
-    print('PASS: OS 1.0 and retained Doom 6.10 descriptors/chip/flash/limits/XOR/SHA; all manifest entries; update v2 bytes; five flasher maps; retained baseline files:',retained)
+    print(f'PASS: OS {OS_VERSION} and Doom 6.11 descriptors/chip/flash/limits/XOR/SHA; all manifest entries; update v2 bytes; five flasher maps; retained baseline files:',retained)
     print(json.dumps(apps,indent=2))
     return apps,retained
 

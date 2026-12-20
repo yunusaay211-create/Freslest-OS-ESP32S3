@@ -40,6 +40,7 @@
 #include "doomdef.h"
 #include "doomtype.h"
 #include "v_video.h"
+#include "GAMMATBL.h"
 #include "r_draw.h"
 #include "d_main.h"
 #include "d_event.h"
@@ -85,6 +86,7 @@ static void I_UploadNewPalette(int pal)
 
 void I_ShutdownGraphics(void)
 {
+    spi_lcd_stop_presenter();
 }
 
 //
@@ -105,7 +107,6 @@ void I_StartFrame(void)
 
 int I_StartDisplay(void)
 {
-	spi_lcd_wait_finish();
   return true;
 }
 
@@ -124,6 +125,12 @@ static uint16_t *screena, *screenb;
 
 #include "freslest_ota.h"
 
+static void frame_complete(void)
+{
+    if (!freslest_video_starting())
+        freslest_ota_health_tick(freslest_video_healthy());
+}
+
 void I_FinishUpdate (void)
 {
 	uint16_t *scr=(uint16_t*)screens[0].data;
@@ -140,8 +147,6 @@ void I_FinishUpdate (void)
 #endif
 #if 1
 	spi_lcd_send(scr);
-	if (!freslest_video_starting())
-		freslest_ota_health_tick(freslest_video_healthy());
 #endif
 	//Flip framebuffers
 //	if (scr==screena) screens[0].data=screenb; else screens[0].data=screena;
@@ -151,10 +156,23 @@ int16_t lcdpal[256];
 
 void I_SetPalette (int pal)
 {
-	int i, r, g, b, v;
+	int i, v;
 	int pplump = W_GetNumForName("PLAYPAL");
 	const byte * palette = W_CacheLumpNum(pplump);
 	palette+=pal*(3*256);
+    // Correct each channel once per palette change, before either physical
+    // output quantizes it. Never modify the memory-mapped WAD palette.
+    static byte corrected_palette[3*256];
+    int gamma = usegamma >= 0 && usegamma <= 4 ? usegamma : 0;
+    const byte *gtable = GAMMATBL_dat + gamma*256;
+    for (i=0; i<3*256; ++i) corrected_palette[i] = gtable[palette[i]];
+    palette = corrected_palette;
+    if(freslest_video_output()==FRESLEST_DISPLAY_VGA){
+        spi_lcd_set_palette_rgb888(palette);
+        lprintf(LO_INFO,"DOOM_COLOR:C5 PLAYPAL=%d gamma=%d RGB888 index4=%u,%u,%u\n",pal,gamma,palette[12],palette[13],palette[14]);
+        W_UnlockLumpNum(pplump);
+        return;
+    }
 	for (i=0; i<256 ; i++) {
 		v=((palette[0]>>3)<<11)+((palette[1]>>2)<<5)+(palette[2]>>3);
 		lcdpal[i]=(v>>8)+(v<<8);
@@ -246,6 +264,9 @@ void I_InitGraphics(void)
     /* Initialize the input system */
     I_InitInputs();
 	gamepadInit();
+    // Capture actual VGA routes after all Doom peripherals have initialized.
+    if(freslest_video_output()==FRESLEST_DISPLAY_VGA)freslest_video_diagnostics();
+    spi_lcd_start_presenter(frame_complete);
 
   }
 }

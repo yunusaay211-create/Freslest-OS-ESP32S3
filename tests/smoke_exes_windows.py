@@ -5,8 +5,12 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'installer'))
+from release_version import OS_VERSION
+
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -18,11 +22,11 @@ checks = []
 diagnostics_path = ROOT / 'dist/INSTALLER_DIAGNOSTICS.json'
 subprocess.run([str(ROOT / 'dist/Freslest Installer.exe'), '--diagnostics', str(diagnostics_path)], check=True, timeout=60)
 diagnostics = json.loads(diagnostics_path.read_text(encoding='utf-8'))
-if not diagnostics['ok'] or not diagnostics['frozen'] or len(diagnostics['firmware']) != 7 or set(diagnostics['installer_languages']) != {'tr', 'en'} or diagnostics['firmware_version'] != '1.0':
+if not diagnostics['ok'] or not diagnostics['frozen'] or len(diagnostics['firmware']) != 7 or set(diagnostics['installer_languages']) != {'tr', 'en'} or diagnostics['firmware_version'] != OS_VERSION or diagnostics.get('sd_audio_files')!=112:
     raise RuntimeError('The actual frozen installer did not validate its bundled flash components.')
-for name, title, arguments in [('Freslest Installer.exe', 'Freslest Installer | OS 1.0', []),
-                    ('Freslest Installer.exe', 'Freslest Installer | OS 1.0 | English', ['--lang', 'en']),
-                    ('Freslest USB Viewer.exe', 'Freslest USB Viewer | OS 1.0', [])]:
+for name, title, arguments in [('Freslest Installer.exe', f'Freslest Installer | OS {OS_VERSION}', []),
+                    ('Freslest Installer.exe', f'Freslest Installer | OS {OS_VERSION} | English', ['--lang', 'en']),
+                    ('Freslest USB Viewer.exe', f'Freslest USB Viewer | OS {OS_VERSION}', [])]:
     exe = ROOT / 'dist' / name
     process = subprocess.Popen([str(exe), *arguments], cwd=ROOT / 'dist')
     found = []

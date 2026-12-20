@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-bool canRun3DTester();
+void test3dPresented(uint32_t presentation);
 
 // State-based 3D Tester (no while loops)
 void test3dEnter();

@@ -1,4 +1,5 @@
 #include "system_status.h"
+#include "coreboost.h"
 #include "dht11_decode.h"
 #include "settings.h"
 #include "wifi_manager.h"
@@ -8,8 +9,9 @@
 #include <sys/time.h>
 #include <driver/gpio.h>
 #include <esp_timer.h>
+#include <freslest_video.h>
 
-static constexpr int DHT_PIN=38;
+#define DHT_PIN FL_PIN(DHT)
 static bool dhtStarted=false,dhtValid=false,ntpStarted=false;
 static uint32_t dhtStart=0,dhtLast=0,dhtGood=0;
 static float temperature=0,humidity=0;
@@ -26,7 +28,9 @@ static bool waitLevel(int level,uint32_t limit) {
 }
 static bool readDht() {
   uint8_t data[5]={0};bool ok=true;
-  portENTER_CRITICAL(&dhtMux);
+  // VGA bounce refills must stay runnable through the DHT pulse train.
+  const bool maskInterrupts=freslest_video_output()!=FRESLEST_DISPLAY_VGA;
+  if(maskInterrupts)portENTER_CRITICAL(&dhtMux);
   gpio_set_direction((gpio_num_t)DHT_PIN,GPIO_MODE_INPUT);
   // end host high pulse -> sensor response LOW/HIGH -> first data LOW
   ok=waitLevel(1,120)&&waitLevel(0,120)&&waitLevel(1,120);
@@ -34,9 +38,13 @@ static bool readDht() {
     ok=waitLevel(0,100);
     int64_t start=esp_timer_get_time();
     if(ok)ok=waitLevel(1,100);
-    if(ok) data[i/8]=(uint8_t)((data[i/8]<<1)|((esp_timer_get_time()-start)>45));
+    if(ok){
+      const int64_t high=esp_timer_get_time()-start;
+      if(!maskInterrupts&&(high<10||high>90))ok=false;
+      data[i/8]=(uint8_t)((data[i/8]<<1)|(high>45));
+    }
   }
-  portEXIT_CRITICAL(&dhtMux);
+  if(maskInterrupts)portEXIT_CRITICAL(&dhtMux);
   return ok&&dht11Decode(data,temperature,humidity);
 }
 bool rtcGetLocal(struct tm& out) {
@@ -56,7 +64,7 @@ void rtcSyncRequest() {
 }
 void systemStatusBegin() {
   setenv("TZ","TRT-3",1);tzset();
-  pinMode(DHT_PIN,INPUT_PULLUP);dhtLast=millis();
+  if(FL_HAS(DHT)){pinMode(DHT_PIN,INPUT_PULLUP);dhtLast=millis();}
   wifiManagerBegin();
 }
 void systemStatusUpdate(uint32_t now) {
@@ -64,7 +72,8 @@ void systemStatusUpdate(uint32_t now) {
   bool online=WiFi.status()==WL_CONNECTED;struct tm clock;
   if(online&&(!hadInternetLink||!ntpStarted||(!rtcGetLocal(clock)&&(uint32_t)(now-ntpAttemptAt)>=30000u)))rtcSyncRequest();
   hadInternetLink=online;
-  if(!dhtStarted&&now-dhtLast>=2100) {
+  if(!FL_HAS(DHT))return;
+  if(!dhtStarted&&now-dhtLast>=2100 && now-dhtLast>=boost::sensorInterval()) {
     pinMode(DHT_PIN,OUTPUT_OPEN_DRAIN);digitalWrite(DHT_PIN,LOW);
     dhtStart=now;dhtStarted=true;
   } else if(dhtStarted&&now-dhtStart>=20) {
@@ -88,15 +97,16 @@ void systemStatusDraw(bool force) {
   snprintf(text,sizeof(text),"%s|%s|%u|%u",clock,temp,wifiState,btState);
   if(!force&&!strcmp(text,previous))return;
   strlcpy(previous,text,sizeof(previous));
-  tft.fillRect(116,2,280,20,TH().panel);
+  bool compact=tft.width()==320;
+  tft.fillRect(compact?110:116,2,compact?164:280,20,TH().panel);
   tft.setTextSize(1);tft.setTextColor(TH().text,TH().panel);
-  tft.setCursor(120,8);tft.print(clock);tft.setCursor(180,8);tft.print(temp);
+  tft.setCursor(compact?112:120,8);if(compact)tft.printf("%.5s",clock);else tft.print(clock);tft.setCursor(compact?162:180,8);tft.print(temp);
   uint16_t wc=wifiState==2?TH().accent:wifiState==1?0xFDA0:TH().dim;
-  const int x=354,y=6;
+  const int x=compact?225:354,y=6;
   tft.drawLine(x-9,y+3,x-5,y,wc);tft.drawLine(x-5,y,x+5,y,wc);tft.drawLine(x+5,y,x+9,y+3,wc);
   tft.drawLine(x-6,y+7,x-3,y+4,wc);tft.drawLine(x-3,y+4,x+3,y+4,wc);tft.drawLine(x+3,y+4,x+6,y+7,wc);
   tft.fillCircle(x,y+12,2,wc);
-  uint16_t bc=btState==2?TH().accent:btState==1?0xFDA0:TH().dim;const int bx=382,by=4;
+  uint16_t bc=btState==2?TH().accent:btState==1?0xFDA0:TH().dim;const int bx=compact?255:382,by=4;
   tft.drawLine(bx,by,bx,by+17,bc);tft.drawLine(bx,by,bx+5,by+5,bc);
   tft.drawLine(bx+5,by+5,bx-5,by+13,bc);tft.drawLine(bx-5,by+4,bx+5,by+12,bc);
   tft.drawLine(bx+5,by+12,bx,by+17,bc);

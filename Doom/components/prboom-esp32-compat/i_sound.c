@@ -33,6 +33,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "driver/uart.h"
+#include "../../../common/board/fl_board.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "esp_err.h"
@@ -63,12 +64,12 @@
 #include "d_main.h"
 
 #define DF_UART         UART_NUM_1
-#define DF_TX_GPIO      18
-#define DF_RX_GPIO      17
+#define DF_TX_GPIO      FL_PIN(TX)
+#define DF_RX_GPIO      FL_PIN(RX)
 #define DF_BAUD         9600
 #define DF_VOLUME       24   /* safe fallback before reading saved preference */
 
-#define PWM_SFX_GPIO    21
+#define PWM_SFX_GPIO    FL_PIN(PWM)
 #define PWM_SAMPLE_HZ   8000
 #define PWM_CARRIER_HZ  30000 /* safer for S3 10-bit LEDC clocks */
 #define PWM_CENTER      512
@@ -255,6 +256,7 @@ static int pwm_sfx_init(void)
 
 static void pwm_sfx_shutdown(void)
 {
+    if (!FL_HAS(PWM)) return;
     sfx_ready = 0;
     if (sfx_timer) {
         if (sfx_timer_running) esp_timer_stop(sfx_timer);
@@ -280,7 +282,7 @@ static void pwm_sfx_start(void)
         return;
     }
     sfx_timer_running = 1;
-    printf("PWM_SFX: PCM_READY GPIO21 carrier=%luHz sample=%dHz; no boot beep\n",
+    printf("PWM_SFX: PCM_READY PWM carrier=%luHz sample=%dHz; no boot beep\n",
            (unsigned long)ledc_get_freq(LEDC_LOW_SPEED_MODE, PWM_TIMER), PWM_SAMPLE_HZ);
 }
 
@@ -350,8 +352,15 @@ static int df_write_packet(uint8_t cmd, uint16_t param, int request_ack)
 static void df_card_changed(int present)
 {
     if (df_card_present != present) {
+        int was_removed = df_card_present == 0;
         df_card_present = present;
-        ++df_media_serial;
+        /* A late first online reply only confirms the startup card. Replay
+         * the desired track only after an actual removal/reinsertion. */
+        if (!present || was_removed) {
+            ++df_media_serial;
+            printf("DFPLAYER: SD %s; update current music state\n",
+                   present ? "reinserted" : "removed");
+        }
     }
 }
 
@@ -360,8 +369,10 @@ static void df_receive_packet(const uint8_t *p)
     uint16_t param = ((uint16_t)p[5] << 8) | p[6];
     switch (p[3]) {
     case 0x3A: /* inserted */
-    case 0x3F: /* online sources */
         if (param & 2) df_card_changed(1);
+        break;
+    case 0x3F: /* complete online-source mask, including an absent SD card */
+        df_card_changed((param & 2) != 0);
         break;
     case 0x3B: /* removed */
         if (param & 2) df_card_changed(0);
@@ -373,7 +384,7 @@ static void df_receive_packet(const uint8_t *p)
         df_end_pending = 1;
         break;
     case 0x42:
-        df_status_value = param & 0xFF;
+        df_status_value = param;
         ++df_status_serial;
         break;
     case 0x40:
@@ -421,7 +432,6 @@ typedef struct {
     unsigned phase; /* 0 loop-off, 1 stop, 2 play, 3 settle, 4 query, 5 ready */
     int volume;
     int paused;
-    int retries;
     int64_t started_us;
     int64_t deadline_us;
     uint32_t query_serial;
@@ -450,7 +460,6 @@ static void df_worker_step(int64_t now)
         df_state.media_serial = df_media_serial;
         df_state.phase = 0;
         df_state.paused = 0;
-        df_state.retries = 0;
         df_end_pending = 0;
     }
     if (now < df_next_command_us) return;
@@ -499,11 +508,12 @@ static void df_worker_step(int64_t now)
         return;
     case 4:
         if (df_status_serial != df_state.query_serial) {
-            if (df_status_value == 0 && df_state.retries < 2) {
-                ++df_state.retries;
-                df_state.phase = 1; /* stopped/busy: bounded STOP -> PLAY retry */
-                return;
-            }
+            /* Status has no track/request ID and can report a stale stopped
+             * state. Keep this diagnostic: never interrupt a written PLAY
+             * with speculative STOP -> PLAY. */
+            if ((df_status_value & 0xFF) != 1)
+                printf("DFPLAYER: start status=0x%04x; no automatic replay\n",
+                       df_status_value);
             df_state.phase = 5;
         } else if (now >= df_state.deadline_us) {
             /* Missing RX feedback must not disable an otherwise working module. */
@@ -524,7 +534,7 @@ static void df_worker_step(int64_t now)
     if (df_end_pending) {
         df_end_pending = 0;
         if (r.looping && !r.paused && now - df_state.started_us >= DF_START_SETTLE_US) {
-            df_state.retries = 0;
+            printf("DFPLAYER: SD completion; repeat /MP3/%04u.mp3 in 1s\n", r.track);
             df_state.deadline_us = now + 1000000;
             df_state.phase = 6; /* delayed repeat of the CURRENT desired file */
         }
@@ -695,8 +705,9 @@ void I_InitSound(void)
     if (df_ready || sfx_ready) return;
     freslest_audio_mute_early();
 
-    if (!pwm_sfx_init())
-        printf("PWM_SFX: FAILED to initialize; GPIO21 effects DISABLED\n");
+    if (!FL_HAS(PWM)) sfx_ready=0;
+    else if (!pwm_sfx_init())
+        printf("PWM_SFX: FAILED to initialize; effects DISABLED\n");
     else
         printf("PWM_SFX: READY GPIO%d carrier=%d Hz sample=%d Hz voices=%d; "
                "silent PCM start after DFPlayer initialization\n",
@@ -710,7 +721,7 @@ void I_InitSound(void)
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT
     };
-    if (uart_param_config(DF_UART, &uart_cfg) == ESP_OK &&
+    if (FL_HAS(DF) && uart_param_config(DF_UART, &uart_cfg) == ESP_OK &&
         uart_set_pin(DF_UART, DF_TX_GPIO, DF_RX_GPIO,
                      UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK &&
         uart_driver_install(DF_UART, 1024, 256, 0, NULL, 0) == ESP_OK) {
@@ -762,7 +773,7 @@ void I_InitSound(void)
             printf("DFPLAYER: cannot allocate music task; music disabled\n");
         }
     } else {
-        printf("DFPLAYER: UART initialization failed; music disabled\n");
+        if (FL_HAS(DF)) printf("DFPLAYER: UART initialization failed; music disabled\n");
     }
     snd_card = sfx_ready ? 1 : 0;
     mus_card = df_ready ? 1 : 0;

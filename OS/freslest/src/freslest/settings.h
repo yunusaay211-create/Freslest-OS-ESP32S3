@@ -15,6 +15,9 @@ Theme& TH();
 
 void settingsLoad();
 void settingsSave();
+bool settingsSaveChecked();
+bool settingsSetBoostEnabled(bool value);
+bool settingsSetBoostMode(uint8_t raw);
 
 // ===== Sound =====
 extern bool soundEnabled;
@@ -29,4 +32,4 @@ extern String wifiSSID;
 extern String wifiPASS;
 
 void settingsSetWifiCreds(const String& ssid, const String& pass);
-void settingsFactoryReset();   // theme/brightness/wifi/bt + note file
+bool settingsSaveWifiForSetup(const char *ssid,const char *password);

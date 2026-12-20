@@ -86,9 +86,10 @@ inline MockUSB USB;
 inline bool tud_connect(){testUsbConnected=true;return true;}
 inline bool tud_disconnect(){testUsbConnected=false;return true;}
 inline bool tud_mounted(){return testUsbConnected;}
-struct MockTheme {uint16_t bg=0,panel=1,text=2,dim=3;};
+struct MockTheme {uint16_t bg=0,panel=1,text=2,dim=3,selbg=4,accent=5;};
 inline const MockTheme& TH(){static MockTheme theme;return theme;}
 struct MockDisplay {
+ void fillRoundRect(int,int,int,int,int,uint16_t){}
  void fillScreen(uint16_t){++testFullRedraws;}void fillRect(int,int,int,int,uint16_t){}void setTextColor(uint16_t,uint16_t){}void setTextSize(int){}void setCursor(int,int){}void print(const char*){}
  template<class... A>void printf(const char*,A...){}
 };inline MockDisplay tft;

@@ -8,7 +8,7 @@ enum AppId : uint8_t {
   APP_APPS,
   APP_SETTINGS,
   APP_SYSINFO,
-  APP_TEST,
+  APP_MANAGER,
   APP_TEST_BUTTONS,
   APP_TEST_3D,
   APP_GAME,
@@ -43,9 +43,12 @@ enum AppId : uint8_t {
   APP_FRESLEST_UPDATE,
   APP_FILES,
   APP_SET_DISPLAY,
-  APP_SET_TV,
-  APP_SET_TV_COLOR,
   APP_BROWSER,
+  APP_FRESTORE,
+  APP_FRESTORE_APPS,
+  APP_TERMINAL,
+  APP_NETWORK_UPDATE,
+  APP_SYSTEM_ACTION,
 };
 
 extern AppId app;
@@ -73,12 +76,11 @@ void taskSwitcherHandle(uint32_t now);
 void drawApps();
 void drawSettings();
 void drawSysInfo();
-void drawTestBase();
-void drawTestStatesOnly();
 
 // ===== Navigation / Loop =====
 AppId menuToApp(int idx);
 void enterApp(AppId next);
+void appWindowTransition(AppId next,bool suspend,bool resume);
 void backToMenu();
 void appLoop(uint32_t now);
 
@@ -95,6 +97,7 @@ void calcEnter();
 void calcLoop(uint32_t now);
 
 void filesEnter();
+bool filesBusy();
 void filesLoop(uint32_t now);
 void noteExit();
 void noteEnter();
@@ -109,13 +112,8 @@ void clockLoop(uint32_t now);
 
 // ===== Settings =====
 void setDisplayEnter();
+void setDisplayExit();
 void setDisplayLoop(uint32_t now);
-void setTvEnter();
-void setTvLoop(uint32_t now);
-void setTvExit();
-void setTvColorEnter();
-void setTvColorLoop(uint32_t now);
-void setTvColorExit();
 void setBrightnessEnter();
 void setBrightnessLoop(uint32_t now);
 
@@ -161,6 +159,7 @@ void nesPlayerLoop(uint32_t now);
 AppId settingsMenuToApp(int idx);
 int& __settingsIndex();
 int  __settingsCount();
+int  __settingsMenuHit();
 
 // ===== Internal menu helpers =====
 int& __appsIndex();
@@ -170,7 +169,9 @@ AppId __appsMenuToApp(int idx);
 
 int& __gameIndex();
 int  __gameCount();
-AppId __gameMenuToApp(int idx);
+int gameHit();
+void gamesRefresh(uint32_t now);
+void launchSelectedGame();
 
 // ===== Cleanup on exit =====
 void setWifiExit();

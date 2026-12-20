@@ -1,30 +1,24 @@
-FRESLEST OS 1.0 — DOĞRULAMA SONUCU
+Freslest OS 1.5.5 · ESP32-S3 N16R8 · Yerel doğrulama
 
-Installer açılışında Dil / Language: Türkçe veya English seçilebilir.
-Kurulum adımları, uyarılar, hata/sonuç ekranları ve installer günlükleri çevrilmiştir.
-İki uygulama gerçek Windows ortamında 64 bit Python 3.11.9 / PyInstaller 6.22.3 ile derlendi.
-Freslest Installer.exe: 17934434 bayt
-Freslest USB Viewer.exe: 11561815 bayt
+20 Aralık 2026
+Firmware kaynağı  c070f1fdc003ea25c0b0b17c004edad6a8b3e29a
+ESP-IDF 5.4.4 · Xtensa GCC 14.2.0 · 16 MiB DIO flash · 8 MiB octal PSRAM
 
-35 kaynak testi geçti: 15 firmware, 11 installer/dil/tanılama ve 9 Viewer testi.
-Türkçe ve English paketli Installer ile Viewer görünür pencere açtı ve normal kapandı.
-Paketli Installer'ın gerçek esptool 4.11.0 ve ESP32-S3 stub kaynakları doğrulandı.
-Paketli Installer içindeki yedi firmware dosyasının hash ve boyut kontrolleri geçti.
-Gömülü OS uygulama descriptor sürümü 1.0 olarak ayrıca doğrulandı.
-İndirilen iki EXE'nin SHA256 değerleri Windows derleme raporuyla eşleşti.
-Viewer FPS hesaplamasında eşit zaman değerlerinin yol açtığı sıfıra bölme düzeltildi.
+Ekran       OS imajı (bayt)    OS yuvasında boş (bayt)
+ILI9488          1 760 240                     9 232
+ILI9341          1 760 736                     8 736
+VGA              1 760 912                     8 560
 
-System Info, esp_app_get_description()->version alanını okur.
-Bu OS alanı 6.16 → 1.0 yapıldı; XOR sağlama toplamı ve SHA256 footer yeniden hesaplandı.
-OS kaynakları yeniden derlenmedi. Tam 36 bayt değişti; diğer kod/veri baytları aynıdır.
-Doom ve diğer altı firmware dosyası özgün paketle birebir aynıdır.
-Tam kaynak paketi OS/CMakeLists.txt içindeki PROJECT_VER de 1.0 olarak ayarlandı.
-Yeni OS SHA256: c3815e88e6edce96536e5dedb380e056b80ce9c937f2b4b5468e26f1774455ea
+Üç profil için yerel derleme tamamlandı. Uygulama kimliği ve sürümü,
+ekran profili, flash adresleri, bölüm tablosu ve bootloader doğrulandı.
+Çıktı arşivi ve beş imaj SHA-256 denetiminden geçti.
+OS ve Doom için 12 HTTP isteği ile 403 yanıtları bilgisayarda sınandı.
 
-GitHub Actions: https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/actions/runs/39839956134
-Kaynak commit: f455a996c7494a74d0d28d9e8d578b675d862cae
+Tekrar çalıştırmak için ESP-IDF ortamında depo kökünü aç.
+  python tools/local_firmware_release.py
+  python tests/run_ota_http_tests.py
+  python -m unittest discover -s tests -p test_os_release_labels.py
 
-SINIR: Fiziksel ESP32-S3 bağlı değildir. Cihaza yazma, ekrandan aktarım ve
-PC klavye/fare kontrolü fiziksel cihazda bu ortamda test edilmedi.
-Eski firmware yüklü cihazda sürümün değişmesi için yeni OS yüklenmelidir.
-USB güncelleme ZIP'i yalnızca OS'yi günceller; installer başlangıç LittleFS içeriğini de yazar.
+Bu denetim fiziksel ESP32-S3, Windows uygulama açılışı veya canlı OTA
+yayını testi içermez. Eski Windows doğrulama kayıtları validation altında
+legacy-1.0 dizininde saklanır. Güncel kılavuz docs/UPDATE_1_5_5_TR.md içindedir.

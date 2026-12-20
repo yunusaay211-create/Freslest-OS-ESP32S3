@@ -3,6 +3,7 @@
 #include "../../gfx.h"
 #include "../../input.h"
 #include "settings.h"
+#include "fmui_controls.h"
 #include "game.h" // DinoGame
 #include "audio_manager.h"
 
@@ -41,10 +42,10 @@ static void snSpawnFood(){
 
 static int snCs=12;
 static int snOx=0, snOy=0;
-static bool snUi=false;
-
-static void drawSnakeCell(int x,int y,uint16_t c){
-  tft.fillRect(snOx + x*snCs, snOy + y*snCs, snCs-1, snCs-1, c);
+static void snakeStatus(){
+  tft.fillRect(snOx,271,144,22,TH().bg);
+  char status[32];snprintf(status,sizeof(status),"Length   %d",snLen);
+  fmui::label({snOx,271,144,22},status,TH().text,TH().bg);
 }
 static void drawSnakeFull(){
   // Draw UI once + full redraw (used on enter / restart / death)
@@ -58,8 +59,7 @@ static void drawSnakeFull(){
   int cs=snCs;
   int ox=snOx;
   int oy=snOy;
-  snUi=true;
-tft.fillRoundRect(ox-6, oy-6, SN_W*cs+12, SN_H*cs+12, 12, TH().panel);
+  tft.fillRoundRect(ox-6, oy-6, SN_W*cs+12, SN_H*cs+12, 12, TH().panel);
   tft.drawRoundRect(ox-6, oy-6, SN_W*cs+12, SN_H*cs+12, 12, TH().dim);
 
   // draw cells
@@ -74,16 +74,8 @@ tft.fillRoundRect(ox-6, oy-6, SN_W*cs+12, SN_H*cs+12, 12, TH().panel);
     }
   }
 
-  tft.setTextSize(1);
-  tft.setTextColor(TH().dim, TH().bg);
-  tft.setCursor(24, 285);
-  tft.print("Length: ");
-  tft.print(snLen);
-  if(!snAlive){
-    tft.setTextColor(0xF800, TH().bg);
-    tft.setCursor(260, 285);
-    tft.print("GAME OVER");
-  }
+  snakeStatus();
+  if(!snAlive)fmui::button({ox+148,271,140,22},"Game over",true);
 }
 
 void snakeEnter(){
@@ -143,6 +135,7 @@ void snakeLoop(uint32_t now){
     snLen++;
     if(snLen>SN_W*SN_H-1) snLen=SN_W*SN_H-1;
     snSpawnFood();
+    snakeStatus();
   }
 
   // incremental redraw (no flash): erase tail, draw head + food
@@ -161,7 +154,6 @@ void snakeLoop(uint32_t now){
 
 // ===== 2048 =====
 static uint16_t g[4][4];
-static uint32_t gLast=0;
 static bool gOver=false;
 
 static void gAdd(){
@@ -234,33 +226,25 @@ static void draw2048(){
   drawFooter("D-Pad Move", "OK Restart  BACK Menu");
   clearBody();
 
-  int s=52, pad=4;
+  int s=52, pad=3;
   int ox=(480-(4*s))/2;
-  int oy=70;
+  int oy=56;
   tft.fillRoundRect(ox-10, oy-10, 4*s+20, 4*s+20, 14, TH().panel);
   tft.drawRoundRect(ox-10, oy-10, 4*s+20, 4*s+20, 14, TH().dim);
 
   for(int y=0;y<4;y++){
     for(int x=0;x<4;x++){
       int v=g[y][x];
-      uint16_t fill = v? TH().selbg : TH().bg;
-      tft.fillRoundRect(ox+x*s+pad, oy+y*s+pad, s-2*pad, s-2*pad, 12, fill);
-      tft.drawRoundRect(ox+x*s+pad, oy+y*s+pad, s-2*pad, s-2*pad, 12, TH().dim);
+      fmui::Rect tile{ox+x*s+pad,oy+y*s+pad,s-2*pad,s-2*pad};
+      uint16_t fill=v?fmui::mix(TH().selbg,TH().accent,std::min(9,__builtin_ffs(v)-1),10):TH().bg;
+      fmui::panel(tile,fill);
       if(v){
-        tft.setTextColor(TH().text, fill);
-        tft.setTextSize(2);
-        tft.setCursor(ox+x*s+20, oy+y*s+30);
-        tft.print(v);
+        char value[12];snprintf(value,sizeof(value),"%d",v);
+        fmui::readout(tile,value,v>=32?TH().bg:TH().text,fill);
       }
     }
   }
-
-  if(gOver){
-    tft.setTextSize(2);
-    tft.setTextColor(0xF800, TH().bg);
-    tft.setCursor(160, 285);
-    tft.print("GAME OVER");
-  }
+  if(gOver)fmui::label({0,275,480,20},"Game over",TH().accent,TH().bg,fmui::Center);
 }
 
 void g2048Enter(){
@@ -275,7 +259,6 @@ void g2048Loop(uint32_t now){
     if(bOk.pressed()) g2048Enter();
     return;
   }
-  bool action=false;
   int dx=0,dy=0;
   if(bUp.pressed()) dy=-1;
   if(bDown.pressed()) dy=1;
@@ -362,40 +345,18 @@ static void drawMines(){
     for(int x=0;x<MN_W;x++){
       int px=ox+x*cs, py=oy+y*cs;
       bool sel=(x==mnCx && y==mnCy);
-      uint16_t cell = mnOpen[y][x] ? TH().bg : TH().panel;
-      tft.fillRect(px, py, cs-1, cs-1, cell);
-      if(sel) tft.drawRect(px, py, cs-1, cs-1, TH().accent);
-
-      if(mnFlag[y][x]){
-        tft.setTextSize(2);
-        tft.setTextColor(TH().accent, cell);
-        tft.setCursor(px+8, py+6);
-        tft.print("F");
-      } else if(mnOpen[y][x]){
-        if(mnVal[y][x]==9){
-          tft.setTextSize(2);
-          tft.setTextColor(0xF800, cell);
-          tft.setCursor(px+8, py+6);
-          tft.print("*");
-        } else if(mnVal[y][x]>0){
-          tft.setTextSize(2);
-          tft.setTextColor(TH().text, cell);
-          tft.setCursor(px+10, py+6);
-          tft.print((int)mnVal[y][x]);
-        }
+      fmui::Rect r{px,py,cs-2,cs-2};
+      uint16_t cell=sel?TH().selbg:mnOpen[y][x]?TH().bg:fmui::mix(TH().panel,TH().text,1,8);
+      fmui::panel(r,cell);
+      if(sel)tft.drawRoundRect(px,py,r.w,r.h,6,TH().accent);
+      int v=mnVal[y][x];
+      if(mnFlag[y][x] || (mnOpen[y][x] && v)){
+        char mark[]={mnFlag[y][x]?'F':v==9?'*':char('0'+v),0};
+        fmui::label(r,mark,mnFlag[y][x]?TH().accent:v==9?0xf800:TH().text,cell,fmui::Center);
       }
     }
   }
-
-  if(mnDead){
-    tft.setTextSize(2);
-    tft.setTextColor(0xF800, TH().bg);
-    tft.setCursor(330, 110);
-    tft.print("BOOM!");
-    tft.setTextSize(1);
-    tft.setCursor(330, 140);
-    tft.print("OK=Restart");
-  }
+  if(mnDead)fmui::button({120,268,240,24},"Game over    OK Restart",true);
 }
 
 static uint32_t mnOkDownAt=0;
@@ -550,18 +511,11 @@ static void drawTetris(){
     }
   }
 
-  tft.setTextSize(2);
-  tft.setTextColor(TH().text, TH().bg);
-  tft.setCursor(20, 90);
-  tft.print("Score");
-  tft.setCursor(20, 120);
-  tft.print(tScore);
-
-  if(tDead){
-    tft.setTextColor(0xF800, TH().bg);
-    tft.setCursor(20, 170);
-    tft.print("GAME OVER");
-  }
+  char score[18];snprintf(score,sizeof(score),"%d",int(tScore));
+  fmui::panel({16,84,144,72},TH().panel);
+  fmui::label({16,89,144,20},"Score",TH().dim,TH().panel,fmui::Center);
+  fmui::readout({16,111,144,38},score,TH().text,TH().panel);
+  if(tDead)fmui::button({16,170,144,26},"Game over",true);
 }
 
 void tetrisEnter(){

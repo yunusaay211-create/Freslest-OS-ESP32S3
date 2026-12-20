@@ -84,11 +84,23 @@ class WizardLanguageTests(unittest.TestCase):
         back = next(widget for widget in widgets(self.window)
                     if isinstance(widget, app.ttk.Button) and str(widget.cget('text')) == '← Back')
         back.invoke()
+        # COM > Displays > Welcome; the chosen LCD survives language changes.
+        back = next(widget for widget in widgets(self.window)
+                    if isinstance(widget, app.ttk.Button) and str(widget.cget('text')) == '← Back')
+        back.invoke()
         self.choose('Türkçe')
         self.window.ports()
         self.assertIn('2 / 3   COM PORTUNU SEÇ', labels(self.window))
         self.assertEqual(self.window.port.get(), 'COM27')
         self.assertEqual(self.window.baud.get(), '115200')
+
+    def test_current_release_in_both_languages(self):
+        for language in ('English', 'Türkçe'):
+            self.choose(language)
+            self.assertIn(f'OS {app.OS_VERSION}', self.window.title())
+            self.assertTrue(any(f'OS {app.OS_VERSION}' in text for text in labels(self.window)))
+            self.assertIn(app.OS_VERSION, self.window.t('confirm', port='COM5', display='ILI9341'))
+            self.assertIn(f'OS {app.OS_VERSION}', self.window.t('success_summary'))
 
     def test_english_validation_and_overwrite_confirmation(self):
         self.choose('English')
