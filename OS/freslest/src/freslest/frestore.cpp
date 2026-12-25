@@ -208,7 +208,7 @@ void draw(){
     }else if(view==View::Destination){
         wrap("Select installation location",12,46,1);
         for(unsigned i=0;i<3;++i){
-            if(i==party::Usb && !volumes[i].mounted)continue;
+
             char s[88];
             if(!volumes[i].mounted)snprintf(s,sizeof(s),"%s  -  unavailable",party::targetName(i));
             else snprintf(s,sizeof(s),"%s  %llu KiB free%s",party::targetName(i),
