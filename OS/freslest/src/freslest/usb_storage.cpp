@@ -111,12 +111,16 @@ void checkPresence(){
   process({Remove,0,nullptr});
 }
 void worker(void*){
-  int64_t lastCheck=0;
+  int64_t lastCheck=0, lastRetry=0;
   for(;;){
     Command cmd{};
     if(xQueueReceive(events,&cmd,pdMS_TO_TICKS(100))==pdTRUE)process(cmd);
     int64_t now=esp_timer_get_time();
     if(now-lastCheck>=500000){lastCheck=now;checkPresence();}
+    if(now-lastRetry>=5000000){
+      lastRetry=now;
+      if(address && usbStorageInfo().state==UsbStorageState::Error)process({Retry,0,nullptr});
+    }
     vTaskDelay(1);
   }
 }
