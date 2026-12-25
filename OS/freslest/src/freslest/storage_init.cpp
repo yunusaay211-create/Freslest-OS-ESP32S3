@@ -22,7 +22,12 @@ uint64_t physicalIdentity() {
 }
 uint64_t mountCard() {
   driverMounted = SD.begin(PIN_SD_CS, SPI, 4000000, sdRoot, 6, false, true);
-  return driverMounted ? physicalIdentity() : 0;
+  if (!driverMounted) return 0;
+  for (unsigned attempt=0; attempt<3; ++attempt) {
+    if (uint64_t id=physicalIdentity()) return id;
+    delay(20);
+  }
+  return 0;
 }
 void probe(void *) {
   uint64_t oldId = freslestSdIdentity(), newId = 0;
@@ -100,7 +105,7 @@ uint64_t freslestSdIdentity() {
 bool freslestSdMounted() { return freslestSdIdentity() != 0; }
 bool freslestSdAcquire() {
   portENTER_CRITICAL(&sdGate);
-  bool ok = sdIdentity != 0;
+  bool ok = sdIdentity != 0 && !probing;
   if (ok) ++sdUsers;
   portEXIT_CRITICAL(&sdGate);
   return ok;
@@ -114,7 +119,7 @@ bool freslestSdVerify(uint64_t expected) {
   return expected && expected == freslestSdIdentity() && expected == physicalIdentity();
 }
 void freslestSdPoll(uint32_t now) {
-  if (!busReady || now - lastProbe < (freslestSdMounted() ? 3000u : 9000u)) return;
+  if (!busReady || now - lastProbe < (freslestSdMounted() ? 3000u : 3000u)) return;
   portENTER_CRITICAL(&sdGate);
   bool start = !probing && !sdUsers;
   if (start) probing = true;
