@@ -125,7 +125,7 @@ const char *volumeName(unsigned v){return uiLabel(v==0?"Internal":v==1?"USB":"SD
 bool available(unsigned v){return v==0?true:v==1?usbStorageInfo().state==UsbStorageState::Ready:sdPresent;}
 int tabX(unsigned v){return v==0?12:v==1?204:108;}
 void tabs(){
-    for(unsigned v=0;v<3;++v)if(available(v))button(tabX(v),48,90,volumeName(v),v==disk);
+    for(unsigned v=0;v<3;++v)button(tabX(v),48,90,volumeName(v),v==disk);
 }
 void drawFolderGrid(){
     char text[72];
@@ -142,6 +142,9 @@ void drawFolderGrid(){
             if(files.mounted)snprintf(text,sizeof(text),uiLabel("Files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
             else snprintf(text,sizeof(text),"%s",uiLabel("Internal files: unavailable"));
             fmui::row(uiBox(16,186,448,34),text,false);
+        } else {
+            fmui::row(uiBox(16,148,448,34),disk==1?usbStorageInfo().message:(sdPresent?"SD Card ready":"SD Card not mounted; reconnect card"),false);
+            if(disk==1 && !usbInputHostMode())button(16,230,300,"Switch to USB host",false);
         }
         return;
     }
@@ -364,7 +367,7 @@ void filesLoop(uint32_t now) {
   if(usb.revision!=diskRevision){
     diskRevision=usb.revision;
     if(onUsb&&view!=DISKS){view=DISKS;browser.selectMount(usbStorageRoot());selected=top=0;}
-    if(!usb.present()&&disk==1)disk=0;
+    
     if(view==DISKS)draw();
   }
   if(now-sdPollAt>=1500){
@@ -384,7 +387,8 @@ void filesLoop(uint32_t now) {
   }
 #endif
   if(desktop && (view==DISKS||view==LIST)){
-    for(unsigned v=0;v<3;++v)if(available(v)&&uiCanvasHit(tabX(v),48,90,28)){
+    for(unsigned v=0;v<3;++v)if(uiCanvasHit(tabX(v),48,90,28)){
+      if(!available(v)){disk=v;onSd=onUsb=false;view=DISKS;draw();return;}
       disk=v;onSd=v==2;onUsb=v==1;selected=top=0;submit(Op::Root);return;
     }
     if(view==LIST){
@@ -403,12 +407,14 @@ void filesLoop(uint32_t now) {
     if(!usbInputHostMode()&&(bFire.pressed()||uiCanvasHit(driveX,250,300,28))){usbInputSwitchMode(false);return;}
     bool ok=bOk.pressed(),changed=false;
     if((bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed()) ){
-      do{disk=(disk+1)%3;}while(disk && !available(disk));changed=true;}
+      disk=(disk+1)%3;changed=true;}
     if(!desktop&&uiCanvasHit(driveX,96,460-driveX,28)){disk=0;ok=true;}
     if(!desktop&&usb.present()&&uiCanvasHit(driveX,164,460-driveX,28)){disk=1;ok=true;}
     if(bFire.pressed()&&usb.present()){usbStorageEject();return;}
     if(changed)draw();
+    if(desktop && disk==1 && !usbInputHostMode() && uiCanvasHit(16,230,300,28)){usbInputSwitchMode(false);return;}
     if(!ok)return;
+    if(disk==2 && !sdPresent){draw();return;}
     if(disk==1&&usb.state!=UsbStorageState::Ready){
       if(usb.state==UsbStorageState::Error||usb.state==UsbStorageState::Ejected)usbStorageRetry();
       return;
