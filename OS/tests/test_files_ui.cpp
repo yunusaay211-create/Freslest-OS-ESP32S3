@@ -20,12 +20,12 @@ int main(){
  auto usb=root/"usb",usb2=root/"usb2";std::filesystem::create_directories(usb/"docs");std::filesystem::create_directory(usb2);
  std::ofstream(usb/"docs/readme.txt")<<"USB text";std::ofstream(usb/"delete.txt")<<"Delete only USB";std::ofstream(usb2/"second.txt")<<"Second drive";
  std::string usbMount=usb.string(),secondMount=usb2.string();hostUsbRoot=usbMount.c_str();
- filesEnter();assert(view==DISKS&&!hostUsb.present());assert(std::find(tft.words.begin(),tft.words.end(),"D:  USB drive")==tft.words.end());
+ filesEnter();assert(view==DISKS&&!hostUsb.present());assert(std::find(tft.words.begin(),tft.words.end(),"USB not connected")!=tft.words.end());assert(std::find(tft.words.begin(),tft.words.end(),"E:  SD Card offline")!=tft.words.end());click(40,230);assert(view==DISKS&&!onSd&&!usbLocks);assert(std::find(tft.words.begin(),tft.words.end(),"D:  USB drive")!=tft.words.end());
  hostUsb.state=UsbStorageState::Ready;hostUsb.bytes=16*1024*1024;hostUsb.revision++;filesLoop(1);assert(view==DISKS&&hostUsb.present()&&!usbLocks);assert(std::find(tft.words.begin(),tft.words.end(),"D:  USB drive")!=tft.words.end());
  click(40,170);assert(onUsb&&view==LIST&&browser.count()==2&&!usbLocks);
  click(40,90);assert(!strcmp(browser.path(),"/docs"));click(40,90);assert(view==TEXT&&!strcmp(preview,"USB text"));
  // Removal while previewing a file discards cached entries and returns to Disks.
- hostUsb.state=UsbStorageState::Absent;hostUsb.revision++;filesLoop(2);assert(view==DISKS&&!browser.count()&&!usbLocks);assert(std::find(tft.words.begin(),tft.words.end(),"D:  USB drive")==tft.words.end());
+ hostUsb.state=UsbStorageState::Absent;hostUsb.revision++;filesLoop(2);assert(view==DISKS&&!browser.count()&&!usbLocks);assert(std::find(tft.words.begin(),tft.words.end(),"D:  USB drive")!=tft.words.end());
  hostUsbRoot=secondMount.c_str();hostUsb.state=UsbStorageState::Ready;hostUsb.revision++;filesLoop(3);click(40,170);assert(!strcmp(browser.path(),"/")&&browser.count()==1);click(40,90);assert(!strcmp(preview,"Second drive"));
  hostUsbRoot=usbMount.c_str();hostUsb.revision++;filesLoop(4);assert(view==DISKS);click(40,170);
  click(40,120,true);click(60,220);assert(view==DELETE_CONFIRM&&!confirmDelete);click(300,230);
