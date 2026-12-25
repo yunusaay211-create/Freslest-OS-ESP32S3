@@ -187,17 +187,17 @@ void draw() {
     button(driveX,96,driveW,"C:  Internal flash",disk==0);
 
     label(driveX+10,134,freslestStorageStatus());
+    button(driveX,164,driveW,"D:  USB drive",disk==1);
     if(usb.present()){
-      button(driveX,164,driveW,"D:  USB drive",disk==1);
 
       if(usb.state==UsbStorageState::Ready){
         if(usb.bytes)snprintf(text,sizeof(text),"FAT16/FAT32 | Drive capacity: %llu MB",(unsigned long long)(usb.bytes/(1024*1024)));
         else snprintf(text,sizeof(text),"FAT USB drive ready");
         label(driveX+10,202,text);
       }
-    }else label(driveX+4,180,"Connect a USB drive to USB/OTG.");
-    snprintf(text,sizeof(text),"%.*s",desktop?49:72,usb.message);label(driveX+4,224,text);
-    if(!usbInputHostMode())button(driveX,250,300,"FIRE: Switch to USB host",false);
+    }else label(driveX+4,202,"USB not connected");
+    button(driveX,224,driveW,sdPresent?"E:  SD Card ready":"E:  SD Card offline",disk==2);
+    if(!usbInputHostMode())label(driveX,260,"FIRE: Switch to USB host");
     return;
   }
   if(onUsb)snprintf(text,sizeof(text),"D: USB drive | FAT16/FAT32");
@@ -409,7 +409,8 @@ void filesLoop(uint32_t now) {
     if((bUp.pressed()||bDown.pressed()||bLeft.pressed()||bRight.pressed()) ){
       disk=(disk+1)%3;changed=true;}
     if(!desktop&&uiCanvasHit(driveX,96,460-driveX,28)){disk=0;ok=true;}
-    if(!desktop&&usb.present()&&uiCanvasHit(driveX,164,460-driveX,28)){disk=1;ok=true;}
+    if(!desktop&&uiCanvasHit(driveX,164,460-driveX,28)){disk=1;ok=true;}
+    if(!desktop&&uiCanvasHit(driveX,224,460-driveX,28)){disk=2;ok=true;}
     if(bFire.pressed()&&usb.present()){usbStorageEject();return;}
     if(changed)draw();
     if(desktop && disk==1 && !usbInputHostMode() && uiCanvasHit(16,230,300,28)){usbInputSwitchMode(false);return;}
