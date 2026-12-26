@@ -71,7 +71,7 @@ int main(int argc,char** argv) {
   inputBegin();samplerStarted=true;inputNesBegin();assert(inputNesPad()==0);
   assert(nesCoreStart(argv[1]));
   auto sampleKeys=[](uint8_t keys){
-    for(unsigned i=0;i<7;++i)testPins[pins[i]]=(keys&(1u<<i))?LOW:HIGH;
+    for(unsigned i=0;i<7;++i)testPins[buttons[i]->pin]=(keys&(1u<<i))?LOW:HIGH;
     for(int i=0;i<30;i+=2){testMillis+=2;sampleButtons(testMillis);}
   };
   auto checkPort=[](uint8_t expected){
@@ -106,7 +106,10 @@ int main(int argc,char** argv) {
   device.heightValue=360;nesCoreSetFullscreen(false);nesCoreSetFullscreen(true);pushedRows=0;
   driver->custom_blit(picture,-1,nullptr);assert(pushedRows==360);
   for(int y=0;y<360;++y)for(int x=0;x<480;++x)assert(testPixels[y*480+x]==pixel(x*256/480,y*240/360));
-  device.heightValue=320;
+  device.heightValue=240;device.widthValue=320;nesCoreSetFullscreen(false);nesCoreSetFullscreen(true);
+  pushedRows=0;driver->custom_blit(picture,-1,nullptr);assert(pushedRows==240);
+  for(int y=0;y<240;y++)for(int x=0;x<320;x++)assert(testPixels[y*480+x]==pixel(x*256/320,y));
+  device.heightValue=320;device.widthValue=480;
   bmp_destroy(&picture);driver->shutdown();nesCoreSetFullscreen(false);assert(allocated()==baseline);
   puts("PASS: actual NES blitter skips unchanged frames, redraws one dirty source row, maps all fullscreen pixels into LCD 426x320 and full 4:3 composite 480x360, invalidates palette and frees cache");
   assert(mockCreated==mockDeleted&&actualAudio.size()==80000);

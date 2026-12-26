@@ -13,7 +13,7 @@ struct Layout {
     int title() const { return vga()?26:width==320?18:22; }
     int task() const { return height-(vga()?34:24); }
     int columns() const { return vga()?1:width==320?3:4; }
-    int rows() const { return vga()?5:3; }
+    int rows() const { return vga()?6:3; }
     int capacity() const { return columns()*rows(); }
     Rect icon(int slot) const {
         int w=vga()?92:width/columns(), h=(task()-status()-6)/rows();

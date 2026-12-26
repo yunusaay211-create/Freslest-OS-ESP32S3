@@ -23,7 +23,9 @@ Contributors:
 
 #include "v1/platforms/device.hpp"
 #include "v1/platforms/common.hpp"
+#ifndef FRESLEST_LGFX_CORE_ONLY
 #include "v1/lgfx_filesystem_support.hpp"
+#endif
 #include "v1/LGFXBase.hpp"
 #include "v1/LGFX_Sprite.hpp"
 #include "v1/LGFX_Button.hpp"

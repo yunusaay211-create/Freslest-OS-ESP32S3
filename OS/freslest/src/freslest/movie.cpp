@@ -5,6 +5,8 @@
 #include "settings.h"
 #include "audio_manager.h"
 #include "usb_storage.h"
+#include "storage_init.h"
+#include <esp_timer.h>
 #include <freslest_video.h>
 #include "movie_audio.h"
 void freslestMovieFastRead();
@@ -24,12 +26,17 @@ struct Player {
  Cursor ready{0},fed{0},decoded{0},published{0},released{0};
  std::atomic<bool> stop{false},bad{false},ioDone{true},jpegDone{true};
  bool sd;
+ uint64_t sdId=0;
+ uint64_t readUs=0,decodeUs=0,displayUs=0;
+ unsigned submitted=0;
  static void reader(void *ctx){
   auto &s=*static_cast<Player*>(ctx);
   if(s.sd)freslestMovieFastRead();
   for(unsigned i=0;i<s.h.frames&&!s.stop;){
    if(i-std::min(s.fed.load(),s.decoded.load())<s.cap){
+    auto begin=esp_timer_get_time();
     if(!s.packets[i%s.cap].read(s.file,s.h)){s.bad=true;break;}
+    s.readUs+=esp_timer_get_time()-begin;
     s.ready=++i;
    }
    delay(1);
@@ -47,7 +54,9 @@ struct Player {
    if(i==0||i+1==s.h.frames||(i+1)*step>s.sound.pos){
     Picture &pic=s.pictures[out%3];
     pic.pts=i*step;
+    auto begin=esp_timer_get_time();
     if(!s.layout.decode(s.h,s.packets[i%s.cap],pic,s.work)){s.bad=true;break;}
+    s.decodeUs+=esp_timer_get_time()-begin;
     s.published=++out;
    }
    s.decoded=++i;
@@ -81,10 +90,11 @@ struct Player {
   }
   return true;
  }
- const char *run(bool usb,unsigned revision){
+ const char *run(bool usb,unsigned revision,bool *complete){
   unsigned gain=soundEnabled?std::clamp(soundVolume,0,255):0;
   unsigned next=0,lastInput=0,period=0,shown=0,fps=0,stuck=0;
   bool started=false,paused=false,info=false,redraw=false;
+  unsigned lastMedia=millis();
   const unsigned step=h.samples(),prefill=std::min(cap,std::min(unsigned(h.frames),1u+h.fps/2));
   gfxMovie(nullptr,0,0,nullptr);
   while(!bad){
@@ -94,6 +104,12 @@ struct Player {
     inputUpdate(now);audioUpdate(now);
     if(bBack.pressed())return nullptr;
     if(usb&&usbStorageInfo().revision!=revision)return "USB disconnected";
+    // During a pause the reader can be entirely idle. Do not keep playing
+    // buffered frames from a removed or replaced card on resume.
+    if(sd&&now-lastMedia>=1000 && (paused || ioDone.load())){
+     lastMedia=now;
+     if(!freslestSdVerify(sdId))return "SD disconnected";
+    }
     if(bOk.pressed()){paused=!paused;sound.playing=started&&!paused;redraw=true;}
     if(bFire.pressed()){info=!info;redraw=true;}
     if(bUp.pressed()||bDown.pressed()){
@@ -117,13 +133,18 @@ struct Player {
     char line[40];
     if(paused)strcpy(line,"PAUSE");
     else if(info)snprintf(line,sizeof line,"%u/%u FPS  VOL %u",fps,h.fps,gain*100/255);
+    auto begin=esp_timer_get_time();
     if(gfxMovie(pictures[i%3].pixels,layout.w,layout.h,paused||info?line:nullptr)){
-     if(due){released=i;next=i+1;++shown;}
+     displayUs+=esp_timer_get_time()-begin;
+     if(due){released=i;next=i+1;++shown;++submitted;}
      redraw=false;stuck=0;
     }else if(!stuck)stuck=now;
     else if(now-stuck>1500)return "Display timeout";
    }
-   if(started&&pos>=h.frames*step&&jpegDone&&next>=published)return nullptr;
+   if(started&&pos>=h.frames*step&&jpegDone&&next>=published){
+    if(complete)*complete=true;
+    return nullptr;
+   }
    delay(1);
   }
   return "Invalid or incomplete FSV";
@@ -132,20 +153,24 @@ struct Player {
   stop=true;sound.playing=false;
   while(!ioDone||!jpegDone)delay(1);
   sound.end();
+  if(submitted)Serial.printf("FSV %ux%u source=%u submitted=%u read_us=%llu jpeg_us=%llu display_us=%llu\n",
+    h.w,h.h,h.fps,submitted,(unsigned long long)readUs,(unsigned long long)decodeUs,(unsigned long long)displayUs);
   if(file)fclose(file);
   for(auto &p:pictures)free(p.pixels);
   for(auto &p:packets)free(p.jpeg);
   free(work);
  }
 };
-const char *play(const char *path,bool sd,bool usb,uint32_t revision){
+const char *play(const char *path,bool sd,bool usb,uint32_t revision,bool *complete){
+ if(complete)*complete=false;
  Player p;
  p.sd=sd;
+ if(sd)p.sdId=freslestSdIdentity();
  p.file=fopen(path,"rb");
  const char *error="Cannot read FSV1";
  if(p.file&&fread(&p.h,sizeof p.h,1,p.file)==1&&p.h.valid()){
   audioStop();
-  error=p.start()?p.run(usb,revision):"Video memory or timer unavailable";
+  error=p.start()?p.run(usb,revision,complete):"Video memory or timer unavailable";
  }
  p.close();
  return error;

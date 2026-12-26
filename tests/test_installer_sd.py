@@ -24,8 +24,17 @@ class SdWizardTests(unittest.TestCase):
                 except app.tk.TclError:pass
                 yield from visit(child)
         return list(visit(self.window))
+    def test_missing_external_audio_shows_help_without_writing(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(app,'EXTERNAL',True), \
+                mock.patch.object(app,'AUDIO',Path(folder)/'none'), \
+                mock.patch.object(app.messagebox,'showinfo') as notice, \
+                mock.patch.object(app.threading.Thread,'start') as start:
+            self.window.sd_page()
+            notice.assert_called_once_with(self.window.t('sd_heading'),self.window.t('external_sd'))
+            start.assert_not_called()
     def test_sd_page_needs_no_com_and_has_separate_result(self):
-        self.window.sd_page()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(app,'AUDIO',Path(folder)):
+            self.window.sd_page()
         self.assertEqual(self.window.port.get(),'')
         self.assertIn('SD KART SESLERİ',self.labels())
         with tempfile.TemporaryDirectory() as folder:

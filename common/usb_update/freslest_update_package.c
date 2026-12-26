@@ -288,6 +288,34 @@ bool freslest_update_inspect_target_for_output(FILE *f,freslest_update_package *
                                               enum freslest_update_target target,bool vga,char *e,size_t n) {
     return inspect(f,p,(int)target,true,vga,e,n);
 }
+// VGA and ILI9341 use the same recovery LCD and manifest board. Check
+// the built-in profile (not a temporary output override) before erasing a slot.
+// Keep prefixes split so the validator cannot mark its own image as VGA.
+bool freslest_os_profile_matches(const uint8_t *image,size_t size) {
+    static const char lcd[] = FRESLEST_LCD_TAG;
+    static const char video[] = "RESLEST_VIDEO:VGA25175_25175000";
+    bool found_lcd=false,found_vga=false;
+    const uint8_t *end=image+size;
+    for(const uint8_t *at=image;at<end;){
+        at=memchr(at,'F',(size_t)(end-at));
+        if(!at)break;
+        ++at;
+        size_t n=(size_t)(end-at);
+        if(n>=sizeof("RESLEST_LCD:")-1 && !memcmp(at,"RESLEST_LCD:",sizeof("RESLEST_LCD:")-1)){
+            if(n<sizeof(lcd)-1 || memcmp(at,lcd+1,sizeof(lcd)-1))return false;
+            found_lcd=true;
+        }
+        if(n>=sizeof("RESLEST_VIDEO:VGA")-1 && !memcmp(at,"RESLEST_VIDEO:VGA",sizeof("RESLEST_VIDEO:VGA")-1)){
+            if(n<sizeof(video) || memcmp(at,video,sizeof(video)))return false;
+            found_vga=true;
+        }
+    }
+#ifdef FRESLEST_UPDATE_VGA_PROFILE
+    return found_lcd && found_vga;
+#else
+    return found_lcd && !found_vga;
+#endif
+}
 bool freslest_update_validate_image(const uint8_t *b,size_t size,const freslest_update_package *p,char *e,size_t n) {
     uint8_t hash[32];
     uint32_t limit=target_limit(p->target);

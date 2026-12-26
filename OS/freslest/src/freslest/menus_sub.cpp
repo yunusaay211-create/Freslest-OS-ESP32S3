@@ -8,7 +8,7 @@
 #include "fmui_controls.h"
 
 // ===== Apps menu =====
-static const char* APPS_ITEMS[] = { "Calculator", "Note", "Paint", "Clock", "Camera", "Files", "Browser", "Settings", "Fres3Party", "Installed Apps", "Wi-Fi Update" };
+static const char* APPS_ITEMS[] = { "Calculator", "Note", "Paint", "Clock", "Camera", "Files", "Browser", "Settings", "Fres3Party", "Installed Apps", "Wi-Fi Update", "Music Player", "Video Player" };
 static constexpr int APPS_COUNT = sizeof(APPS_ITEMS)/sizeof(APPS_ITEMS[0]);
 static int appsIndex = 0;
 static int appsTop = 0;
@@ -20,7 +20,7 @@ static void drawAppsRow(int i,bool selected){
  int w=tft.width(),row=uiMenuRowHeight(w,34),x=uiMenuLeft(w),y=uiMenuTop(w,54)+(i-appsTop)*row;
  using Icon=fmui::RowIcon;
  static constexpr Icon icons[]={Icon::Calculator,Icon::Note,Icon::Paint,Icon::Clock,Icon::Camera,
-                                Icon::Files,Icon::Browser,Icon::Settings,Icon::Party,Icon::Apps,Icon::Update};
+                                Icon::Files,Icon::Browser,Icon::Settings,Icon::Party,Icon::Apps,Icon::Update,Icon::Music,Icon::Video};
  static_assert(sizeof(icons)/sizeof(*icons)==APPS_COUNT);
  fmui::row({x,y,w-2*x,row-3},uiLabel(APPS_ITEMS[i]),selected,nullptr,icons[i]);
 }
@@ -54,6 +54,8 @@ static AppId appsMenuToApp(int idx){
     case 8: return APP_FRESTORE;
     case 9: return APP_FRESTORE_APPS;
     case 10: return APP_NETWORK_UPDATE;
+    case 11: return APP_MUSIC;
+    case 12: return APP_VIDEO;
   }
   return APP_APPS;
 }

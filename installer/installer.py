@@ -20,11 +20,33 @@ FW = ROOT / 'firmware'
 from payload import DISPLAY_MODELS, ITEMS
 from payload import validated_payload as _validated_payload
 from sd_audio import install_audio, validate_card_volume, validated_audio
-AUDIO = ROOT / 'audio_pack'
+EXTERNAL = (FW / 'external-assets-v1').is_file()
+SIDECAR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else ROOT
+AUDIO = (SIDECAR if EXTERNAL else ROOT) / 'audio_pack'
+WAD = SIDECAR / 'doom_flash.wad'
 
 
-def validated_payload(language='tr', display='ili9488'):
-    return _validated_payload(FW, language, display, expected_version=OS_VERSION)
+def validated_payload(language='tr', display='ili9488', *, with_wad=False):
+    return _validated_payload(FW, language, display, expected_version=OS_VERSION,
+                              external_assets=EXTERNAL, wad=WAD if with_wad else None)
+
+
+def write_checked(esptool, port, args, language):
+    # Reuse the ROM connection for the write so a reconnected device cannot be selected.
+    esp = esptool.detect_chip(port=port)
+    try:
+        if esp.CHIP_NAME != 'ESP32-S3' or esp.secure_download_mode:
+            raise RuntimeError(translate('bad_chip', language, chip=esp.CHIP_NAME))
+        if not esp.IS_STUB:
+            esp.flash_spi_attach(0)
+        size = esptool.detect_flash_size(esp)
+        print(f'{port} / {esp.CHIP_NAME} / {size}')
+        if size != '16MB':
+            raise RuntimeError(translate('bad_flash', language, size=size or '?'))
+        esptool.main(args, esp=esp)
+    finally:
+        esp._port.close()
+
 
 def write_diagnostics(output_path):
     """Export a support report without opening ports or creating a GUI."""
@@ -45,10 +67,18 @@ def write_diagnostics(output_path):
             raise RuntimeError('Unexpected flash dependency version')
         if not stub.text or not stub.data or not report['stub_entry_in_text']:
             raise RuntimeError('ESP32-S3 stub resource is invalid')
-        payload=validated_payload()
+        report['profiles'] = {}
+        report['external_assets'] = EXTERNAL
+        report['include_wad'] = not EXTERNAL or WAD.is_file()
+        for model in DISPLAY_MODELS:
+            payload = validated_payload(display=model, with_wad=EXTERNAL and WAD.is_file())
+            report['profiles'][model] = {
+                path.name: dict(address=hex(address), bytes=size, sha256=digest)
+                for address, path, size, digest in payload}
+        payload=validated_payload(with_wad=EXTERNAL and WAD.is_file())
         report['firmware']={path.name:{'address':hex(address),'bytes':size,'sha256':digest,'valid':True}
                             for address,path,size,digest in payload}
-        report['sd_audio_files']=len(validated_audio(AUDIO))
+        report['sd_audio_files']=0 if EXTERNAL and not AUDIO.exists() else len(validated_audio(AUDIO))
         image=next(path.read_bytes() for _,path,_,_ in payload if path.name=='freslest_os_s3.bin')
         report['firmware_version']=image[0x30:0x50].split(b'\0',1)[0].decode('ascii')
         if image[0x20:0x24]!=b'\x32\x54\xcd\xab' or report['firmware_version']!=OS_VERSION:
@@ -103,13 +133,16 @@ class Installer(BoardPages,tk.Tk):
         picker.pack(side='left',padx=12);picker.bind('<<ComboboxSelected>>',self.select_language)
         self.label('FRESLEST',30,'#70b1ff',True).pack(anchor='w',padx=34,pady=(18,0))
         self.label(f'OS {OS_VERSION}  |  ESP32-S3 N16R8',18,'#ffffff',True).pack(anchor='w',padx=34,pady=8)
-        self.label(self.t('welcome')).pack(anchor='w',padx=34,pady=18)
+        self.label(self.t('external_welcome' if EXTERNAL else 'welcome')).pack(anchor='w',padx=34,pady=18)
         self.label(self.t('steps'),13).pack(anchor='w',padx=34,pady=8)
         self.label(self.t('backup'),11,'#ffca80').pack(anchor='w',padx=34,pady=(12,22))
         actions=tk.Frame(self,bg='#121724');actions.pack(fill='x',padx=35)
         ttk.Button(actions,text=self.t('sd_button'),command=self.sd_page).pack(side='left')
         ttk.Button(actions,text=self.t('continue'),command=self.displays).pack(side='right')
     def sd_page(self):
+        if EXTERNAL and not AUDIO.is_dir():
+            messagebox.showinfo(self.t('sd_heading'), self.t('external_sd'))
+            return
         self.wipe()
         self.label(self.t('sd_heading'),23,'#70b1ff',True).pack(anchor='w',padx=32,pady=(28,14))
         self.label(self.t('sd_help')).pack(anchor='w',padx=32,pady=10)
@@ -179,7 +212,7 @@ class Installer(BoardPages,tk.Tk):
         tk.Label(speed,text=self.t('baud'),fg='#dce6fa',bg='#121724',font=('Segoe UI',11)).pack(side='left')
         ttk.Combobox(speed,textvariable=self.baud,values=('460800','115200','921600'),state='readonly',width=10).pack(side='left',padx=10)
         self.label(self.t('port_hint')).pack(anchor='w',padx=32)
-        self.label(self.t('overwrite'),11,'#ffca80').pack(anchor='w',padx=32,pady=(20,4))
+        self.label(self.t('external_overwrite' if EXTERNAL else 'overwrite'),11,'#ffca80').pack(anchor='w',padx=32,pady=(20,4))
         buttons=tk.Frame(self,bg='#121724');buttons.pack(side='bottom',fill='x',padx=32,pady=26)
         ttk.Button(buttons,text=self.t('back'),command=self.review).pack(side='left')
         ttk.Button(buttons,text=self.t('continue'),command=self.confirm).pack(side='right')
@@ -191,7 +224,9 @@ class Installer(BoardPages,tk.Tk):
         port=self.port.get().strip().upper()
         if not port.startswith('COM') or not port[3:].isdigit():
             messagebox.showerror(self.t('port_title'),self.t('invalid_port'));return
-        if not messagebox.askyesno(self.t('confirm_title'),self.t('confirm',port=port,display=DISPLAY_MODELS[self.display.get()])):return
+        self.with_wad = EXTERNAL and WAD.is_file()
+        key = 'confirm_no_wad' if EXTERNAL and not self.with_wad else 'confirm'
+        if not messagebox.askyesno(self.t('confirm_title'),self.t(key,port=port,display=DISPLAY_MODELS[self.display.get()])):return
         if self.board.display != self.display.get():
             self.default_board()
             self.review()
@@ -216,7 +251,8 @@ class Installer(BoardPages,tk.Tk):
         try:
             args=['--chip','esp32s3','--port',port,'--baud',str(baud),'--before','default_reset','--after','hard_reset',
                   'write_flash','--flash_mode','dio','--flash_freq','80m','--flash_size','16MB']
-            payload=validated_payload(self.__dict__.get('language_code','tr'),display)
+            language=self.__dict__.get('language_code','tr')
+            payload=validated_payload(language,display,with_wad=self.__dict__.get('with_wad',False))
             record=self.__dict__.get('flash_record') or Board(display).encode()
             for addr,path,_,_ in payload:
                 args.extend([hex(addr),str(path)])
@@ -237,7 +273,17 @@ class Installer(BoardPages,tk.Tk):
                     config.write_bytes(record)
                     pos=args.index(hex(0x20000))
                     args[pos:pos]=[hex(ADDRESS),str(config)]
-                    esptool.main(args)
+                    for _, path, _, digest in payload:
+                        if EXTERNAL and path.name == WAD.name:
+                            # Freeze the caller-supplied file before opening the port.
+                            saved = Path(directory) / WAD.name
+                            with path.open('rb') as stream:
+                                data = stream.read(0x950000 + 1)
+                            if hashlib.sha256(data).hexdigest() != digest:
+                                raise RuntimeError(self.t('invalid_file', name=WAD.name))
+                            saved.write_bytes(data)
+                            args[args.index(str(path))] = str(saved)
+                    write_checked(esptool, port, args, language)
             self.events.put(('done',True,self.t('completed_detail')))
         except BaseException as ex:
             self.events.put(('done',False,str(ex)))

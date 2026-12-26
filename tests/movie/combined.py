@@ -11,6 +11,7 @@ jpg=OS/'components/TJpgDecoder/src'
 ui=(src/'app_files.cpp').read_text()
 # Use the normal host adapters but retain the production .fpm/.fsv paths.
 cut=ui.index('enum class Op')
+cut=ui.rindex('#ifndef FRESLEST_FILES_HOST_TEST',0,cut)
 ui=ui[:cut]+ui[cut:].replace('#ifndef FRESLEST_FILES_HOST_TEST','#if 1')
 panel=(src/'fpm_panel.cpp').read_text()
 panel=panel[panel.index('namespace fpm {'):].replace('EXT_RAM_BSS_ATTR ','')
@@ -29,9 +30,12 @@ static bool expectedSD;
 static unsigned millis(){return 100;}
 static void gfxInvalidate(){}
 static void partyRefreshRegistry(){}
-namespace party {const char *targetName(unsigned i){return i==1?"SD":"USB";}}
+namespace party {
+struct Plan{unsigned enabled;int preferred;};
+Plan currentPlan(unsigned,unsigned,unsigned mask){return {mask,1};}
+const char *targetName(unsigned i){return i==1?"SD":"USB";}}
 namespace fpm {
-const char *install(unsigned,const Program&,const uint8_t*){assert(false);return "";}
+const char *install(unsigned,const Program&,const uint8_t*,uint64_t){assert(false);return "";}
 }
 namespace fpm2 {
 bool start(fpm::Panel *p){
@@ -42,7 +46,8 @@ bool start(fpm::Panel *p){
 }
 }
 namespace movie {
-const char *play(const char*path,bool sd,bool usb,uint32_t rev){
+const char *play(const char*path,bool sd,bool usb,uint32_t rev,bool *complete){
+ if(complete)*complete=false;
  assert(sd==expectedSD && usb!=sd && !fpm::files.native);
  assert(usb?usbLocks==1 && rev==hostUsb.revision:!usbLocks);
  FILE*f=fopen(path,"rb");assert(f); Header h{};
@@ -56,6 +61,15 @@ const char *play(const char*path,bool sd,bool usb,uint32_t rev){
  Picture pic{pixels.data(),0};
  assert(d.decode(h,pkt,pic,work.data()));films++;return nullptr;
 }
+}
+bool videoFileName(const char *name){return movie::isMovie(name);}
+bool videoFromFiles(const char *path,unsigned volume,uint64_t id){
+ bool sd=volume==1;
+ assert(id==(sd?testIdentity:hostUsb.revision));
+ if(!sd)assert(usbStorageLock());
+ const char *err=movie::play(path,sd,!sd,uint32_t(id));
+ if(!sd)usbStorageUnlock();
+ return !err;
 }
 ''' + ui + '\n'+panel+r'''
 void press(Button &b){b.pressedEdge=true;filesLoop(0);b.pressedEdge=false;}

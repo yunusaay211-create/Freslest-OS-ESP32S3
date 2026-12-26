@@ -10,7 +10,9 @@ public:
     size_t bytes;
     bool directory;
   };
-  explicit FileBrowser(const char *mount = "/littlefs") : mount_(mount) {}
+  using Filter=bool(*)(const char *);
+  explicit FileBrowser(const char *mount = "/littlefs", Filter accept=nullptr)
+    : mount_(mount), accept_(accept) {}
   void selectMount(const char *mount);
   bool refresh();
   bool changeBatch(bool forward);
@@ -36,6 +38,7 @@ public:
 
 private:
   const char *mount_;
+  Filter accept_;
   char path_[PATH_SIZE] = "/", error_[96] = {};
   Entry entries_[MAX_ENTRIES]{};
   unsigned count_ = 0;

@@ -356,7 +356,7 @@ void freslestIdleUpdate(uint32_t now) {
   for(Button *b : {&bUp,&bDown,&bLeft,&bRight,&bOk,&bBack,&bFire})activity|=b->down()||b->pressed();
   activity|=(uint32_t)(now-usbInputLastActivity())<100u;
   const bool blocked=!freslestPowerCanStop()||app==APP_TEST_3D||app==APP_PAINT||
-    app==APP_NOTE||app==APP_CAMERA||app==APP_SYSTEM_ACTION;
+    app==APP_NOTE||app==APP_CAMERA||app==APP_SYSTEM_ACTION||app==APP_MUSIC||app==APP_VIDEO;
   if(idle.tick(now,activity,blocked))freslestPowerExecute(true);
 }
 bool freslestPowerCanStop(){

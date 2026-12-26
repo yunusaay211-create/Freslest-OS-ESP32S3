@@ -59,11 +59,14 @@ class FlashWorkerTests(unittest.TestCase):
         worker = app.Installer.__new__(app.Installer)
         worker.events = queue.Queue()
         observed = []
-        def flash(args):
+        def flash(args, esp):
             observed.extend(args)
             print('diagnostic from stderr', file=sys.stderr)
             print('flash output')
         fake = mock.Mock(main=flash)
+        dev = fake.detect_chip.return_value
+        dev.CHIP_NAME, dev.secure_download_mode, dev.IS_STUB = 'ESP32-S3', False, False
+        fake.detect_flash_size.return_value = '16MB'
         with mock.patch.dict(sys.modules, {'esptool': fake}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             worker.worker('COM7')
         values = list(worker.events.queue)
@@ -71,7 +74,14 @@ class FlashWorkerTests(unittest.TestCase):
         logs = ''.join(v for v in values if isinstance(v, str))
         self.assertIn('diagnostic from stderr', logs)
         self.assertIn('flash output\n', logs)
-        self.assertIn('0x460000', observed)
+        for address in ('0x0','0x8000','0x10000','0x12000','0x20000','0x100000','0xdb0000'):
+            self.assertIn(address, observed)
+        if app.EXTERNAL:
+            self.assertNotIn('0x460000', observed)
+        else:
+            self.assertIn('0x460000', observed)
+        dev.flash_spi_attach.assert_called_once_with(0)
+        dev._port.close.assert_called_once()
 
     def test_corrupted_firmware_prevents_any_flash_write(self):
         worker = app.Installer.__new__(app.Installer)

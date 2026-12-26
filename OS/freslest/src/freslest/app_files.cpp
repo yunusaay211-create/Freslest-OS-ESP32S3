@@ -10,7 +10,6 @@
 #include "frestore.h"
 #include "party_storage.h"
 #include "fpm_panel.h"
-#include "movie.h"
 #include "party_link.h"
 #include <esp_attr.h>
 #include "coreboost.h"
@@ -57,6 +56,9 @@ struct StorageAccess {
     if(ok && sd)freslestSdRelease();
   }
 };
+#ifndef FRESLEST_FILES_HOST_TEST
+uint64_t installMedia[3]={1,0,0};
+#endif
 enum class Op { Root, Refresh, Parent, Directory, Preview, Remove, NextBatch, PreviousBatch
 #ifndef FRESLEST_FILES_HOST_TEST
 , AppRead, AppInstall
@@ -72,7 +74,8 @@ void work(void *) {
   {
 #ifndef FRESLEST_FILES_HOST_TEST
     if(request.op==Op::AppInstall){
-      fpm::files.status=fpm::install(request.page,fpm::files.image,fpm::files.native);
+      const auto target=installMedia[request.page];
+      fpm::files.status=target?fpm::install(request.page,fpm::files.image,fpm::files.native,target):"Storage changed";
       mountAvailable=resultOk=true;
     }else
 #endif
@@ -88,7 +91,7 @@ void work(void *) {
     case Op::NextBatch:case Op::PreviousBatch:resultOk=browser.changeBatch(request.op==Op::NextBatch);break;
     case Op::Directory: resultOk=browser.openDirectory(request.index);break;
     case Op::Parent: resultOk=browser.parent();break;
-    case Op::Remove: resultOk=browser.removeEntry(request.index);break;
+    case Op::Remove: resultOk=(!request.sd || !freslestSdReadOnly()) && browser.removeEntry(request.index);break;
 #ifndef FRESLEST_FILES_HOST_TEST
     case Op::AppRead:{
       char path[FileBrowser::PATH_SIZE+64];
@@ -106,6 +109,17 @@ void work(void *) {
     }
     }
   } // The requesting task never owns the worker's filesystem mutex.
+#ifndef FRESLEST_FILES_HOST_TEST
+  if(resultOk && request.op==Op::AppRead){
+    // The native loader only installs to SD and USB. Keep the same mask for
+    // keyboard, pointer and the destination validation in fpm::install.
+    installMedia[1]=party::mediaIdentity(1,false);
+    installMedia[2]=usbStorageInfo().revision;
+    auto plan=party::currentPlan(fpm::files.image.size,0,fpm::files.native?6:7);
+    fpm::files.installMask=plan.enabled;
+    fpm::files.volume=plan.preferred<0?0:unsigned(plan.preferred);
+  }
+#endif
   finished.store(true);
   vTaskDelete(nullptr);
 }
@@ -140,11 +154,12 @@ void drawFolderGrid(){
             else snprintf(text,sizeof(text),"%s",uiLabel("Physical flash: unavailable"));
             fmui::row(uiBox(16,148,448,34),text,false);
             const auto files=fres3Volume(0);
-            if(files.mounted)snprintf(text,sizeof(text),uiLabel("Files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
+            if(files.mounted && !files.total)snprintf(text,sizeof(text),"%s",uiLabel("Space unknown"));
+            else if(files.mounted)snprintf(text,sizeof(text),uiLabel("Files: %u / %u KiB free"),unsigned(files.free>>10),unsigned(files.total>>10));
             else snprintf(text,sizeof(text),"%s",uiLabel("Internal files: unavailable"));
             fmui::row(uiBox(16,186,448,34),text,false);
         } else {
-            fmui::row(uiBox(16,148,448,34),disk==1?usbStorageInfo().message:(sdPresent?"SD Card ready":"SD Card not mounted; reconnect card"),false);
+            fmui::row(uiBox(16,148,448,34),disk==1?usbStorageInfo().message:uiLabel(sdPresent?(freslestSdReadOnly()?"SD Card: read only":"SD Card ready"):"SD Card not mounted; reconnect card"),false);
             if(disk==1 && !usbInputHostMode())button(16,230,300,"Switch to USB host",false);
         }
         return;
@@ -157,7 +172,7 @@ void drawFolderGrid(){
         fmui::panel(r,bg);
         fmui::symbol(r.x+(r.w-24)/2,r.y+(r.h-40)/2,entry->directory?fmui::Files:
 #ifndef FRESLEST_FILES_HOST_TEST
-                     movie::isMovie(entry->name)?fmui::Camera:
+                     videoFileName(entry->name)?fmui::Video:
                      fpm::packageName(entry->name)?fmui::Party:
 #endif
                      fmui::Note,
@@ -201,7 +216,7 @@ void draw() {
         label(driveX+10,202,text);
       }
     }else label(driveX+4,202,"USB not connected");
-    button(driveX,224,driveW,sdPresent?"E:  SD Card ready":"E:  SD Card offline",disk==2);
+    button(driveX,224,driveW,sdPresent?(freslestSdReadOnly()?"E:  SD Card read only":"E:  SD Card ready"):"E:  SD Card offline",disk==2);
     if(!usbInputHostMode())label(driveX,260,"FIRE: Switch to USB host");
     return;
   }
@@ -288,20 +303,24 @@ void draw() {
           uiLabel(e->directory ? "Delete this empty folder?"
                        : "Permanently delete this file?"),
           2);
-    label(24, 168, uiLabel("This cannot be undone. BACK cancels."));
+    fmui::label(uiBox(24,151,432,19),e->name,TH().accent,TH().bg);
+    label(24, 176, uiLabel("This cannot be undone. BACK cancels."));
     button(40, 218, 180, "Cancel", !confirmDelete);
     button(260, 218, 180, "Delete", confirmDelete);
   }
 }
 void finishRequest(){
   pending=false;
-  if(discard || (request.usb && usbStorageInfo().revision!=request.revision) || (request.sd && (!fres3Volume(1).mounted || party::mediaIdentity(1,false)!=request.identity))){
+  if(discard || (request.usb && usbStorageInfo().revision!=request.revision) || (request.sd && (!freslestSdMounted() || party::mediaIdentity(1,false)!=request.identity))){
     discard=false;view=DISKS;browser.selectMount(FRESLEST_INTERNAL_ROOT);draw();return;
   }
   if(!mountAvailable){browser.selectMount(request.usb?usbStorageRoot():request.sd?freslestSdRoot():FRESLEST_INTERNAL_ROOT);view=DISKS;draw();return;}
 #ifndef FRESLEST_FILES_HOST_TEST
   if(request.op==Op::AppRead || request.op==Op::AppInstall){
-    if(!resultOk){strcpy(message,"Invalid or incompatible FPM package.");view=ERROR_VIEW;}
+    if(!resultOk){
+      snprintf(message,sizeof(message),"%s",uiLabel("Invalid or incompatible FPM package."));
+      view=ERROR_VIEW;
+    }
     else {
       if(request.op==Op::AppRead)fpm::files.open(false);
       else partyRefreshRegistry();
@@ -345,18 +364,12 @@ void open(){
   if(!e)return;
   if(e->directory)submit(Op::Directory);
 #ifndef FRESLEST_FILES_HOST_TEST
-  else if(movie::isMovie(e->name)){
-    char path[FileBrowser::PATH_SIZE+64];const char *err="Media unavailable";
-    {
-      StorageAccess access(onUsb,onSd);
-      if(access.ok&&(!onUsb||usbStorageInfo().revision==diskRevision)&&
-         (!onSd||freslestSdVerify(sdIdentity))&&browser.entryPath(selected,path,sizeof path)){
-        browser.endPreview();err=movie::play(path,onSd,onUsb,diskRevision);
-      }
+  else if(videoFileName(e->name)){
+    char file[FileBrowser::PATH_SIZE+64];
+    if(!browser.entryPath(selected,file,sizeof(file)) ||
+       !videoFromFiles(file,onSd?1:onUsb?2:0,onSd?sdIdentity:onUsb?diskRevision:1)){
+      strcpy(message,"Cannot open video. Check drive and windows.");view=ERROR_VIEW;draw();
     }
-    if(err){snprintf(message,sizeof message,"%s",err);view=ERROR_VIEW;}
-    else view=LIST;
-    gfxInvalidate();draw();
   }
   else if(fpm::packageName(e->name))submit(Op::AppRead);
 #endif
@@ -367,7 +380,7 @@ void open(){
 void filesEnter() {
   discard=pending;
   usbStorageBegin(); // Allocate the MSC service only when Files is opened.
-  view=DISKS;onUsb=onSd=false;disk=0;sdPresent=fres3Volume(1).mounted;sdIdentity=sdPresent?party::mediaIdentity(1,false):0;
+  view=DISKS;onUsb=onSd=false;disk=0;sdPresent=freslestSdMounted();sdIdentity=sdPresent?party::mediaIdentity(1,false):0;
   selected = top = 0;ready=!pending && freslestStorageEnsure();
   diskRevision=usbStorageInfo().revision;
   draw();
@@ -389,7 +402,7 @@ void filesLoop(uint32_t now) {
     if(view==DISKS)draw();
   }
   if(now-sdPollAt>=1500){
-    sdPollAt=now;bool present=fres3Volume(1).mounted;
+    sdPollAt=now;bool present=freslestSdMounted();
     uint64_t identity=present?party::mediaIdentity(1,false):0;
     if(present!=sdPresent || identity!=sdIdentity){
       sdPresent=present;sdIdentity=identity;

@@ -6,14 +6,14 @@
 uint32_t testMillis=0;
 void audioClick(){}
 static void keys(uint8_t mask) {
-  for(unsigned i=0;i<7;++i)testPins[pins[i]]=(mask&(1u<<i))?LOW:HIGH;
+  for(unsigned i=0;i<7;++i)testPins[buttons[i]->pin]=(mask&(1u<<i))?LOW:HIGH;
 }
 static void advance(unsigned count,uint8_t mask) {
   keys(mask);
   for(unsigned i=0;i<count;i+=2){testMillis+=2;sampleButtons(testMillis);}
 }
 static void reset() {
-  samplerStarted=false;keys(0);inputBegin();samplerStarted=true;
+  samplerStarted=false;for(auto &p:testPins)p=HIGH;inputBegin();samplerStarted=true;
   inputNesBegin();assert(inputNesPad()==0);
 }
 int main() {

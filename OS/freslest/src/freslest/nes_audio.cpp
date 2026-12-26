@@ -84,7 +84,7 @@ bool nesAudioStart() {
   portENTER_CRITICAL(&lock);uintptr_t token=++generation;portEXIT_CRITICAL(&lock);
   cb.callback=tick;cb.arg=(void*)token;cb.dispatch_method=ESP_TIMER_TASK;cb.name="nes_pcm";cb.skip_unhandled_events=true;
   err=esp_timer_create(&cb,&timer);
-  if(err!=ESP_OK) {timer=nullptr;printf("NES_AUDIO: timer create failed (%d)\n",(int)err);return false;}
+  if(err!=ESP_OK) {delete queue;timer=nullptr;printf("NES_AUDIO: timer create failed (%d)\n",(int)err);return false;}
   portENTER_CRITICAL(&lock);
   samples=queue;lastPcm=0;liveGain=0;hardwareErrors=0;running=true;
   portEXIT_CRITICAL(&lock);

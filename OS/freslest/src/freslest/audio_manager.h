@@ -23,3 +23,14 @@ struct AudioDiagnostics {
 AudioDiagnostics audioGetDiagnostics();
 void audioPrintDiagnostics();
 void audioTest();
+
+// DFPlayer SD, never the ESP32's SPI/USB volumes. State is based on validated RX frames.
+enum class MusicAction : uint8_t { Previous, Toggle, Next, Stop };
+enum class MusicStatus : uint8_t { Disabled, Connecting, NoReply, Empty, Error, Stopped, Playing, Paused };
+struct MusicInfo {
+  MusicStatus status;
+  uint16_t track, tracks;
+};
+void musicOwn(bool on);
+bool musicCommand(MusicAction action);
+MusicInfo musicInfo();

@@ -213,6 +213,8 @@ static const char* appName(AppId a) {
     case APP_CALC: return "Calc";
     case APP_NOTE: return "Note";
     case APP_FILES: return "Files";
+    case APP_MUSIC: return "Music Player";
+    case APP_VIDEO: return "Video Player";
     case APP_BROWSER: return "Browser";
     case APP_PAINT: return "Paint";
     case APP_CLOCK: return "Clock";
@@ -249,6 +251,8 @@ static fmui::Icon taskIcon(AppId id) {
     case APP_CLOCK: return fmui::Clock;
     case APP_CAMERA: return fmui::Camera;
     case APP_FILES: return fmui::Files;
+    case APP_MUSIC: return fmui::Music;
+    case APP_VIDEO: return fmui::Video;
     case APP_BROWSER: return fmui::Browser;
     case APP_SETTINGS: return fmui::Settings;
     case APP_SET_WIFI: return fmui::Wifi;
@@ -437,12 +441,14 @@ void appWindowTransition(AppId next,bool suspend,bool resume){
 }
 static void prepareApp(AppId next) {
   if(app==APP_SET_DISPLAY)setDisplayExit();
+  if(app==APP_MUSIC)musicExit();
+  if(app==APP_VIDEO)videoExit();
   if(app==APP_MANAGER&&!suspendingWindow)managerExit();
   if(app==APP_TEST_3D)test3dExit();
   const bool managed=next==APP_MANAGER||next==APP_TEST_3D||next==APP_TEST_BUTTONS;
-  gfxTrackChanges(managed);
+  gfxTrackChanges(managed||next==APP_VIDEO);
   const bool game=(next>=APP_DINO&&next<=APP_DOOM)||next==APP_NES_PLAYER||next==APP_TEST_3D;
-  const bool storage=next==APP_FILES||next==APP_FRESTORE||next==APP_FRESTORE_APPS||
+  const bool storage=next==APP_VIDEO||next==APP_FILES||next==APP_FRESTORE||next==APP_FRESTORE_APPS||
                      next==APP_NETWORK_UPDATE||next==APP_USB_TRANSFER||next==APP_FRESLEST_UPDATE;
   const auto work=game?boost::Work::Game:storage?boost::Work::Storage:
                   next==APP_MENU||next==APP_MANAGER?boost::Work::Idle:boost::Work::App;
@@ -467,7 +473,7 @@ void enterApp(AppId next) {
   if(app==APP_TERMINAL && next!=APP_TERMINAL)desktopTerminalExit();
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
   }else usbInputTextMode(false);
-  gfxSetCompactUi(next==APP_NES_LIBRARY||next==APP_FRESLEST_UPDATE||next==APP_TERMINAL||next==APP_SYSTEM_ACTION||next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
+  gfxSetCompactUi((next==APP_NES_PLAYER&&nesFullscreen)||next==APP_NES_LIBRARY||next==APP_FRESLEST_UPDATE||next==APP_TERMINAL||next==APP_SYSTEM_ACTION||next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_MUSIC||next==APP_VIDEO||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
   app = next;
   addTaskLocal(app==APP_TEST_3D||app==APP_TEST_BUTTONS?APP_MANAGER:app);
   footerDirty = true;
@@ -490,6 +496,8 @@ void enterApp(AppId next) {
     case APP_CALC:        calcEnter(); break;
     case APP_NOTE:        noteEnter(); break;
     case APP_FILES:       filesEnter(); break;
+    case APP_MUSIC:       musicEnter(); break;
+    case APP_VIDEO:       videoEnter(); break;
     case APP_FRESTORE:    frestoreEnter(false); break;
     case APP_FRESTORE_APPS:frestoreEnter(true); break;
     case APP_TERMINAL:    desktopTerminalEnter(); break;
@@ -555,6 +563,8 @@ void appLoop(uint32_t now) {
   if(app==APP_NETWORK_UPDATE) {networkUpdateLoop();return;}
   if(app==APP_FRESTORE||app==APP_FRESTORE_APPS){frestoreLoop();return;}
   if(app==APP_TERMINAL){desktopTerminalLoop();return;}
+  if(app==APP_MUSIC){musicLoop(now);return;}
+  if(app==APP_VIDEO){videoLoop(now);return;}
   if(app==APP_FILES){filesLoop(now);return;}
   if(app==APP_SET_WIFI){setWifiLoop(now);return;}
   if(app==APP_BROWSER){browserLoop(now);return;}

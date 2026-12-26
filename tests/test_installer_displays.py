@@ -65,6 +65,11 @@ class DisplayInstallTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        # These fixtures include an internal data slot. Keep them independent
+        # of a separate installer build with optional external assets.
+        mode = mock.patch.object(app, 'EXTERNAL', False)
+        mode.start()
+        self.addCleanup(mode.stop)
         self.patch = mock.patch.object(app, 'FW', self.root)
         self.patch.start()
         self.addCleanup(self.patch.stop)
@@ -74,12 +79,12 @@ class DisplayInstallTests(unittest.TestCase):
         directory.mkdir(exist_ok=True)
         manifest = {}
         for _, name, _ in app.ITEMS:
-            tags = {'vga': 'FRESLEST_LCD:ILI9341 FRESLEST_VIDEO:VGA25175_25175000'}
+            tags = {'vga': 'FRESLEST_LCD:ILI9341\0FRESLEST_VIDEO:VGA25175_25175000'}
             data = (tags.get(model, f'FRESLEST_LCD:{model.upper()}') if 's3.bin' in name else name).encode()
             if name == 'partition-table.bin':
                 data = SECTOR
             if 's3.bin' in name:
-                data += b'fl_board\0'
+                data += b'\0fl_board\0'
             if name == 'freslest_os_s3.bin':
                 descriptor = bytearray(80)
                 descriptor[0x20:0x24] = b'\x32\x54\xcd\xab'
@@ -175,14 +180,53 @@ class DisplayInstallTests(unittest.TestCase):
                 worker.events = queue.Queue()
                 worker.language_code = 'en'
                 fake = mock.Mock()
+                dev = fake.detect_chip.return_value
+                dev.CHIP_NAME, dev.secure_download_mode, dev.IS_STUB = 'ESP32-S3', False, False
+                fake.detect_flash_size.return_value = '16MB'
                 with mock.patch.dict(sys.modules, {'esptool': fake}):
                     worker.worker('COM7', 115200, model)
                 fake.main.assert_called_once()
+                self.assertIs(fake.main.call_args.kwargs['esp'], dev)
+                dev._port.close.assert_called_once()
                 args = fake.main.call_args.args[0]
                 for address, name, _ in app.ITEMS:
                     self.assertIn(str(self.root / model / name), args)
                     self.assertEqual(args[args.index(str(self.root / model / name)) - 1], hex(address))
                 self.assertEqual(list(worker.events.queue)[-1][0:2], ('done', True))
+
+    def test_wrong_chip_secure_or_wrong_capacity_prevents_writing(self):
+        self.payload('ili9341')
+        for chip, secure, size in [('ESP32', False, '16MB'), ('ESP32-S3', True, '16MB'),
+                                   ('ESP32-S3', False, '8MB'), ('ESP32-S3', False, None)]:
+            with self.subTest(chip=chip, secure=secure, size=size):
+                worker = app.Installer.__new__(app.Installer)
+                worker.events = queue.Queue()
+                fake = mock.Mock()
+                dev = fake.detect_chip.return_value
+                dev.CHIP_NAME, dev.secure_download_mode, dev.IS_STUB = chip, secure, False
+                fake.detect_flash_size.return_value = size
+                with mock.patch.dict(sys.modules, {'esptool':fake}):
+                    worker.worker('COM7', 115200, 'ili9341')
+                fake.main.assert_not_called()
+                dev._port.close.assert_called_once()
+                self.assertEqual(list(worker.events.queue)[-1][:2],('done',False))
+
+    def test_external_wad_is_optional_only_in_separate_build(self):
+        folder = self.payload('ili9341')
+        wad = folder/'doom_flash.wad'
+        manifest = json.loads((folder/'SHA256.json').read_bytes())
+        manifest.pop('firmware/doom_flash.wad')
+        (folder/'SHA256.json').write_text(json.dumps(manifest))
+        external = self.root/'doom_flash.wad'
+        wad.rename(external)
+        with self.assertRaises(RuntimeError):
+            app.validated_payload('en', 'ili9341')
+        with mock.patch.object(app,'EXTERNAL',True), mock.patch.object(app,'WAD',external):
+            values = app.validated_payload('en','ili9341')
+            self.assertEqual(len(values),6)
+            self.assertFalse(any(a==0x460000 for a,*_ in values))
+            with self.assertRaises(RuntimeError):
+                app.validated_payload('en','ili9341',with_wad=True)
 
     def test_each_missing_vga_profile_prevents_serial_flash(self):
         self.payload('ili9341')

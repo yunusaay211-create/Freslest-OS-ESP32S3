@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     frestore::Card card;
     assert(frestore::parseCard(package.data(), package.size(), key.c_str(), card) && card.count == 6);
     assert(!apps[0].assetSize && !card.assetSize);
-    assert(std::string(card.lines[0]) == "Freslest OS 1.5'e hos geldin!");
+    assert(std::string(card.lines[0]) == "Welcome to Freslest OS 1.6!");
     auto damaged = package;
     damaged[damaged.size()-3] ^= 1;
     assert(!frestore::matches(damaged.data(), damaged.size(), apps[0]));

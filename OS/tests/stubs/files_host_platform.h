@@ -33,6 +33,8 @@ struct Display{
 #endif
  int x=0,y=0,size=1;std::vector<std::string> words;int width(){return w;}int height(){return w==320?240:320;}
  void bounds(int a,int b,int ww,int hh){assert(a>=0&&a+ww<=w&&b>=(w==320?36:44)&&b+hh<=height()-24);}
+ unsigned images=0;
+ void pushImage(int a,int b,int x,int y,const uint16_t *p){assert(p);bounds(a,b,x,y);++images;}
  void fillScreen(unsigned){words.clear();}void fillRect(int x,int y,int w,int h,unsigned){bounds(x,y,w,h);}
  void fillRoundRect(int x,int y,int w,int h,int,unsigned c){fillRect(x,y,w,h,c);}void drawRoundRect(int x,int y,int w,int h,int,unsigned c){fillRect(x,y,w,h,c);}
  void drawRect(int x,int y,int w,int h,unsigned c){fillRect(x,y,w,h,c);}void drawLine(int x,int y,int xx,int yy,unsigned c){fillRect(std::min(x,xx),std::min(y,yy),abs(xx-x)+1,abs(yy-y)+1,c);}
@@ -56,9 +58,11 @@ inline int xTaskCreatePinnedToCore(void (*fn)(void*),const char*,int,void* arg,i
 
 inline bool testSd=false;inline const char* sdRoot="/sd";inline unsigned long long testIdentity=42;
 inline const char* freslestSdRoot(){return sdRoot;}
+inline bool freslestSdReadOnly(){return false;}
+inline bool freslestSdMounted(){return testSd;}
 inline bool freslestSdAcquire(){return testSd;}
 inline void freslestSdRelease(){}
 inline bool freslestSdVerify(uint64_t id){return testSd && id==testIdentity;}
-struct PartyVolume{uint64_t total,free;bool mounted;};
+struct PartyVolume{uint64_t total,free;bool mounted;bool readOnly=false;};
 inline PartyVolume fres3Volume(unsigned){return {0,0,testSd};}
 namespace party{inline uint64_t mediaIdentity(unsigned,bool){return testIdentity;}}

@@ -120,7 +120,7 @@ inline bool storeBusy=false;inline bool frestoreBusy(){return storeBusy;}
 enum class UsbStorageState{Disabled,Absent,Mounting,Ready,Error,Ejected};
 struct DiskInfo {UsbStorageState state=UsbStorageState::Absent;bool present(){return state!=UsbStorageState::Disabled&&state!=UsbStorageState::Absent;}};inline DiskInfo disk;
 inline DiskInfo usbStorageInfo(){return disk;}
-enum AppId{APP_MENU,APP_NETWORK_UPDATE,APP_SYSTEM_ACTION,APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_PAINT,APP_NOTE,APP_CAMERA,APP_BROWSER,APP_NES_PLAYER};inline int app=APP_MENU;
+enum AppId{APP_MENU,APP_VIDEO,APP_MUSIC,APP_NETWORK_UPDATE,APP_SYSTEM_ACTION,APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_PAINT,APP_NOTE,APP_CAMERA,APP_BROWSER,APP_NES_PLAYER};inline int app=APP_MENU;
 
 inline bool filesBusy(){return false;}
 

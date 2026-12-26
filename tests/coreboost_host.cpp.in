@@ -83,7 +83,7 @@ struct Preferences{
     size_t putString(const char*k,const String& s){if(saveFails)return 0;strings[k]=s;return s.length();}
 };
 uint32_t systemFlashBytes(){return 16u<<20;}
-struct PartyVolume {uint64_t total,free;bool mounted;};
+struct PartyVolume {uint64_t total,free;bool mounted;bool readOnly=false;};
 PartyVolume fres3Volume(unsigned){return {100000,50000,true};}
 namespace party {struct Item{char name[35];struct{uint32_t version;}where;};
 unsigned volumePage(unsigned v,unsigned off,Item *out,unsigned cap){

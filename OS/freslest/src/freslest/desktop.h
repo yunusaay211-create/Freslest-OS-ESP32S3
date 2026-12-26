@@ -11,12 +11,14 @@ void desktopLocaleChanged();
 bool desktopVisible();
 bool desktopHasWindow();
 bool desktopCloseModal();
+bool desktopOpenApp(uint8_t target);
 void desktopUpdate(uint32_t now);
 bool desktopCompose(const uint16_t *appPixels, bool appChanged);
 const uint16_t *desktopPixels();
 void desktopTerminalEnter();
 void desktopTerminalLoop();
 
+bool desktopAnimate(fl_damage *screen);
 bool desktopPatch(const uint16_t *pixels, const fl_damage &client, fl_damage &screen);
 int desktopWidth();
 int desktopHeight();

@@ -48,6 +48,7 @@ static bool desktop=false;static uint16_t deskPixels[VGA_WIDTH*VGA_HEIGHT];
 bool desktopVisible(){return desktop;}bool desktopHasWindow(){return false;}
 bool desktopDrag(int&,int&,int&,int&){return false;}
 bool desktopCompose(const uint16_t*,bool changed){return changed;}
+bool desktopAnimate(fl_damage_t*){return false;}
 const uint16_t *desktopPixels(){return deskPixels;}
 bool desktopPatch(const uint16_t*,const fl_damage_t&,fl_damage_t&){return false;}
 static bool vga=false,vgaAccept=true;static int vgaCalls;

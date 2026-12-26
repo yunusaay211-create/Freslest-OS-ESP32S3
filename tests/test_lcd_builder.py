@@ -36,8 +36,8 @@ class BuilderTests(unittest.TestCase):
                 model = next(value.split('=')[1] for value in command if value.startswith('-DFRESLEST_LCD_MODEL='))
                 preset = next((v.split('=')[1] for v in command if v.startswith('-DFRESLEST_VGA_PROFILE=')), 'lcd')
                 configs.append((Path(cwd).name,model,preset))
-                marker = ('FRESLEST_LCD:ILI' + model).encode()
-                if preset == 'vga':marker += b'FRESLEST_VIDEO:VGA25175_25175000'
+                marker = ('FRESLEST_LCD:ILI' + model).encode()+b'\0'
+                if preset == 'vga':marker += b'FRESLEST_VIDEO:VGA25175_25175000\0'
                 if Path(cwd).name == 'OS':
                     files = ['freslest_os_s3.bin', 'bootloader/bootloader.bin',
                              'partition_table/partition-table.bin', 'ota_data_initial.bin']

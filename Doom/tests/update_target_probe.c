@@ -66,6 +66,12 @@ int main(int argc, char **argv) {
                                    progress, NULL, error, sizeof(error));
     for (unsigned i = 0; i < 32; ++i) assert(image[package.image_size + i] == 0xa5);
     fclose(file);
+#ifdef CHECK_OS_PROFILE
+    if(ok && package.target==FRESLEST_UPDATE_OS && !freslest_os_profile_matches(image,package.image_size)){
+        snprintf(error,sizeof(error),"Wrong OS display profile");
+        ok=false;
+    }
+#endif
     free(image);
     if (!ok) {
         fprintf(stderr, "REJECT LOAD: %s\n", error);

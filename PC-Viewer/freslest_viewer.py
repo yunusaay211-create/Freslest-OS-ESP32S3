@@ -13,7 +13,7 @@ from protocol import Decoder, NATIVE_SIZES, ppm
 from control import Controls, control_commands, geometry, source_point
 
 # Keep both standalone Viewer folders runnable without the installer package.
-OS_VERSION = '1.5.8'
+OS_VERSION = '1.6'
 USB_VIDS={0x303a,0x10c4,0x1a86,0x0403}
 
 

@@ -11,15 +11,23 @@ sys.path.insert(0, str(ROOT / 'installer'))
 from release_version import OS_VERSION
 
 def main():
+    if os.environ.get('GITHUB_ACTIONS')=='true':
+        raise SystemExit('Use a local ESP-IDF workspace for release builds.')
+    try:
+        commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
+    except (FileNotFoundError,subprocess.CalledProcessError):
+        commit='source-archive'
     idf=Path(os.environ['IDF_PATH'])/'tools/idf.py'
-    build=ROOT/'OS/build-update-shared';output=ROOT/'native_update/payload'
-    build.mkdir(parents=True,exist_ok=True);output.mkdir(parents=True,exist_ok=True)
-    if not (build/'sdkconfig').exists():shutil.copyfile(ROOT/'OS/sdkconfig',build/'sdkconfig')
-    metadata={'source_commit':os.environ['GITHUB_SHA'],'idf_version':'5.4.4',
+    output=ROOT/'native_update/payload'
+    output.mkdir(parents=True,exist_ok=True)
+    metadata={'source_commit':commit,'idf_version':'5.4.4',
               'rebuilt_applications':['freslest_os_s3'],'doom_rebuilt':False,
               'vga_signal':[640,480],'target_clock_hz':25175000,
               'os_canvas':[480,320],'desktop_canvas':[640,480],'physical_hardware_test':False,'profiles':{}}
     for profile,model,preset in (('ili9488',9488,'lcd'),('ili9341',9341,'lcd'),('vga',9341,'vga')):
+        build=ROOT/'OS/build/update'/profile
+        build.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(ROOT/'OS/sdkconfig',build/'sdkconfig')
         subprocess.run([sys.executable,str(idf),'-B',str(build),
             f'-DSDKCONFIG={build/"sdkconfig"}',f'-DFRESLEST_LCD_MODEL={model}',
             f'-DFRESLEST_VGA_PROFILE={preset}','-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','build'],

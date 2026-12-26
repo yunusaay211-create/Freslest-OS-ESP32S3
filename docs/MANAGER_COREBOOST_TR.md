@@ -1,4 +1,6 @@
-# Freslest OS 1.5.8 · Manager ve CoreBoost
+# Freslest OS 1.6 · Manager ve CoreBoost
+
+> [1.6 kaynak değişiklikleri ve doğrulama](1_6_TR.md) · Bu dal için derleme yapılmadı. 1.5.8 indirmeleri eski sürüme aittir.
 
 ## Sürüm notları
 

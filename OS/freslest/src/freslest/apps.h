@@ -49,6 +49,8 @@ enum AppId : uint8_t {
   APP_TERMINAL,
   APP_NETWORK_UPDATE,
   APP_SYSTEM_ACTION,
+  APP_MUSIC,
+  APP_VIDEO,
 };
 
 extern AppId app;
@@ -96,6 +98,15 @@ void drawSettingsMenuSelectionOnly(int oldIdx, int newIdx);
 void calcEnter();
 void calcLoop(uint32_t now);
 
+void videoEnter();
+void videoLoop(uint32_t now);
+void videoPresented();
+void videoExit();
+bool videoFileName(const char *name);
+bool videoFromFiles(const char *file,unsigned volume,uint64_t id);
+void musicEnter();
+void musicExit();
+void musicLoop(uint32_t now);
 void filesEnter();
 bool filesBusy();
 void filesLoop(uint32_t now);

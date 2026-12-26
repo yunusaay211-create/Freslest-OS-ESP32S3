@@ -1,5 +1,6 @@
 #include "fpm2.h"
 #include <stdlib.h>
+#include <errno.h>
 #ifdef ESP_PLATFORM
 #include <esp_heap_caps.h>
 #endif
@@ -41,7 +42,7 @@ bool readLocal(fpm::Program &p,const char *path,uint8_t **retain){
 #else
     auto *b=(uint8_t*)malloc(len);
 #endif
-    if(!b){fclose(f);return false;}
+    if(!b){fclose(f);errno=ENOMEM;return false;}
     memcpy(b,p.data,256);
     bool ok=fread(b+256,1,len-256,f)==len-256 && fgetc(f)==EOF && !ferror(f);
     fclose(f);

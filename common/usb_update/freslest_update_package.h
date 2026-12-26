@@ -44,6 +44,7 @@ typedef void (*freslest_update_progress)(unsigned percent, void *context);
 #ifdef __cplusplus
 extern "C" {
 #endif
+bool freslest_os_profile_matches(const uint8_t *image,size_t size);
 // No ZIP extraction to a filesystem: only the manifest and specified image
 // are read. All offsets, lengths, CRCs and the destination capacity are bounded.
 bool freslest_update_inspect(FILE *file, freslest_update_package *package,

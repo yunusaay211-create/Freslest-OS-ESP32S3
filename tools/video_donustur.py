@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
-"""Convert a local video to the ESP32-S3 player's FSV format."""
+"""Convert a local video or a direct media URL to a checked FSV1 file."""
 
 import argparse
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from http.client import HTTPException
+from contextlib import ExitStack
+import socket
 import shutil
 import struct
 import subprocess
@@ -54,7 +60,7 @@ def probe(source):
     if not source.is_file():
         raise ValueError(f"Video bulunamadı • {source}")
     result = subprocess.run([executable('ffprobe'),'-v','error','-select_streams','V:0',
-         '-show_entries','stream=width,height,sample_aspect_ratio:stream_tags=rotate:stream_side_data=rotation',
+         '-protocol_whitelist','file,pipe','-show_entries','stream=width,height,sample_aspect_ratio:stream_tags=rotate:stream_side_data=rotation',
          '-of','json',str(source)], check=True, capture_output=True, encoding='utf-8')
     streams = json.loads(result.stdout).get('streams',[])
     if not streams:
@@ -71,9 +77,13 @@ def probe(source):
              v.get('tags',{}).get('rotate',0))
     return 1/ratio if round(float(r)/90)%2 else ratio
 
-def plan(ratio, key):
+def plan(ratio, key, *, fps_override=None, bounds=None):
     shape = 0 if ratio>1 else 1 if ratio<1 else 2
     mw,mh,fps=PROFILES[key][shape]
+    if bounds is not None:
+        mw,mh=bounds
+        if not (64<=mw<=480 and 64<=mh<=320 and mw%16==mh%16==0):
+            raise ValueError("Boyut 64×64 ile 480×320 arasında ve 16’nın katı olmalı.")
     # FFmpeg autorotates the source before scaling. Only the outer MCU
     # dimensions are aligned to 16. Never squeeze the original frame.
     scale=min(mw/ratio,mh)
@@ -82,7 +92,11 @@ def plan(ratio, key):
     w,h=[max(64,(a+15)//16*16) for a in (x,y)]
     if key=='detay' and w*h>480*272: fps=8
     if key=='detay' and shape==1 and w>224: fps=12
-    return fps,(w,h,32768 if w<=256 else 49152 if w<=320 else 98304,x,y)
+    if fps_override is not None:
+        if fps_override not in RATES:
+            raise ValueError("Kare hızı 6–60 arasında olmalı ve 24000’i tam bölmeli.")
+        fps=fps_override
+    return fps,(w,h,jpeg_limit(w),x,y)
 
 def describe(fps,profile):
     w,h,_,x,y=profile
@@ -96,6 +110,110 @@ QUALITY_LEVELS = (4, 6, 9, 13, 18, 24, 31)
 MAX_FILE_SIZE = (1 << 31) - 1
 
 
+RATES = tuple(n for n in range(6,61) if SAMPLE_RATE % n == 0)
+
+
+def jpeg_limit(width):
+    return 32768 if width<=256 else 49152 if width<=320 else 98304
+
+
+def _cancelled(cancel):
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError("Dönüştürme iptal edildi.")
+
+
+def _jpeg_shape(data):
+    # Locate the baseline SOF before the entropy stream. Never parse payload
+    # bytes as marker lengths or trust the container dimensions alone.
+    if data[:2] != b'\xff\xd8' or data[-2:] != b'\xff\xd9':
+        raise ValueError('FSV1 JPEG kare sınırı bozuk.')
+    at=2
+    while at+4 < len(data) and data[at]==255:
+        tag=data[at+1]
+        if tag==255:
+            at+=1
+            continue
+        length=int.from_bytes(data[at+2:at+4],'big')
+        if length<2 or at+length+2>len(data) or tag in (0xda,0xd9):
+            break
+        if tag==0xc0:
+            if length<8 or data[at+4]!=8:
+                break
+            height,width=struct.unpack_from('>HH',data,at+5)
+            return width,height
+        at+=length+2
+    raise ValueError('FSV1 için 8 bit baseline JPEG gerekli.')
+
+
+def inspect_fsv(path, cancel=None):
+    """Read the same little-endian header and packet limits as movie_frame.h."""
+    path=Path(path)
+    size=path.stat().st_size
+    if not HEADER.size<=size<=MAX_FILE_SIZE:
+        raise ValueError('FSV1 dosya boyutu geçersiz.')
+    with path.open('rb') as f:
+        magic,w,h,fps,flags,rate,count=HEADER.unpack(f.read(HEADER.size))
+        if (magic!=b'FSV1' or flags or rate!=SAMPLE_RATE or fps not in RATES or
+            not (64<=w<=480 and 64<=h<=320) or w%16 or h%16 or
+            not 0<count<=0xffffffff//(rate//fps)):
+            raise ValueError('FSV1 başlığı desteklenmiyor.')
+        pcm=2*(rate//fps)
+        if count*(pcm+8)>size-HEADER.size:
+            raise ValueError('FSV1 paketleri eksik.')
+        for _ in range(count):
+            _cancelled(cancel)
+            field=f.read(4)
+            if len(field)!=4:
+                raise ValueError('FSV1 kare uzunluğu eksik.')
+            n=struct.unpack('<I',field)[0]
+            if not 4<=n<=jpeg_limit(w):
+                raise ValueError('FSV1 JPEG kare boyutu geçersiz.')
+            jpeg=f.read(n)
+            if len(jpeg)!=n or _jpeg_shape(jpeg)!=(w,h) or len(f.read(pcm))!=pcm:
+                raise ValueError('FSV1 kare veya ses verisi eksik ya da uyumsuz.')
+        if f.read(1):
+            raise ValueError('FSV1 sonunda beklenmeyen veri var.')
+    return w,h,fps,count
+
+
+def _download(url,directory,cancel):
+    # Direct video downloads only. Keep addresses and query tokens out of errors.
+    parts=urlsplit(url)
+    if (parts.scheme not in ('http','https') or not parts.hostname or
+            parts.username is not None or parts.password is not None):
+        raise ValueError('Doğrudan bir HTTP veya HTTPS video bağlantısı gir.')
+    path=directory/'source.video'
+    _cancelled(cancel)
+    try:
+        with urlopen(Request(url,headers={'Accept':'video/*, application/octet-stream'}),timeout=15) as response:
+            final=urlsplit(response.geturl())
+            if final.scheme not in ('http','https') or (parts.scheme=='https' and final.scheme!='https'):
+                raise ValueError('Video yönlendirmesi desteklenmiyor.')
+            kind=response.headers.get_content_type()
+            if not (kind.startswith('video/') or kind=='application/octet-stream'):
+                raise ValueError('Bağlantı bir video dosyası döndürmedi.')
+            expected=response.headers.get('Content-Length')
+            expected=int(expected) if expected is not None else None
+            limit=min(MAX_FILE_SIZE,max(0,shutil.disk_usage(directory).free-1048576))
+            if expected is not None and not 0<expected<=limit:
+                raise ValueError('Dosya boyutu geçersiz veya diskte yeterli alan yok.')
+            with path.open('xb') as stream:
+                while True:
+                    _cancelled(cancel)
+                    buf=response.read(128*1024)
+                    if not buf:break
+                    if stream.tell()+len(buf)>limit:
+                        raise ValueError('İndirme için yeterli alan yok veya boyut sınırı aşıldı.')
+                    stream.write(buf)
+                if not stream.tell() or (expected is not None and stream.tell()!=expected):
+                    raise ValueError('Video eksik indirildi.')
+    except HTTPError as exc:
+        raise ValueError(f'Video indirilemedi (HTTP {exc.code}). Dosyadan dönüştürmeyi deneyebilirsin.') from None
+    except (URLError,socket.timeout,HTTPException) as exc:
+        raise ValueError('Video bağlantısına erişilemedi veya süre doldu.') from None
+    return path
+
+
 class FrameTooLarge(ValueError):
     pass
 
@@ -103,7 +221,7 @@ class FrameTooLarge(ValueError):
 @contextmanager
 def ffmpeg_pipe(source, *arguments):
     command = [executable('ffmpeg'), "-nostdin", "-hide_banner", "-loglevel", "error",
-               "-i", str(source), *arguments, "pipe:1"]
+               "-protocol_whitelist", "file,pipe", "-i", str(source), *arguments, "pipe:1"]
     with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
         try:
             yield process
@@ -188,7 +306,7 @@ def write_frames(source, output, fps, profile, quality, audio, cancel):
 
 def has_audio(source):
     result = subprocess.run(
-        [executable('ffprobe'), "-v", "error", "-select_streams", "a:0", "-show_entries",
+        [executable('ffprobe'), "-v", "error", "-select_streams", "a:0", "-protocol_whitelist", "file,pipe", "-show_entries",
          "stream=index", "-of", "csv=p=0", str(source)],
         check=True, capture_output=True, text=True,
     )
@@ -231,13 +349,35 @@ def convert(source, target, fps, profile, overwrite, cancel=None):
                 raise InterruptedError("Dönüştürme iptal edildi.")
             if target.exists() and not overwrite:
                 raise ValueError(f"Çıktı zaten var: {target}")
+            if inspect_fsv(temporary,cancel)!=(profile[0],profile[1],fps,count):
+                raise ValueError('FSV1 başlığı seçilen profille uyuşmuyor.')
+            _cancelled(cancel)
             temporary.replace(target)
             return count
     raise ValueError("Bu kare çok büyük. Hafif profili dene.")
 
 
-def export_video(source, target, key="ortak", overwrite=False, cancel=None, notify=None):
-    source, target = source.resolve(), target.resolve()
+def export_video(source, target, key="ortak", overwrite=False, cancel=None, notify=None,
+                 *, fps=None, bounds=None):
+    target=Path(target).resolve()
+    _cancelled(cancel)
+    if key not in MENU_PROFILES:
+        raise ValueError("Bilinmeyen video profili.")
+    if bounds is not None and key in SETS:
+        raise ValueError("Özel boyut için tek çıktı profilini seç.")
+    if not executable('ffmpeg') or not executable('ffprobe'):
+        raise ValueError("FFmpeg ve ffprobe gerekiyor.")
+    if not target.parent.is_dir():
+        raise ValueError("Çıktı klasörü bulunamadı.")
+    if isinstance(source,str) and '://' in source:
+        if notify:notify("Video indiriliyor…")
+        with tempfile.TemporaryDirectory(prefix=".fsvsrc-",dir=target.parent) as d:
+            source=_download(source,Path(d),cancel)
+            return _export(source,target,key,overwrite,cancel,notify,fps,bounds)
+    return _export(Path(source).resolve(),target,key,overwrite,cancel,notify,fps,bounds)
+
+
+def _export(source,target,key,overwrite,cancel,notify,requested_fps,bounds):
     if target.suffix.lower() != ".fsv":
         raise ValueError("Çıktı dosyası .fsv uzantılı olmalı")
     jobs = outputs(target, key)
@@ -256,7 +396,7 @@ def export_video(source, target, key="ortak", overwrite=False, cancel=None, noti
         for i,(out,profile_key) in enumerate(jobs,1):
             if cancel is not None and cancel.is_set():
                 raise InterruptedError("Dönüştürme iptal edildi.")
-            fps,profile = plan(ratio,profile_key)
+            fps,profile = plan(ratio,profile_key,fps_override=requested_fps,bounds=bounds)
             if notify:
                 notify(f"{i}/{len(jobs)} · {out.name} · {describe(fps,profile)}")
             staged=Path(folder)/out.name
@@ -267,22 +407,45 @@ def export_video(source, target, key="ortak", overwrite=False, cancel=None, noti
         if not overwrite:
             for out,_,_ in results:
                 if out.exists():raise ValueError(f"Çıktı zaten var • {out}")
-        for out,_,_ in results:
-            (Path(folder)/out.name).replace(out)
+        # Keep earlier outputs until all replacements succeed. Restore them
+        # even if a later file is locked by another Windows application.
+        with ExitStack() as rollback:
+            for i,(out,_,_) in enumerate(results):
+                _cancelled(cancel)
+                if out.exists():
+                    if not overwrite:
+                        raise ValueError(f"Çıktı zaten var • {out}")
+                    saved=Path(folder)/f'backup-{i}'
+                    out.replace(saved)
+                    rollback.callback(saved.replace,out)
+                (Path(folder)/out.name).replace(out)
+                rollback.callback(out.unlink,missing_ok=True)
+            rollback.pop_all()
     return results
 
 
 def main():
     parser = argparse.ArgumentParser(description="Freslest OS için sesli FSV1 oluşturur")
-    parser.add_argument("source",type=Path,help="Video dosyası")
+    parser.add_argument("source",help="Video dosyası veya doğrudan HTTP(S) video bağlantısı")
     parser.add_argument("-o","--output",type=Path)
     parser.add_argument("--profil",choices=MENU_PROFILES,default="ortak")
     parser.add_argument("--force",action="store_true",help="Mevcut FSV dosyasını değiştir")
+    parser.add_argument("--fps",type=int,choices=RATES,help="Kaynak kare hızı hedefi")
+    parser.add_argument("--boyut",metavar="WxH",help="En büyük görüntü alanı, örneğin 192x128")
     args=parser.parse_args()
-    source=args.source.resolve()
+    source=args.source if '://' in args.source else Path(args.source).resolve()
+    if isinstance(source,str) and not args.output:
+        parser.error("Bağlantı için -o ile çıktı dosyası belirt.")
     target=(args.output or source.with_suffix('.fsv')).resolve()
     try:
-        results=export_video(source,target,args.profil,args.force,notify=print)
+        bounds=None
+        if args.boyut:
+            parts=args.boyut.lower().split('x')
+            if len(parts)!=2 or not all(s.isdecimal() for s in parts):
+                raise ValueError('Geçersiz boyut. Örnek 192x128')
+            bounds=tuple(map(int,parts))
+        results=export_video(source,target,args.profil,args.force,notify=print,
+                             fps=args.fps,bounds=bounds)
     except (OSError,ValueError,subprocess.SubprocessError) as err:
         parser.exit(1, f"Dönüştürme hatası • {err}\n")
     for out,count,info in results:

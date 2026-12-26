@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -132,14 +133,18 @@ def build(destination):
     tool = idf / 'tools/idf.py'
     require(tool.is_file(), 'Activate ESP-IDF 5.4.4 first')
     table = reference_table(idf)
-    build_dir = ROOT / 'build/local-os'
-    build_dir.mkdir(parents=True, exist_ok=True)
+    base = ROOT / 'build/local-os'
     verified = {}
     for profile, (output, model) in PROFILES.items():
+        build_dir = base / profile
+        build_dir.mkdir(parents=True, exist_ok=True)
+        config = build_dir / 'sdkconfig'
+        if (ROOT / 'OS/sdkconfig').exists():
+            shutil.copyfile(ROOT / 'OS/sdkconfig', config)
         log = build_dir / f'{profile}.log'
         with log.open('w', encoding='utf-8') as stream:
             result = subprocess.run([sys.executable, str(tool), '-C', str(ROOT / 'OS'), '-B', str(build_dir),
-                                     f'-DFRESLEST_VGA_PROFILE={output}', f'-DFRESLEST_LCD_MODEL={model}', 'build'],
+                                     f'-DSDKCONFIG={config}', f'-DFRESLEST_VGA_PROFILE={output}', f'-DFRESLEST_LCD_MODEL={model}', 'build'],
                                     env=dict(os.environ, IDF_COMPONENT_MANAGER='0', IDF_TARGET='esp32s3'),
                                     stdout=stream, stderr=subprocess.STDOUT)
         if result.returncode:
