@@ -42,12 +42,14 @@ void gfxMirrorTick(){}
 static unsigned presentationCount=0;
 static bool tracked=false;
 static fl_damage_t damage{};
+void gfxDamage(int x,int y,int w,int h){fl_damage_add(&damage,x,y,w,h);}
 bool presentTracked(const uint16_t*){return false;}
 static bool desktop=false;static uint16_t deskPixels[VGA_WIDTH*VGA_HEIGHT];
 bool desktopVisible(){return desktop;}bool desktopHasWindow(){return false;}
 bool desktopDrag(int&,int&,int&,int&){return false;}
 bool desktopCompose(const uint16_t*,bool changed){return changed;}
 const uint16_t *desktopPixels(){return deskPixels;}
+bool desktopPatch(const uint16_t*,const fl_damage_t&,fl_damage_t&){return false;}
 static bool vga=false,vgaAccept=true;static int vgaCalls;
 int desktopWidth(){return vga?640:320;}
 int desktopHeight(){return vga?480:240;}
@@ -74,6 +76,20 @@ struct Frame{int w=480;int width(){return w;}int height(){return w==320?240:320;
 '''
         test = r'''
 int main(){
+ // The game and the file browser share the sprite. Check the 16:9
+ // rectangle on both UI sizes before exercising ordinary file UI redraws.
+ static uint16_t image[240*135];
+ for(unsigned i=0;i<240*135;i++)image[i]=1+i;
+ for(int size=320;size<=480;size+=160){
+  frame.w=size;memset(buffer,0,sizeof buffer);
+  int rows=size*9/16,top=(frame.height()-rows)/2;
+  gfxGameFrame(image);
+  for(int y=0;y<frame.height();y++)for(int x=0;x<size;x++){
+   int expect=y<top||y>=top+rows?0:image[(y-top)*135/rows*240+x*240/size];
+   assert(buffer[y*size+x]==expect);
+  }
+ }
+ frame.w=480;damage={};
  for(int y=0;y<320;y++)for(int x=0;x<480;x++)buffer[y*480+x]=(x*17+y*31)&65535;
  gfxPresent();assert(_tft.rows==240);
  for(int y=0;y<240;y++)for(int x=0;x<320;x++){

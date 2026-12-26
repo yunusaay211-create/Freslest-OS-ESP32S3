@@ -14,6 +14,8 @@ extern "C" {
 #include <freslest_hid_state.h>
 }
 UsbPointer usbPointer;
+static freslest_hid_snapshot_t frameInput{};
+const freslest_hid_snapshot_t &usbFrameInput(){return frameInput;}
 namespace {
 freslest_hid_state_t pcInput{};
 bool viewerMode=false;
@@ -202,7 +204,7 @@ bool usbInputSwitchMode(bool pc) { return switchMode(pc, false); }
 bool usbInputSwitchDoomExport() { return switchMode(true, true); }
 void usbInputUpdate(uint32_t now) {
   freslest_hid_snapshot_t s{};
-  mergedInput(&s,true);
+  mergedInput(&s,true);frameInput=s;
   usbAttached = s.usb_interfaces != 0;
   bool active=s.dx || s.dy || s.wheel || s.mouse_buttons || s.mouse_pressed;
   for(unsigned i=0;i<sizeof(s.keys);++i)active|=s.keys[i]||s.pressed[i];

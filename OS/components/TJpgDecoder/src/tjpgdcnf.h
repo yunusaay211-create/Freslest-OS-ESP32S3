@@ -24,7 +24,7 @@
 /  1: Enable
 */
 
-#define JD_FASTDECODE	1
+#define JD_FASTDECODE 2
 /* Optimization level
 /  0: Basic optimization. Suitable for 8/16-bit MCUs.
 /     Workspace of 3100 bytes needed.

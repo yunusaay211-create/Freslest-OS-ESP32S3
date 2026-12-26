@@ -1,6 +1,7 @@
 #include "party_storage.h"
 #include "party_origin.h"
 #include "fpm_panel.h"
+#include "fpm2.h"
 #include <nvs.h>
 #include "frestore_starter.h"
 #include "storage_init.h"
@@ -141,12 +142,12 @@ bool scanLocal(Scan &scan,unsigned v){
     bool ok=p!=nullptr;
     unsigned visited=0;
     auto media=mediaIdentity(v,false);
-    while(ok && visited<64){
+    while(ok && (v!=Internal || visited<64)){
         auto *e=readdir(d);if(!e)break;
         if(!fpm::packageName(e->d_name) || strlen(e->d_name)>28)continue;
         ++visited;
         char file[96];snprintf(file,sizeof(file),"%s/FPM/%.28s",root(v),e->d_name);
-        if(!p->read(file))continue;
+        if(!fpm2::readLocal(*p,file))continue;
         localPath(file,v,p->id());
         if(strcasecmp(strrchr(file,'/')+1,e->d_name))continue;
         Item item{};
@@ -286,12 +287,12 @@ bool findInstalled(const char *id, Item &out,int volume) {
 }
 bool readInstalled(const Location &where,frestore::Card &out) {
     Disk disk(where.volume);
-    fpm::store.image.size=0;
+    fpm::store.release();
     if(!disk.ok || !matchesMedia(where)) return false;
     if(where.owner==LocalOwner){
         char file[96];localPath(file,where.volume,where.id);
         auto &p=fpm::store.image;
-        return p.read(file) && !strcmp(p.id(),where.id) && p.version()==where.version;
+        return fpm::store.read(file) && !strcmp(p.id(),where.id) && p.version()==where.version;
     }
     char dir[70];directory(dir,where.volume,where.owner,where.legacy);
     auto *buf=static_cast<char*>(malloc(frestore::PackageBytes));if(!buf)return false;
@@ -312,7 +313,7 @@ bool removeInstalled(const Location &where) {
     if(where.owner==LocalOwner){
         char file[96];localPath(file,where.volume,where.id);
         auto *p=new(std::nothrow) fpm::Program;
-        bool ok=p && p->read(file) && !strcmp(p->id(),where.id) && p->version()==where.version && eraseFile(file);
+        bool ok=p && fpm2::readLocal(*p,file) && !strcmp(p->id(),where.id) && p->version()==where.version && eraseFile(file);
         delete p;return ok;
     }
     char dir[70];directory(dir,where.volume,where.owner,where.legacy);
@@ -416,12 +417,14 @@ void Install::cancel() {
 }
 
 // Local developer installs have a separate directory and never replace signed entries.
-const char *fpm::install(unsigned volume,const Program &p){
-    if(volume>=party::Volumes || !p.valid())return "Invalid package";
+const char *fpm::install(unsigned volume,const Program &p,const uint8_t *native){
+    if(volume>=party::Volumes || (native ? (!volume || !fpm2::valid(native,p.size) ||
+       memcmp(native,p.data,256)) : !p.valid()))return "Invalid package";
+    auto bytes=native?native:p.data;
     Disk lock(volume);
     if(!lock.ok)return "Storage unavailable";
     auto space=volumeUnlocked(volume);
-    if(!space.mounted || space.free<p.size+(volume?98304:8192))return "Storage full or offline";
+    if(!space.mounted || space.free<uint64_t(p.size)+(volume?0:8192))return "Storage full or offline";
     char dir[70],file[96],temp[96];
     snprintf(dir,sizeof(dir),"%s/FPM",root(volume));
     if(!makeDir(dir))return "Cannot create FPM folder";
@@ -430,11 +433,14 @@ const char *fpm::install(unsigned volume,const Program &p){
     if(!stat(file,&st) || errno!=ENOENT)return "Already installed. Remove first.";
     snprintf(temp,sizeof(temp),"%s/.install.tmp",dir);
     FILE *f=fopen(temp,"wb");
-    if(!f || !finish(f,fwrite(p.data,1,p.size,f)==p.size)){
+    if(!f || !finish(f,fwrite(bytes,1,p.size,f)==p.size)){
         eraseFile(temp);return "Cannot write package";
     }
     auto *check=new(std::nothrow) Program;
-    bool ok=check && check->read(temp) && check->size==p.size && !memcmp(check->data,p.data,p.size);
+    uint8_t *readback=nullptr;
+    bool ok=check && fpm2::readLocal(*check,temp,&readback) && check->size==p.size &&
+            !memcmp(readback?readback:check->data,bytes,p.size);
+    free(readback);
     delete check;
     if(!ok || rename(temp,file)){eraseFile(temp);return "Installation failed";}
     return "Installed. Open Installed Apps.";

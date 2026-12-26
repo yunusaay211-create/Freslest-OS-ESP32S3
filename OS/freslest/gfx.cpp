@@ -240,6 +240,22 @@ void gfxRestoreClient(uint16_t *saved){
  gfxReleaseClient(saved);firstPresent=true;damage.full=true;
 }
 void gfxInvalidate(){firstPresent=true;}
+// Source and sprite use wire-order RGB565. Center 16:9 on either LCD.
+void gfxGameFrame(const uint16_t *image){
+ auto* pixels=(uint16_t*)frame.getBuffer();if(!pixels)return;
+ int w=frame.width(),h=frame.height(),height=w*9/16;
+ if(height>h)return;
+ pixels+=w*((h-height)/2);
+ for(int y=0;y<height;y++){
+  auto *src=image+(y*135/height)*240;
+  if(w==480){
+   for(int x=0;x<240;x++){*pixels++=src[x];*pixels++=src[x];}
+  }else{
+   for(int x=0;x<w;x++)*pixels++=src[x*240/w];
+  }
+ }
+ gfxDamage(0,0,w,h);
+}
 void gfxPresent(){
  auto* pixels=(uint16_t*)frame.getBuffer();if(!pixels)return;
  int dx,dy,dw,dh;
@@ -262,19 +278,44 @@ void gfxPresent(){
   bool moved=oldPointer!=usbPointer.visible||(usbPointer.visible&&(oldX!=usbPointer.x||oldY!=usbPointer.y));
   // A static UI must not contend with the continuously scanning PSRAM DMA
   // by rewriting the entire 640x480 RGB332 frame on every UI tick.
-  bool changed=firstPresent||((!desktop||desktopHasWindow())&&(!presented||memcmp(pixels,presented,bytes)!=0));
-  if(desktop&&desktopCompose(pixels,changed))firstPresent=true;
+  fl_damage_t delta{},client{};
+  // Limit PSRAM traffic for status updates, typing and moving the selection.
+  // Keep the original shadow until the video driver accepts this presentation.
+  client.full=firstPresent;
+  if(!firstPresent && (!desktop||desktopHasWindow())){
+   if(!presented)client.full=true;
+   else if(!desktop)client.full=memcmp(pixels,presented,bytes)!=0;
+   else{
+    int stride=frame.width();
+    for(int y=0;y<frame.height()&&!client.full;++y)
+     if(memcmp(pixels+y*stride,presented+y*stride,stride*2))
+      fl_damage_add(&client,0,y,stride,1);
+   }
+  }
+  bool changed=client.full||client.count;
+  if(desktop){
+   if(firstPresent||!desktopPatch(pixels,client,delta)){
+    if(desktopCompose(pixels,changed))firstPresent=true;
+   }
+  }
+  bool painted=delta.count||delta.full;
   gfxMirrorTick();
-  if(firstPresent||changed||moved){
-   fl_damage_t delta{};
-   delta.full=firstPresent || changed;
+  if(firstPresent||changed||painted||moved){
+   delta.full|=firstPresent || (!desktop && changed);
    if(oldPointer)fl_damage_add(&delta,oldX,oldY,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
    if(usbPointer.visible)fl_damage_add(&delta,usbPointer.x,usbPointer.y,FRESLEST_CURSOR_W,FRESLEST_CURSOR_H);
    if(freslest_video_regions(desktop?desktopPixels():pixels,desktop?int(VGA_WIDTH):frame.width(),desktop?int(VGA_HEIGHT):frame.height(),&delta,usbPointer.visible,usbPointer.x,usbPointer.y)){
-    if(presented && changed)memcpy(presented,pixels,bytes);
+    if(presented && changed){
+     if(client.full)memcpy(presented,pixels,bytes);
+     else for(unsigned i=0;i<client.count;i++){
+      const auto &r=client.rect[i];
+      int off=r.top*frame.width();
+      memcpy(presented+off,pixels+off,(r.bottom-r.top)*frame.width()*2);
+     }
+    }
     ++presentationCount;
     firstPresent=false;oldPointer=usbPointer.visible;oldX=usbPointer.x;oldY=usbPointer.y;
-   }
+   }else if(painted)firstPresent=true; // retry any consumed status or client damage
   }
   return;
  }
@@ -330,3 +371,31 @@ void gfxPresent(){
  if(usbPointer.visible)gfxCursor(pixels,saved,true,width,height);
  firstPresent=false;oldPointer=usbPointer.visible;oldX=usbPointer.x;oldY=usbPointer.y;
 }
+
+#ifdef ESP_PLATFORM
+#include "src/freslest/settings.h"
+#include "src/freslest/fmui_controls.h"
+// A single centered LCD transaction per frame. The player owns the source
+// until DMA has completed. VGA gets a complete aspect-correct 4:3 surface.
+bool gfxMovie(uint16_t *pixels,int width,int height,const char *hud){
+ const bool vga=freslest_video_output()==FRESLEST_DISPLAY_VGA;
+ if(!pixels){if(!vga)_tft.fillScreen(0);gfxInvalidate();return true;}
+ if(hud){
+   int n=std::min(width,208);
+   tft.fillRect(0,0,n,16,0x0863);
+   fmui::mono({4,3,n-6,10},hud,0xffff,0x0863);
+   auto *src=static_cast<const uint16_t*>(frame.getBuffer());
+   for(int y=0;y<16;y++){
+     auto *out=pixels+y*width;
+     if(vga){for(int x=0;x<n;++x)out[x]=__builtin_bswap16(src[x]);}
+     else memcpy(out,src,n*2);
+     src+=frame.width();
+   }
+ }
+ if(vga)return freslest_video_rgb565(pixels,width,height,false,false,0,0);
+ _tft.startWrite();
+ _tft.pushImageDMA((FRESLEST_LCD_WIDTH-width)/2,(FRESLEST_LCD_HEIGHT-height)/2,width,height,pixels);
+ _tft.waitDMA();_tft.endWrite();
+ return true;
+}
+#endif

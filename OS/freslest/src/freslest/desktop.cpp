@@ -1,4 +1,5 @@
 #include "desktop.h"
+namespace fpm2 {bool active();}
 #include "fmui_paint.h"
 #include "ui_layout.h"
 #include "frestore.h"
@@ -253,7 +254,7 @@ void desktopBegin() {
 }
 int desktopWidth(){return layout.width;}
 int desktopHeight(){return layout.height;}
-bool desktopVisible() { return ready && !fullScreen(app) && (app == APP_MENU || count); }
+bool desktopVisible() { return !fpm2::active() && ready && !fullScreen(app) && (app == APP_MENU || count); }
 bool desktopHasWindow() { return ready && active() && app != APP_MENU && !fullScreen(app); }
 bool desktopCloseModal() {
     if (!ready || !count) return false;
@@ -461,16 +462,25 @@ void drawNotice(const char *notice){
 }
 }
 bool desktopPatch(const uint16_t *pixels,const fl_damage_t &damage,fl_damage_t &screen){
-    if(dirty || !desktopHasWindow() || installNoticeText()!=noticeShown || noticeShown || windowLimit || memoryLimit)return false;
+    if(dirty || !layout.vga() || installNoticeText()!=noticeShown || noticeShown || windowLimit || memoryLimit)return false;
+    // Status-only changes also happen when every window is minimized.
+    if(!desktopHasWindow()){
+        if(!desktopVisible() || damage.full || damage.count)return false;
+        if(statusDirty){statusBar();fl_damage_add(&screen,0,0,layout.width,layout.status());statusDirty=false;}
+        return true;
+    }
     const Window &win=windows[count-1];
     Rect r=layout.client(win.box),src=clientSource(win);
-    if(!layout.vga() || r.w!=src.w || r.h!=src.h)return false;
+    if(r.w!=src.w || r.h!=src.h)return false;
     if(statusDirty){statusBar();fl_damage_add(&screen,0,0,layout.width,layout.status());statusDirty=false;}
     if(damage.full){activeClient(pixels);fl_damage_add(&screen,r.x,r.y,r.w,r.h);}
     else for(unsigned i=0;i<damage.count;++i){
         auto d=damage.rect[i];
         int top=std::max<int>(d.top,src.y),end=std::min<int>(d.bottom,src.y+src.h);
-        for(int y=top;y<end;++y)canvas.pushImage(r.x+d.left,r.y+y-src.y,d.right-d.left,1,pixels+y*r.w+d.left);
+        if(top>=end)continue;
+        if(d.left==0 && d.right==r.w)
+            canvas.pushImage(r.x,r.y+top-src.y,r.w,end-top,pixels+top*r.w);
+        else for(int y=top;y<end;++y)canvas.pushImage(r.x+d.left,r.y+y-src.y,d.right-d.left,1,pixels+y*r.w+d.left);
         fl_damage_add(&screen,r.x+d.left,r.y+top-src.y,d.right-d.left,end-top);
     }
     return true;

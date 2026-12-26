@@ -44,7 +44,7 @@ typedef enum {
 
 
 /* Rectangular region in the output image */
-typedef struct {
+typedef struct TJpgDecRect {
 	uint16_t left;		/* Left end */
 	uint16_t right;		/* Right end */
 	uint16_t top;		/* Top end */

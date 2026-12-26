@@ -4,6 +4,9 @@
 namespace fpm {
 struct Panel {
     Program image;
+    uint8_t *native;
+    void release();
+    bool read(const char *path);
     Machine vm;
     unsigned volume;
     bool trusted;
@@ -14,5 +17,5 @@ struct Panel {
 };
 extern Panel files,store;
 bool packageName(const char *name);
-const char *install(unsigned volume,const Program &p);
+const char *install(unsigned volume,const Program &p,const uint8_t *native=nullptr);
 }

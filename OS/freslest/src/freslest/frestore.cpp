@@ -336,7 +336,7 @@ void frestoreLoop(){
         return;
     }
     if(view==View::Card && fpm::store.image.size){
-        if(bBack.pressed() || usbPointer.rightClick){view=View::Detail;draw();}
+        if(bBack.pressed() || usbPointer.rightClick){fpm::store.release();view=View::Detail;draw();}
         else if(dirty)draw();
         else fpm::store.input(false);
         return;
