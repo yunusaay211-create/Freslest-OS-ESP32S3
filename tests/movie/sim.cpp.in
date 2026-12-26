@@ -1,0 +1,134 @@
+// Linux simulation. Player, decoder, PCM producer and ISR bodies are pulled
+// directly from OS sources. Only FreeRTOS, clock, GPIO and display are mocked.
+#include <chrono>
+#include <thread>
+#include <vector>
+#include <atomic>
+#include <cassert>
+#include <cstdlib>
+#include "movie_frame.h"
+#include "movie.h"
+using namespace std;
+static int mode,lcd;
+static bool vga;
+static unsigned msec,displayed,pulses,volume,slowed;
+static bool pause_seen,info_seen,sd_fast;
+static thread::id ui;
+static vector<thread> workers;
+static atomic<bool> fast{false};
+static int tasks,allocs;
+static void *ps_malloc(size_t n){return mode==7&&++allocs>5?nullptr:malloc(n);}
+static void *ps_calloc(size_t n,size_t sz){return mode==12?nullptr:calloc(n,sz);}
+#define MALLOC_CAP_INTERNAL 1
+#define MALLOC_CAP_8BIT 2
+void* heap_caps_malloc(size_t n,int){return (mode==8&&n==8192)?nullptr:malloc(n);}
+#define FRESLEST_LCD_WIDTH lcd
+#define FRESLEST_LCD_HEIGHT (lcd==480?320:240)
+#define FRESLEST_DISPLAY_VGA 1
+int freslest_video_output(){return vga;}
+static int soundVolume=180;
+static bool soundEnabled=true;
+struct Button {bool edge;bool pressed(){return edge;}} bOk,bBack,bUp,bDown,bFire;
+static void inputUpdate(unsigned t){
+ static int stage; if(t<=6)stage=0;
+ bBack.edge=mode==1&&t>=250;
+ bOk.edge=mode==2&&((stage==0&&t>=600)||(stage==1&&t>=1100));
+ if(bOk.edge)++stage;
+ bFire.edge=mode==3&&stage==0&&t>=200;
+ if(bFire.edge)++stage;
+ bUp.edge=mode==4&&stage==0&&t>=100;
+ if(bUp.edge)++stage;
+ bDown.edge=false;
+}
+static void audioUpdate(unsigned){}
+static void audioStop(){}
+static void freslestMovieFastRead(){fast=true;}
+static unsigned millis(){return msec;}
+static void vTaskDelete(void*){}
+static constexpr int pdPASS=1;
+int xTaskCreatePinnedToCore(void (*entry)(void*),const char*,int,void *p,int,void*,int){
+ ++tasks;
+ if((mode==9&&tasks==1)||(mode==10&&tasks==2))return 0;
+ workers.emplace_back(entry,p);return 1;
+}
+struct Disk {unsigned revision;};
+Disk usbStorageInfo(){return {unsigned(mode==5&&msec>300?2:1)};}
+#define FL_HAS(x) (mode!=14)
+#define FL_PIN(x) 21
+#define IRAM_ATTR
+enum {LEDC_LOW_SPEED_MODE=0, LEDC_CHANNEL_6=6,LEDC_TIMER_8_BIT,LEDC_TIMER_3,LEDC_USE_XTAL_CLK,GPTIMER_CLK_SRC_APB,GPTIMER_COUNT_UP,ESP_OK=0};
+struct ledc_timer_config_t {int speed_mode,duty_resolution,timer_num,freq_hz,clk_cfg;};
+struct ledc_channel_config_t {int gpio_num,speed_mode,channel,timer_sel,duty;};
+struct Channel {struct {unsigned duty;} duty;struct {int duty_start;} conf1;struct {int low_speed_update;} conf0;};
+struct {struct {Channel channel[7];} channel_group[1];} LEDC;
+int ledc_timer_config(void*){return 0;} int ledc_channel_config(void*){return 0;}
+int ledc_set_duty(int,int,int){return 0;}int ledc_update_duty(int,int){return 0;}
+struct gptimer_alarm_event_data_t {};
+using gptimer_handle_t=void*;
+struct gptimer_config_t{int clk_src,direction,resolution_hz,intr_priority;};
+struct gptimer_alarm_config_t{int alarm_count;struct{bool auto_reload_on_alarm;}flags;};
+struct gptimer_event_callbacks_t{bool (*on_alarm)(void*,const gptimer_alarm_event_data_t*,void*);};
+gptimer_event_callbacks_t callbacks;
+void *arg;
+bool clockActive;
+int gptimer_new_timer(void*,void **p){if(mode==11)return -1;*p=&callbacks;return 0;}
+int gptimer_register_event_callbacks(void*,gptimer_event_callbacks_t *cb,void *p){callbacks=*cb;arg=p;return 0;}
+int gptimer_set_alarm_action(void*,gptimer_alarm_config_t *a){assert(a->alarm_count==1667);return 0;}
+int gptimer_enable(void*){return 0;}
+int gptimer_start(void*){clockActive=true;return 0;}
+int gptimer_stop(void*){clockActive=false;return 0;}
+int gptimer_disable(void*){return 0;}
+int gptimer_del_timer(void*){return 0;}
+@AUDIO@
+void delay(int n){
+ if(this_thread::get_id()!=ui){this_thread::sleep_for(chrono::microseconds(45));return;}
+ msec+=n;assert(msec<16000);
+ if(clockActive)for(int j=0;j<24*n;j++){
+   callbacks.on_alarm(nullptr,nullptr,arg);
+   unsigned v=LEDC.channel_group[0].channel[6].duty.duty;
+   assert(v<=255*16);
+   pulses+=v!=128*16;
+ }
+ this_thread::sleep_for(chrono::microseconds(65));
+}
+bool gfxMovie(uint16_t *px,int w,int h,const char *hud){
+ if(!px)return true;
+ if(vga)assert(w*3==h*4);else assert(w<=lcd&&h<=FRESLEST_LCD_HEIGHT);
+ if(mode==6)return false;
+ if(mode==13&&displayed<2&&slowed++<10)return false;
+ if(mode==15)delay(95);
+ if(hud){
+  info_seen|=strstr(hud,"FPS")!=nullptr;
+  pause_seen|=strstr(hud,"PAUSE")!=nullptr;
+  volume|=strstr(hud,"VOL 76")!=nullptr;
+ }
+ ++displayed;
+ return true;
+}
+@PLAYER@
+void run(const char *file,int test,bool sd=true,int width=480,bool useVga=false){
+ ui=this_thread::get_id();mode=test;vga=useVga;lcd=width;
+ msec=displayed=pulses=slowed=volume=0;tasks=allocs=0;
+ pause_seen=info_seen=sd_fast=false;fast=false;
+ const char *err=movie::play(file,sd,!sd,1);
+ for(auto &w:workers)w.join();
+ workers.clear();
+ assert(!clockActive);
+ printf("%2d  %s %u ms %u presentations  %s\n",test,sd?"SD":"USB",msec,displayed,err?err:"OK");fflush(stdout);
+ if((test>=5&&test<=12&&test!=7)||test>=16){assert(err);return;}
+ if(test==7)assert(allocs==6);
+ assert(!err&&displayed&&fast==sd);
+ if(test==1){assert(msec<600);return;}
+ assert(msec>=5000&&msec<6600);
+ if(test==2)assert(pause_seen&&msec>=5500);
+ if(test==3)assert(info_seen);
+ if(test==4)assert(volume);
+ if(test==15)assert(displayed<80);
+ if(test!=14)assert(pulses>0);
+}
+int main(int argc,char **argv){
+ assert(argc==6&&movie::isMovie("a.FSV")&&!movie::isMovie("file.mp4"));
+ for(int i=0;i<16;i++)run(argv[1],i,i%2==0,i%3?320:480,i%4==3);
+ for(int i=2;i<6;i++)run(argv[i],i+14);
+ puts("PASS 20 playback cases");
+}

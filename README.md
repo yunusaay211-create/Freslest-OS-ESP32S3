@@ -1,12 +1,12 @@
-# Freslest OS
+# Freslest OS 1.5.8
 
 **A desktop experience on a microcontroller.**
 
 Freslest OS is a desktop-style embedded system for the **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM). Explore a windowed desktop, play DOOM and NES games, manage files and connect peripherals — all on an ESP32-S3.
 
-**Current release:** [1.5.5](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/tag/1.5.5) · **Firmware:** C/C++ · **SDK:** ESP-IDF 5.4.4
+**Source version** [1.5.8](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
 
-[Download Windows Installer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) · [Download USB Updates](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) · [Türkçe](README_TR.md) · [Report an issue](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
+[Published installers and USB updates](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) · [1.5.8 checksums](DOGRULAMA.txt) · [Türkçe](README_TR.md) · [Report an issue](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
 
 ## Highlights
 
@@ -26,18 +26,18 @@ Game data and additional hardware may be required. See [hardware requirements](#
 
 1. Check that your board is ESP32-S3 N16R8 and choose an ILI9488, ILI9341 or VGA display.
 2. Follow the [hardware and pin wiring guide](#pin-connections).
-3. **New installation:** download the [Windows x64 installer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe), connect your board, select its display profile and COM port, and follow the installer.
-4. **Existing A/B v2 installation:** download the [USB update bundle](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) and follow the [USB update guide](#usb-update). Do not use the update bundle for a first installation.
+3. For a new board, check the version of the [Windows x64 installer](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) and follow the [installation steps](#windows-installer).
+4. For a board running A/B v2, choose the [USB update](#usb-update) for the installed profile. Check the OS version on the device before you confirm.
 
 Back up your files and game saves before flashing. Keep power connected while writing firmware.
 
 [Installation and updates](#install-and-update) · [Pin connections](#pin-connections) · [Build from source](#build-the-board-firmware) · [USB viewer](#usb-screen-viewer)
 
-## What's new in 1.5.5
+## What's new in 1.5.8
 
-**Version 1.5.5 addresses Wi-Fi update request failures for OS and Doom.** Both signed requests now use a 2,048-byte HTTP send buffer. The updater distinguishes an unrecognized OS build from a blocked card when the server provides the reason. Install the OS update to get this fix. You can keep Doom 6.11 installed.
+Open an `.fsv` video from SD or USB in **Files**. Press **OK** to pause, **FIRE** to show the frame rate and **BACK** to return to the list. The local FPM2 loader supports the approved Card Craft 1.0.1 package. The VGA changes improve desktop redraws and pointer updates.
 
-The [firmware project](OS/CMakeLists.txt) and [Windows installer](installer/release_version.py) both target **1.5.5**. The [local build checks](DOGRULAMA.txt) cover all three display profiles. Local firmware integrity checks and 12 OTA request tests passed. Physical board testing, live OTA testing and Windows installer launch verification are still pending.
+The [source used for the 23 December firmware](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/tree/2984e408b40e5ab05a31fdcff30ece0af537b14d) is preserved separately. The `main` branch also includes later SD and USB fixes. Published downloads have their own version numbers. Check the [original image sizes and hashes](DOGRULAMA.txt) before installing.
 
 ## Manager & CoreBoost
 
@@ -81,7 +81,7 @@ Use **ESP-IDF v5.4.4** and run this command from the repository root.
 python tools/build_lcd_profiles.py
 ```
 
-The full installer builder compiles OS and Doom locally for ILI9488, ILI9341 and VGA. To build only the three OS profiles and prepare the [raw Release files](docs/LOCAL_FIRMWARE_TR.md), run `python tools/local_firmware_release.py` in the local ESP-IDF environment. The firmware version must agree with the installer. GitHub Actions never compiles firmware.
+The full installer builder compiles OS and Doom locally for ILI9488, ILI9341 and VGA. To build only the three OS profiles and prepare the [raw Release files](docs/LOCAL_FIRMWARE_TR.md), run `python tools/local_firmware_release.py` in the local ESP-IDF environment. The firmware version must agree with the installer.
 
 Desktop, VGA, LCD, USB input and OTA host checks live in `tests/`, `OS/tests/` and `Doom/tests/`. The full NES and Doom host runners require their game-data fixtures. Physical display, USB accessories and the two-router network require target-device testing.
 
@@ -189,7 +189,7 @@ An SD module that pulls GPIO46 high during reset can block ROM download mode. [E
 
 ### Windows installer
 
-1. Download and open [Freslest.Installer.exe](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) and choose **Türkçe** or **English**.
+1. Open the Windows installer from the appropriate [published release](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) and choose **Türkçe** or **English**.
 2. Select **ILI9488**, **ILI9341** or **VGA**, then choose the ESP32-S3 COM port.
 3. Review the flash warning and keep the board connected until installation finishes.
 
@@ -197,9 +197,9 @@ Back up personal files and game saves first. Full installation writes the intern
 
 ### USB update
 
-For an existing A/B v2 installation, download [Freslest_OS_1.5.5_USB_Updates.zip](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) and extract the outer bundle on a computer. Copy the matching inner ZIP **without extracting it** to the root of a FAT16/FAT32 USB drive.
+For an existing A/B v2 installation, extract the outer USB archive on a computer. The original `Freslest_1.5.8_USB.zip` contains three OS packages. Doom 6.11 is distributed separately. Copy the matching inner ZIP **without extracting it** to the root of a FAT16/FAT32 USB drive.
 
-| Profile | Resolution | OS 1.5.5 | Doom 6.11 |
+| Profile | Resolution | OS 1.5.8 | Doom 6.11 |
 | --- | --- | --- | --- |
 | ILI9488 | 480 × 320 | `OS88.ZIP` | `DOOM88.ZIP` |
 | ILI9341 | 320 × 240 | `OS41.ZIP` | `DOOM41.ZIP` |
@@ -209,7 +209,7 @@ Choose **USB Update** and confirm the package. Keep the board powered through re
 
 ### Wi-Fi update
 
-Open **Wi-Fi Update** and press **FIRE** to switch between OS and Doom. Check the profile and available version before confirming. A card running an unregistered build needs the matching OS image registered by the channel owner. The server also checks card access. See the [1.5.5 troubleshooting guide](docs/UPDATE_1_5_5_TR.md).
+Open **Wi-Fi Update** and press **FIRE** to switch between OS and Doom. Check the profile and available version before confirming. A card running an unregistered build needs the matching OS image registered by the channel owner. The server also checks card access. See the [USB and Wi-Fi guide](docs/UPDATE_1_5_8_TR.md).
 
 ## USB Screen Viewer
 

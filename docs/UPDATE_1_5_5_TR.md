@@ -1,3 +1,5 @@
+> **Arşiv** · [Freslest OS 1.5.8 kılavuzu](UPDATE_1_5_8_TR.md)
+
 # Freslest OS 1.5.5 · Kurulum ve Wi-Fi Update
 
 Bu sürüm ESP32-S3 N16R8 için OS ve Doom güncelleme sorgularını düzeltir.

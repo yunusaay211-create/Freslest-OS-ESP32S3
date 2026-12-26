@@ -599,21 +599,25 @@ DSTATUS ff_sd_status(uint8_t pdrv) {
   return s_cards[pdrv]->status;
 }
 
+// Only the playback reader task opts in. Preserve the mounted write speed.
+static thread_local uint32_t movieClock;
+void freslestMovieFastRead(){ movieClock=20000000; }
+
 DRESULT ff_sd_read(uint8_t pdrv, uint8_t *buffer, DWORD sector, UINT count) {
   ardu_sdcard_t *card = s_cards[pdrv];
   if (card->status & STA_NOINIT) {
     return RES_NOTRDY;
   }
-  DRESULT res = RES_OK;
-
-  AcquireSPI lock(card);
-
-  if (count > 1) {
-    res = sdReadSectors(pdrv, (char *)buffer, sector, count) ? RES_OK : RES_ERROR;
-  } else {
-    res = sdReadSector(pdrv, (char *)buffer, sector) ? RES_OK : RES_ERROR;
+  for (;;) {
+    {
+      AcquireSPI lock(card, movieClock ? movieClock : card->frequency);
+      bool ok = count > 1 ? sdReadSectors(pdrv, (char *)buffer, sector, count)
+                          : sdReadSector(pdrv, (char *)buffer, sector);
+      if (ok) return RES_OK;
+    }
+    if (!movieClock) return RES_ERROR;
+    movieClock = movieClock == 20000000 ? 10000000 : 0;
   }
-  return res;
 }
 
 DRESULT ff_sd_write(uint8_t pdrv, const uint8_t *buffer, DWORD sector, UINT count) {

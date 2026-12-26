@@ -1,4 +1,4 @@
-# Freslest OS 1.5.5 · Installer ve GPIO
+# Freslest OS 1.5.8 · Installer ve GPIO
 
 ## Kurulum ve bağlantı
 
@@ -20,4 +20,4 @@ Görüntü ve tuşlar çalışmıyorsa USB programlama bağlantısıyla BOOT bas
 
 ## Wi-Fi Update
 
-Masaüstünde Wi-Fi ve saat hazır olduğunda kart otomatik bağlanır. Karttaki **Güncelle** düğmesi yüklemeyi başlatır. Boş bir kart ilk kez USB ile kurulmalıdır. Daha önce eşleştirilmemiş 1.5.2 kartlarına otomatik bağlantı için OS 1.5.5 yükle. Kart kimliğinin imzası ve tanınan derlemeye ait bilgi kontrol edilir. Bu kontrol donanım tabanlı kimlik kanıtı sağlamaz. Firmware paketini elinde tutan biri derleme bilgisini okuyabilir. Yayın yetkisi özel panel hesabında kalır.
+Masaüstünde Wi-Fi ve saat hazır olduğunda kart otomatik bağlanır. Karttaki **Güncelle** düğmesi yüklemeyi başlatır. Boş bir kart ilk kez USB ile kurulmalıdır. Daha önce eşleştirilmemiş 1.5.2 kartlarına otomatik bağlantı için OS 1.5.8 yükle. Kart kimliğinin imzası ve tanınan derlemeye ait bilgi kontrol edilir. Bu kontrol donanım tabanlı kimlik kanıtı sağlamaz. Firmware paketini elinde tutan biri derleme bilgisini okuyabilir. Yayın yetkisi özel panel hesabında kalır.

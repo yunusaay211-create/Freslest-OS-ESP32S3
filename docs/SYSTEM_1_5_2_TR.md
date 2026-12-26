@@ -1,4 +1,4 @@
-> **Arşiv** · Güncel kurulum ve dosya seçimi için [Freslest OS 1.5.5 kılavuzuna](UPDATE_1_5_5_TR.md) bak.
+> **Arşiv** · Güncel kurulum ve dosya seçimi için [Freslest OS 1.5.8 kılavuzuna](UPDATE_1_5_8_TR.md) bak.
 
 # Freslest OS 1.5.2 önizlemesi
 

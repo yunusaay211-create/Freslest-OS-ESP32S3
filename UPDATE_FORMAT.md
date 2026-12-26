@@ -1,21 +1,21 @@
 # Freslest USB Update Formats 2 and 3
 
-## Freslest OS 1.5.5
+## Freslest OS 1.5.8
 
 Unpack the outer update collection on a computer. Leave each individual
 ZIP intact. Copy the file for your installed OS profile or your active Doom
 output to the root of a FAT16/FAT32 USB drive.
 
-| Display | OS 1.5.5 | Doom 6.11 |
+| Display | OS 1.5.8 | Doom 6.11 |
 | --- | --- | --- |
 | ILI9488 | `OS88.ZIP` | `DOOM88.ZIP` |
 | ILI9341 | `OS41.ZIP` | `DOOM41.ZIP` |
 | VGA | `OSVGA.ZIP` | `DOOMVGA.ZIP` |
 
-The OS and Doom packages are independent. Select the OS package to fix the
-Wi-Fi updater. Wait for a successful reboot before starting another update.
+The original 1.5.8 USB bundle contains the three OS updates. Doom files
+are distributed separately. Wait for a successful reboot before starting another update.
 The OS uses two A/B slots. Doom uses one slot, so keep power connected
-until writing finishes. See the [installation guide](docs/UPDATE_1_5_5_TR.md).
+until writing finishes. See the [installation guide](docs/UPDATE_1_5_8_TR.md).
 
 Optional manifest `display` is `preserve` for OS, `lcd` or `vga` for Doom.
 Explicit target inspection never falls back to another component. Runtime
@@ -27,7 +27,7 @@ Unknown boards, malformed/duplicate display tags and wrong output are rejected.
 Packages without `display` keep the preceding board-strict legacy behavior.
 
 Build the current six single-target packages locally with
-`tools/local_fpm_usb.py` using the [local commands](docs/UPDATE_1_5_5_TR.md#yerel-derleme).
+`tools/local_fpm_usb.py` using the [local commands](docs/UPDATE_1_5_8_TR.md#yerel-derleme).
 Older multi-target ZIPs have separate compatibility rules below.
 
 The following sections document the unchanged integrity and write rules.

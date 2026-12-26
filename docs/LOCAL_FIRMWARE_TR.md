@@ -1,6 +1,6 @@
-# Freslest OS 1.5.5 · ESP32-S3 için yerel derleme
+# Freslest OS 1.5.8 · ESP32-S3 için yerel derleme
 
-Freslest OS, ESP32-S3 N16R8 kartını 16 MiB DIO flash ve octal PSRAM ile hedefler. GitHub Actions firmware derlemez. ESP-IDF 5.4.4 ortamını yerel bilgisayarda etkinleştir ve depo kökünde aşağıdaki komutları çalıştır.
+Freslest OS, ESP32-S3 N16R8 kartını 16 MiB DIO flash ve octal PSRAM ile hedefler. Her üç profili yerel olarak derle. ESP-IDF 5.4.4 ortamını yerel bilgisayarda etkinleştir ve depo kökünde aşağıdaki komutları çalıştır.
 
     python tools/local_firmware_release.py
 

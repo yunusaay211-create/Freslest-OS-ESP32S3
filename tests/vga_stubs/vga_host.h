@@ -14,6 +14,7 @@ static uint32_t display_id,stored_rgb,requested_hz;
 static inline int nvs_get_u32(int h,const char *k,uint32_t *out){(void)h;if(!strcmp(k,"vga_rgb1")){*out=stored_rgb;return stored_rgb?0:-1;}assert(!strcmp(k,"display_id"));*out=display_id;return 0;}
 static inline int nvs_set_u32(int h,const char *k,uint32_t id){(void)h;if(!strcmp(k,"vga_rgb1")){stored_rgb=id;return 0;}assert(!strcmp(k,"display_id"));display_id=id;return 0;}
 #define ESP_OK 0
+#define ESP_ERR_NO_MEM 0x101
 #define ESP_FAIL -1
 #define IRAM_ATTR
 #define GPIO_MODE_INPUT 1
@@ -35,6 +36,7 @@ static uint64_t low_pins;
 static int stored_preset25175;
 static int pending_fit,pending_v2,pending_preset25175;
 static int stored_v2,legacy_output=1,back=1,right=1,nvs_failure,driver_failure,panels,creates,stage;
+static bool low_memory;
 #ifdef DOOM_RGB332_WORDS
 typedef uint16_t host_pixel_t;
 #else
@@ -81,7 +83,12 @@ static int64_t esp_timer_get_time(void){return now_us;}
 static void host_log(const char*t,const char*f,...){assert(t&&f);}
 #define ESP_LOGE(...) host_log(__VA_ARGS__)
 #define ESP_LOGW(...) host_log(__VA_ARGS__)
-static int esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t*c,esp_lcd_panel_handle_t*p){creates++;saved_config=*c;if(driver_failure==1)return -1;*p=(void*)1;panels++;stage=1;return 0;}
+static int esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t*c,esp_lcd_panel_handle_t*p){
+ creates++;saved_config=*c;
+ if(driver_failure==1)return -1;
+ if(low_memory&&c->bounce_buffer_size_px>640*20)return ESP_ERR_NO_MEM;
+ *p=(void*)1;panels++;stage=1;return 0;
+}
 static int esp_lcd_rgb_panel_get_frame_buffer(esp_lcd_panel_handle_t p,int n,void**a,void**b){assert(p&&n==2&&stage==1);if(driver_failure==2)return -1;*a=host_fb;*b=host_back;stage=2;return 0;}
 static int esp_lcd_rgb_panel_register_event_callbacks(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_event_callbacks_t*c,void*ctx){assert(p&&!ctx);callbacks=*c;return driver_failure==3?-1:0;}
 static int esp_lcd_panel_reset(esp_lcd_panel_handle_t p){assert(p&&stage==2);for(unsigned i=0;i<sizeof(host_fb)/sizeof(host_fb[0]);i++)assert(!host_fb[i]&&!host_back[i]);return driver_failure==4?-1:0;}

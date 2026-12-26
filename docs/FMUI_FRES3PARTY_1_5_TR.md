@@ -1,10 +1,10 @@
-# Freslest OS 1.5.5 kurulumu ve Fres3Party
+# Freslest OS 1.5.8 kurulumu ve Fres3Party
 
 ## Hangi paketi kullanmalıyım?
 
-Boş bir ESP32-S3 N16R8 için `Freslest_OS_1.5.5_Windows_Installer.zip` dosyasını bilgisayarda çıkar. Veri kablosunu programlama/UART portuna tak. **Freslest Installer.exe** içinde COM portunu ve ekran profilini seç. Tam kurulum dahili dosya sistemini ve Doom bölümünü de yazar. Koruyacağın dosyalar veya kayıtlar varsa önce dışarı aktar. İsteğe bağlı **Freslest USB Viewer.exe** aynı arşivdedir.
+Boş bir ESP32-S3 N16R8 için [yayımlanmış kurucunun](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) sürümünü kontrol et. Veri kablosunu programlama/UART portuna tak. **Freslest Installer.exe** içinde COM portunu ve ekran profilini seç. Tam kurulum dahili dosya sistemini ve Doom bölümünü de yazar. Koruyacağın dosyalar veya kayıtlar varsa önce dışarı aktar.
 
-Mevcut Freslest A/B v2 kurulumunda `Freslest_OS_1.5.5_USB_Updates.zip` dosyasını bilgisayarda çıkar. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala. Cihazı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. **Freslest Update → OS Update** ile güncelle ve normal açılışı bekle. Bu işlem pasif OS yuvasına yazar. Kartındaki Doom, WAD ve kayıtlar korunur.
+Mevcut Freslest A/B v2 kurulumunda `Freslest_1.5.8_USB.zip` dosyasını bilgisayarda çıkar. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala. Cihazı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. **Freslest Update → OS Update** ile güncelle ve normal açılışı bekle. Bu işlem pasif OS yuvasına yazar. Kartındaki Doom, WAD ve kayıtlar korunur.
 
 | Ekran | Masaüstü | OS Update | Doom Update |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Mevcut Freslest A/B v2 kurulumunda `Freslest_OS_1.5.5_USB_Updates.zip` dosyasın
 
 Doom’u her üç ekranda da **Games → Doom → Start Doom** yoluyla aç. Kartında başka bir ekrana ait Doom imajı yüklüyse, oyun için kullanacağın çıkışı Ayarlar’dan seç. Bu çıkışın Doom ZIP’ini belleğe kopyalayıp **Freslest Update → Doom Update** ile yükle. Bu işlem yalnızca Doom uygulama bölümüne yazar. Ayarlardan VGA’ya alınmış bir LCD kurulumunda OS için kurulu LCD profilinin ZIP’i, Doom için oyun çıkışının ZIP’i kullanılır.
 
-[OS 1.5.5 Wi-Fi güncellemesi ve erişim sorunları](UPDATE_1_5_5_TR.md)
+[OS 1.5.8 Wi-Fi güncellemesi ve erişim sorunları](UPDATE_1_5_8_TR.md)
 
 ## Uygulama kurma ve yayımlama
 

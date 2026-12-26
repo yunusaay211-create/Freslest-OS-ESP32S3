@@ -26,7 +26,8 @@ static inline unsigned vga_channel(unsigned value,unsigned max,unsigned gain,
  if(mode==2){
   if(blue)return vga_level(value,max,gain,1,phase)*3;
   unsigned level=vga_level(value,max,gain,3,phase);
-  return level==3?7:level;
+  // Expand 00,01,10,11 to 000,010,101,111 in the three-bit DAC.
+  return (level<<1)|(level>>1);
  }
  return vga_level(value,max,gain,blue?3:7,4);
 }

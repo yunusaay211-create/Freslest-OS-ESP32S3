@@ -1,4 +1,5 @@
 /* Freslest OS + Doom - physical buttons, ESP32-S3 N16R8, ESP-IDF 5.4.4 / Arduino 3.2.1. */
+#include "src/freslest/fpm2.h"
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <esp_app_desc.h>
@@ -109,6 +110,12 @@ void loop() {
   const bool desktop=desktopVisible();
   usbInputViewport(desktop?desktopWidth():0,desktop?desktopHeight():0);
   inputUpdate(now);
+  if(fpm2::active()){
+    fpm2::tick();
+    bool ok=freslest_ota_health_tick(gfxHealthy()&&storageReady);
+    freslestSafetyTick(now,ok&&bluetoothStartup);
+    gfxPresent();delay(1);return;
+  }
   bool gameActive=app==APP_NES_PLAYER||app==APP_DINO||app==APP_TETRIS||app==APP_SNAKE||app==APP_MINES||app==APP_2048;
   if(!gameActive && app!=APP_SYSTEM_ACTION)handleGlobalClick();
   fpsTick(now);

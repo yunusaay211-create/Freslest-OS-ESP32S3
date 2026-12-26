@@ -1,26 +1,26 @@
-# Freslest OS
+# Freslest OS 1.5.8
 
 **Mikrodenetleyicide masaüstü deneyimi.**
 
 Freslest OS, **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM) üzerinde çalışan pencere tabanlı bir gömülü sistemdir. Masaüstü, dosya yönetimi, DOOM ve NES oyun desteği, USB, Wi-Fi ve uygulama ekosistemi sunar.
 
-**Güncel sürüm:** [1.5.5](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/tag/1.5.5) · **Firmware:** C/C++ · **SDK:** ESP-IDF 5.4.4
+**Kaynak sürümü** [1.5.8](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
 
-[Windows Kurucusu](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) · [USB Güncellemeleri](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) · [English](README.md) · [Hata bildir](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
+[Yayımlanmış kurucular ve USB paketleri](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) · [1.5.8 dosya özetleri](DOGRULAMA.txt) · [English](README.md) · [Hata bildir](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
 
 ## Hızlı başlangıç
 
-- Yeni kart: Windows kurucusunu indir, ekran profilini ve COM portunu seç.
-- Mevcut A/B v2 kurulum: USB güncelleme paketini indir ve uygun iç ZIP dosyasını seç.
-- [Donanım ve bağlantılar](README.md#pin-connections) · [Kurulum ve güncelleme](#155-kurulumu-ve-usb-güncellemesi) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
+- Yeni kartta Windows kurucusunun sürümünü kontrol et, ekran profilini ve COM portunu seç.
+- A/B v2 kurulu kartta ekran profiline uyan USB paketini seç. Onaylamadan önce cihazın gösterdiği sürümü kontrol et.
+- [Donanım ve bağlantılar](README.md#pin-connections) · [Kurulum ve güncelleme](#158-kurulumu-ve-usb-güncellemesi) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
 
 Tam kurulumdan önce dosyalarını ve kayıtlarını yedekle. Güncelleme sırasında gücü kesme.
 
-## 1.5.5 yenilikleri
+## 1.5.8 yenilikleri
 
-**1.5.5 ile OS ve Doom’un Wi-Fi güncelleme istekleri için HTTP gönderme tamponu 2048 bayta çıktı.** Sunucu nedeni bildirdiğinde tanınmayan OS derlemesi ve engellenen kart için ayrı uyarılar görürsün. Bu düzeltme için yalnızca OS’yi güncellemen yeterli.
+**Files** içinde SD kart veya USB bellekten `.fsv` video açabilirsin. **OK** oynatmayı duraklatır, **FIRE** kare hızını gösterir, **BACK** dosya listesine döner. FPM2 yükleyicisi onaylı Card Craft 1.0.1 paketini çalıştırır. VGA masaüstünde ekran ve imleç güncellemeleri iyileştirildi.
 
-[OS kaynak kodu](OS/CMakeLists.txt) ve [Windows kurucusu](installer/release_version.py) aynı **1.5.5** sürümünü kullanır. Üç ekran profili için [yerel doğrulama bilgilerine](DOGRULAMA.txt) bakabilirsin. Firmware bütünlük denetimleri ve 12 OTA isteği testi geçti. Fiziksel kart, canlı OTA ve Windows kurucusunun açılış testleri bekliyor.
+[23 Aralık paketinin kaynak kodu](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/tree/2984e408b40e5ab05a31fdcff30ece0af537b14d) ayrı bir kayıtta duruyor. `main` dalı daha sonra yapılan SD kart ve USB düzeltmelerini de içeriyor. Yayımlanmış kurucuların ve USB paketlerinin sürümü farklı olabilir. [1.5.8 kurulum kılavuzu](docs/UPDATE_1_5_8_TR.md)
 
 ## Manager ve CoreBoost
 
@@ -35,13 +35,13 @@ Masaüstündeki **Manager** simgesinden veya Start menüsünden açılır. CoreB
 - **Wi-Fi Update.** Wi-Fi ve saat hazır olduğunda kart güncellemeleri denetler. **FIRE** ile OS ve Doom arasında geçiş yapabilirsin. Kurulum kartta onay verdiğinde başlar.
 - **VGA ve USB.** Geciken VGA kareleri yeniden eşitlenir. USB klavye veya fare ayrılınca basılı girişler bırakılır. NES, Doom, ses ve Recovery yolları korunur.
 
-## 1.5.5 kurulumu ve USB güncellemesi
+## 1.5.8 kurulumu ve USB güncellemesi
 
-**İlk kurulum** için [Freslest.Installer.exe](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest.Installer.exe) dosyasını indir ve aç. Tam kurulum dahili dosya sistemini yeniden yazar. Önce dosyalarını ve oyun kayıtlarını yedekle. Ekranı, [GPIO bağlantılarını](docs/INSTALLER_GPIO_TR.md) ve COM portunu kontrol et.
+**İlk kurulum** için [yayımlanmış sürümlerden](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) Windows kurucusunu seç. Tam kurulum dahili dosya sistemini yeniden yazar. Önce dosyalarını ve oyun kayıtlarını yedekle. Ekranı, [GPIO bağlantılarını](docs/INSTALLER_GPIO_TR.md) ve COM portunu kontrol et.
 
-**Mevcut A/B v2 kurulumunda** [USB güncelleme paketini](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases/download/1.5.5/Freslest_OS_1.5.5_USB_Updates.zip) indir ve dış arşivi bilgisayarda çıkar. Aşağıdaki uygun iç ZIP’i açmadan FAT16/FAT32 USB belleğin ana dizinine kopyala. **USB Update** menüsünde dosyayı seçip onayla. Kart yeniden açılana kadar gücü kesme.
+**Mevcut A/B v2 kurulumunda** `Freslest_1.5.8_USB.zip` dış arşivini bilgisayarda çıkar. İçinden yalnızca kurulu profile uyan ZIP’i açmadan FAT16/FAT32 USB belleğin ana dizinine kopyala. **USB Update** menüsünde OS hedefini ve 1.5.8 sürümünü kontrol edip onayla. Kart yeniden açılana kadar gücü kesme. Doom paketleri ayrı dağıtılır.
 
-| Ekran | Çözünürlük | OS 1.5.5 | Doom 6.11 |
+| Ekran | Çözünürlük | OS 1.5.8 | Doom 6.11 |
 | --- | --- | --- | --- |
 | ILI9488 | 480 × 320 | `OS88.ZIP` | `DOOM88.ZIP` |
 | ILI9341 | 320 × 240 | `OS41.ZIP` | `DOOM41.ZIP` |
@@ -66,7 +66,7 @@ SD modülü reset sırasında GPIO46’yı yüksek tutarsa ESP32-S3 ROM yükleme
 
 ## Derleme
 
-ESP-IDF **5.4.4** ortamında üç ekran profilinin OS dosyalarını yerel olarak hazırlamak için `python tools/local_firmware_release.py` çalıştır. [Derleme, adresler ve Release denetimleri](docs/LOCAL_FIRMWARE_TR.md) tam kurulumdan farklıdır. Tam kurucu için `python tools/build_lcd_profiles.py` ile OS ve Doom imajlarını yerelde hazırla. Windows x64 ortamında `python build_windows.py` ile kurucuyu ve Viewer uygulamasını paketle. GitHub Actions firmware derlemez.
+ESP-IDF **5.4.4** ortamında üç ekran profilinin OS dosyalarını yerel olarak hazırlamak için `python tools/local_firmware_release.py` çalıştır. [Derleme, adresler ve Release denetimleri](docs/LOCAL_FIRMWARE_TR.md) tam kurulumdan farklıdır. Tam kurucu için `python tools/build_lcd_profiles.py` ile OS ve Doom imajlarını yerelde hazırla. Windows x64 ortamında `python build_windows.py` ile kurucuyu ve Viewer uygulamasını paketle.
 
 ## Uygulama geliştir ve katkıda bulun
 

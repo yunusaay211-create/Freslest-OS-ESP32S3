@@ -12,7 +12,7 @@ Bu paket Windows x64 için Node.js ve Caddy içerir. Yerel kullanımda ek kurulu
 
 ## ESP32-S3 bağlantısı
 
-Karta Freslest OS 1.5.5 yükle. 1.5.3 yüklüyse doğru ekran profiline ait USB OS güncellemesi yeterlidir. VGA için OSVGA.ZIP, ILI9341 için OS41.ZIP, ILI9488 için OS88.ZIP kullan. Doom'u veya pin ayarlarını yeniden yüklemen gerekmez.
+Karta Freslest OS 1.5.8 yükle. 1.5.3 yüklüyse doğru ekran profiline ait USB OS güncellemesi yeterlidir. VGA için OSVGA.ZIP, ILI9341 için OS41.ZIP, ILI9488 için OS88.ZIP kullan. Doom'u veya pin ayarlarını yeniden yüklemen gerekmez.
 
 1. Kartta **Fres3Party → USB → Enable USB transfer** seç. USB ekranı otomatik açılmışsa doğrudan USB aktarımını etkinleştir. Yeniden başlayınca aynı ekrana dön. İleride USB ekranına katalogdan FIRE ve SOL tuşlarıyla ulaşabilirsin.
 2. Kartın native USB/OTG bağlantısını veri kablosuyla bilgisayara tak. Edge veya Chrome üzerinden mağazada **Device manager → Connect device → Link store** seç.

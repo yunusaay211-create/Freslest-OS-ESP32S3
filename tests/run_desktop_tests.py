@@ -125,6 +125,7 @@ lgfx::LGFX_Sprite tft;
 #include "fmui_controls.h"
 bool usbInputDoomExportMode(){return false;}
 bool desktopHasWindow();
+namespace fpm2 { static bool playing; bool active(){return playing;} }
 bool desktopVisible();
 '''
 test = r'''
@@ -142,9 +143,17 @@ void click(int x,int y,uint32_t now,bool hold=false){
 int main(int argc,char**argv){
  output=argc>1&&std::string(argv[1])=="vga"?FRESLEST_DISPLAY_VGA:FRESLEST_DISPLAY_LCD;
  desktopBegin();assert(desktopVisible()&&!desktopHasWindow());
+ fpm2::playing=true;assert(!desktopVisible());fpm2::playing=false;assert(desktopVisible());
  assert(layout.width==(output==FRESLEST_DISPLAY_VGA?640:FRESLEST_LCD_WIDTH));
  static uint16_t pixels[480*320];
  desktopUpdate(300);assert(desktopCompose(pixels,false));assert(canvas.runs && !strcmp(statusLine,"Offline  Chip 40C  --:--"));
+ if(layout.vga()){
+   fl_damage_t none{},screen{};
+   statusDirty=true;
+   assert(desktopPatch(pixels,none,screen)&&!statusDirty);
+   assert(!screen.full&&screen.count==1&&screen.rect[0].top==0&&screen.rect[0].bottom==layout.status());
+   screen={};assert(desktopPatch(pixels,none,screen)&&!screen.full&&!screen.count);
+ }
  assert(!strcmp(shortcuts[0].name,"Files")&&!strcmp(shortcuts[1].name,"Fres3Party"));
  BoundedText labels{{3,4,47,16}};
  fmui::text(labels,labels.box,"Çalışma penceresi",0xffff,0);

@@ -10,6 +10,7 @@
 #include "frestore.h"
 #include "party_storage.h"
 #include "fpm_panel.h"
+#include "movie.h"
 #include "party_link.h"
 #include <esp_attr.h>
 #include "coreboost.h"
@@ -71,7 +72,7 @@ void work(void *) {
   {
 #ifndef FRESLEST_FILES_HOST_TEST
     if(request.op==Op::AppInstall){
-      fpm::files.status=fpm::install(request.page,fpm::files.image);
+      fpm::files.status=fpm::install(request.page,fpm::files.image,fpm::files.native);
       mountAvailable=resultOk=true;
     }else
 #endif
@@ -91,7 +92,7 @@ void work(void *) {
 #ifndef FRESLEST_FILES_HOST_TEST
     case Op::AppRead:{
       char path[FileBrowser::PATH_SIZE+64];
-      resultOk=browser.entryPath(request.index,path,sizeof path) && fpm::files.image.read(path);
+      resultOk=browser.entryPath(request.index,path,sizeof path) && fpm::files.read(path);
       break;
     }
     case Op::AppInstall:break;
@@ -156,6 +157,7 @@ void drawFolderGrid(){
         fmui::panel(r,bg);
         fmui::symbol(r.x+(r.w-24)/2,r.y+(r.h-40)/2,entry->directory?fmui::Files:
 #ifndef FRESLEST_FILES_HOST_TEST
+                     movie::isMovie(entry->name)?fmui::Camera:
                      fpm::packageName(entry->name)?fmui::Party:
 #endif
                      fmui::Note,
@@ -168,6 +170,9 @@ void drawFolderGrid(){
 void draw() {
 #ifndef FRESLEST_FILES_HOST_TEST
   if(view==APPLICATION){fpm::files.paint(true);return;}
+  // A removed drive or cancelled preview can skip BACK. Recover the native
+  // package buffer before allocating movie frames, once file I/O has stopped.
+  if(!pending && fpm::files.native)fpm::files.release();
 #endif
   const bool desktop=desktopHasWindow();
   const bool sidebar=false;
@@ -340,6 +345,19 @@ void open(){
   if(!e)return;
   if(e->directory)submit(Op::Directory);
 #ifndef FRESLEST_FILES_HOST_TEST
+  else if(movie::isMovie(e->name)){
+    char path[FileBrowser::PATH_SIZE+64];const char *err="Media unavailable";
+    {
+      StorageAccess access(onUsb,onSd);
+      if(access.ok&&(!onUsb||usbStorageInfo().revision==diskRevision)&&
+         (!onSd||freslestSdVerify(sdIdentity))&&browser.entryPath(selected,path,sizeof path)){
+        browser.endPreview();err=movie::play(path,onSd,onUsb,diskRevision);
+      }
+    }
+    if(err){snprintf(message,sizeof message,"%s",err);view=ERROR_VIEW;}
+    else view=LIST;
+    gfxInvalidate();draw();
+  }
   else if(fpm::packageName(e->name))submit(Op::AppRead);
 #endif
   else if(browser.isText(selected))submit(Op::Preview);
@@ -381,7 +399,7 @@ void filesLoop(uint32_t now) {
   }
 #ifndef FRESLEST_FILES_HOST_TEST
   if(view==APPLICATION){
-    if(bBack.pressed() || usbPointer.rightClick){view=LIST;draw();}
+    if(bBack.pressed() || usbPointer.rightClick){fpm::files.release();view=LIST;draw();}
     else if(fpm::files.input(true))submit(Op::AppInstall,fpm::files.volume);
     return;
   }

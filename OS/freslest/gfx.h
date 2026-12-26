@@ -41,3 +41,4 @@ bool frameReady(uint32_t now);
 void backlightInit();
 void backlightSet(uint8_t level255);
 
+bool gfxMovie(uint16_t *pixels,int width,int height,const char *hud);

@@ -82,7 +82,7 @@ def run(folder):
               'Host': urlsplit(origin).netloc}
     # Hex-encoded byte lengths used by ota_identity.h and network_update.cpp.
     data = {'proof.key':'a'*130, 'proof.timestamp':'1'*10, 'proof.nonce':'a'*24,
-            'buildProof':'a'*64, 'appInfo->version':'1.5.5', 'proof.signature':'a'*128}
+            'buildProof':'a'*64, 'appInfo->version':'1.5.8', 'proof.signature':'a'*128}
     for name,value in re.findall(r'esp_http_client_set_header\(client,\s*"([^"]+)",\s*([^)]+)\)',UPDATE):
         fields[name]=data[value]
     assert len(fields)==8

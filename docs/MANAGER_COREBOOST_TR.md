@@ -1,4 +1,4 @@
-# Freslest OS 1.5.5 · Manager ve CoreBoost
+# Freslest OS 1.5.8 · Manager ve CoreBoost
 
 ## Sürüm notları
 

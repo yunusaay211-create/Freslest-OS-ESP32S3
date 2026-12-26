@@ -11,6 +11,7 @@
 #include <driver/rtc_io.h>
 #endif
 
+uint8_t physicalPresses=0;
 Button bUp, bDown, bLeft, bRight, bOk, bBack, bFire;
 
 namespace {
@@ -120,6 +121,8 @@ void inputUpdate(uint32_t now) {
     bFire.update(now);
   }
 #ifndef FRESLEST_INPUT_HOST_TEST
+  physicalPresses=0;
+  for(unsigned i=0;i<7;++i)if(buttons[i]->pressed())physicalPresses|=1u<<i;
   usbInputUpdate(now);
   uint8_t held = usbInputHeld(), edges = usbInputPressed();
   for (unsigned i = 0; i < 7; ++i) {

@@ -64,7 +64,7 @@ int main(void){
  for(int fail=1;fail<=5;fail++){reset();stored_v2=2;driver_failure=fail;assert(!freslest_video_begin());assert(!panels&&!started&&!fb[0]&&!fb[1]);}
  reset();stored_v2=2;memset(host_fb,0xa5,sizeof(host_fb));assert(freslest_video_begin()&&panels==1);assert(pins&(1ULL<<41));
  const int pins_expected[]={41,8,13,14,2,42,40,39};assert(!memcmp(saved_config.data_gpio_nums,pins_expected,sizeof(pins_expected)));
- assert(saved_config.data_width==8&&saved_config.bits_per_pixel==8&&saved_config.flags.fb_in_psram&&saved_config.num_fbs==2&&saved_config.bounce_buffer_size_px==640*20&&saved_config.dma_burst_size==64);
+ assert(saved_config.data_width==8&&saved_config.bits_per_pixel==8&&saved_config.flags.fb_in_psram&&saved_config.num_fbs==2&&saved_config.bounce_buffer_size_px==640*24&&saved_config.dma_burst_size==64);
  assert(saved_config.hsync_gpio_num==47&&saved_config.vsync_gpio_num==48&&saved_config.pclk_gpio_num==-1&&saved_config.de_gpio_num==-1);
  assert(saved_config.timings.pclk_hz==25175000&&saved_config.timings.h_res==640&&saved_config.timings.v_res==480);
  assert(saved_config.timings.hsync_pulse_width==96&&saved_config.timings.hsync_back_porch==48&&saved_config.timings.hsync_front_porch==16);
@@ -161,6 +161,15 @@ int main(void){
   }
  }
  assert(!freslest_vga_apply(0xffffffff,false));
+ // After RGB preview and undo, both buffers must lose their previous palette,
+ // even if the next submission reports only a single dirty pixel.
+ fl_damage_t corner={0};fl_damage_add(&corner,0,0,1,1);
+ for(unsigned k=0;k<4;k++){
+  if(!(k&1))assert(freslest_vga_apply(k?VGA_DEFAULT:0x298b0,false));
+  assert(freslest_video_regions(desktop,640,480,&corner,false,0,0));
+  assert(vga_convert_fit(reference,desktop,640,480,NULL,true,false,0,0,100));
+  assert(!memcmp(reference,host_selected,sizeof reference));host_frame();
+ }
  assert(freslest_vga_apply(0x1aaa2,false) && requested_hz==24000000 && !stored_rgb);
  assert(freslest_vga_apply(VGA_DEFAULT,false) && requested_hz==25175000);
  for(unsigned fit=80;fit<=100;fit+=5){
@@ -183,7 +192,9 @@ int main(void){
  first_frame_ready=false;started_us=now_us;assert(freslest_video_starting());now_us+=10000000;assert(!freslest_video_starting());
  esp_lcd_panel_del(panel);panel=NULL;fb[0]=fb[1]=NULL;started=false;assert(!panels);
  // Raw color test must bypass source palettes, fit, endian and cursor paths.
- reset();stored_v2=2;right=0;assert(freslest_video_begin());right=1;
+ reset();stored_v2=2;right=0;low_memory=true;int attempts=creates;
+ assert(freslest_video_begin()&&creates==attempts+2&&saved_config.bounce_buffer_size_px==640*20);
+ low_memory=false;right=1;
  const uint8_t bars[]={255,252,31,28,227,224,3,0};
  for(unsigned n=0;n<8;n++)assert(host_selected[100*640+32+n*72+30]==bars[n]);
  for(unsigned n=0;n<8;n++)assert(host_selected[340*640+32+n*72+30]==(1u<<n));

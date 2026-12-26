@@ -1,24 +1,39 @@
-Freslest OS 1.5.5 · ESP32-S3 N16R8 · Yerel doğrulama
+Freslest OS 1.5.8 · ESP32-S3 N16R8 · 23 Aralık 2026
+ESP-IDF 5.4.4 · 16 MiB DIO flash · Freslest A/B v2
 
-20 Aralık 2026
-Firmware kaynağı  c070f1fdc003ea25c0b0b17c004edad6a8b3e29a
-ESP-IDF 5.4.4 · Xtensa GCC 14.2.0 · 16 MiB DIO flash · 8 MiB octal PSRAM
+Bu sonuçlar 23 Aralık paketindeki hazır dosyalara aittir.
+Kaynak tabanı   ea08e5c805eb470dbbe272e2d9c03c0d9da6496d
+Paket kaynağı   2984e408b40e5ab05a31fdcff30ece0af537b14d
 
-Ekran       OS imajı (bayt)    OS yuvasında boş (bayt)
-ILI9488          1 760 240                     9 232
-ILI9341          1 760 736                     8 736
-VGA              1 760 912                     8 560
+Paketin iki kaynak yaması uygulandığında değişen 42 dosyanın Git
+kimlikleri yamalardaki kayıtlarla eşleşti. Ana dalda ayrıca paketten
+sonra yapılan SD kart ve USB değişiklikleri bulunur. Bu birleştirme
+için yeni bir firmware derlenmedi. Fiziksel kart testi yapılmadı.
 
-Üç profil için yerel derleme tamamlandı. Uygulama kimliği ve sürümü,
-ekran profili, flash adresleri, bölüm tablosu ve bootloader doğrulandı.
-Çıktı arşivi ve beş imaj SHA-256 denetiminden geçti.
-OS ve Doom için 12 HTTP isteği ile 403 yanıtları bilgisayarda sınandı.
+Her iki OS yuvasının kapasitesi 1.769.472 bayttır.
 
-Tekrar çalıştırmak için ESP-IDF ortamında depo kökünü aç.
-  python tools/local_firmware_release.py
-  python tests/run_ota_http_tests.py
-  python -m unittest discover -s tests -p test_os_release_labels.py
+Profil   USB dosyası    İmaj boyutu    Boş alan (bayt)
+ILI9488  OS88.ZIP         1767904          1568
+ILI9341  OS41.ZIP         1768416          1056
+VGA      OSVGA.ZIP        1768592           880
 
-Bu denetim fiziksel ESP32-S3, Windows uygulama açılışı veya canlı OTA
-yayını testi içermez. Eski Windows doğrulama kayıtları validation altında
-legacy-1.0 dizininde saklanır. Güncel kılavuz docs/UPDATE_1_5_5_TR.md içindedir.
+Her profilde ESP32-S3 kimliği, uygulama adı, sürüm, ekran işaretleri,
+ESP sağlama toplamı ve gömülü SHA-256 özeti kontrol edildi. Bootloader
+ile A/B bölüm tablosu üç profilde de aynı. Her USB paketindeki imaj,
+aynı profilin ham firmware.bin dosyasıyla bayt bayt eşleşti.
+
+Orijinal arşivlerin SHA-256 özetleri
+a97351e0551dbadc1f9ae46c78de75698e3fa584676e5eab221455907603b1fc  Freslest_1.5.8_USB.zip
+dc5134fa802fb8f5c93e86f547143488fc9f8d42554c14ab79544f679596dd4e  Freslest_OS_1.5.8_Video_FPM2.zip
+
+USB paketlerinin SHA-256 özetleri
+0f077e9c1345531b96676e0c8db76c67f1295460cfb9579a4f86a085868ec230  OS88.ZIP
+7ebd85952925a5e2da8788717b9fac9bedf65c51529114ace18f02c00d6e9bb1  OS41.ZIP
+79c657ea7a25625f2ce9d1a4951b1a30e019aa52129c59facf16b903c63973bf  OSVGA.ZIP
+
+Hazır OS imajlarının SHA-256 özetleri
+437b1b873a99f6093207aeacecbc4cb36e6a3645f96aab08b9256f1be2f64c7c  Ham/ili9488/firmware.bin
+d043c7770d03f8e919d88035a1717779952afab48bdf8dddfb8127dc562071cc  Ham/ili9341/firmware.bin
+3f863118e326428b867dc751ae0f2903e63760902fc8317e264ea31049b592fb  Ham/vga/firmware.bin
+
+Kurulum ve profil seçimi için docs/UPDATE_1_5_8_TR.md dosyasına bak.

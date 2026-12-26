@@ -155,7 +155,10 @@ bool freslest_video_begin(void){
 #ifdef FRESLEST_FMUI_VGA
  vga_os_tune(tune,pins[2]<0,pins[0]<0);
 #endif
- esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=8;c.bits_per_pixel=8;c.num_fbs=2;c.bounce_buffer_size_px=VGA_WIDTH*20;
+ esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=8;c.bits_per_pixel=8;c.num_fbs=2;
+ // 20 refills per frame instead of 24. Both sizes divide 480 evenly and
+ // keep an even number of DMA completions for the ping-pong buffers.
+ c.bounce_buffer_size_px=VGA_WIDTH*24;
  // ESP-IDF 5.4 derives internal and external alignment from this burst size.
  c.dma_burst_size=64;
  c.hsync_gpio_num=FL_PIN(HS);c.vsync_gpio_num=FL_PIN(VS);c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
@@ -165,7 +168,13 @@ bool freslest_video_begin(void){
  c.timings.vsync_pulse_width=2;c.timings.vsync_back_porch=33;c.timings.vsync_front_porch=10;
  c.timings.flags.hsync_idle_low=0;c.timings.flags.vsync_idle_low=0;c.flags.fb_in_psram=1;
  esp_lcd_rgb_panel_event_callbacks_t callbacks={.on_vsync=on_vsync,.on_frame_buf_complete=on_frame};
- if(esp_lcd_new_rgb_panel(&c,&panel)!=ESP_OK)goto fail;
+ esp_err_t err=esp_lcd_new_rgb_panel(&c,&panel);
+ if(err==ESP_ERR_NO_MEM){
+  // Use the previous internal RAM budget on a fragmented heap.
+  c.bounce_buffer_size_px=VGA_WIDTH*20;
+  err=esp_lcd_new_rgb_panel(&c,&panel);
+ }
+ if(err!=ESP_OK)goto fail;
  if(esp_lcd_rgb_panel_get_frame_buffer(panel,2,(void**)&fb[0],(void**)&fb[1])!=ESP_OK||!fb[0]||!fb[1])goto fail;
  memset(fb[0],0,VGA_WIDTH*VGA_HEIGHT);memset(fb[1],0,VGA_WIDTH*VGA_HEIGHT);front=0;pending=false;
  if(esp_lcd_rgb_panel_register_event_callbacks(panel,&callbacks,NULL)!=ESP_OK)goto fail;
@@ -257,13 +266,14 @@ bool freslest_video_rgb565(const uint16_t *s,int w,int h,bool swap,bool cursor,i
 bool freslest_video_regions(const uint16_t *src,int w,int h,const fl_damage_t *damage,bool cursor,int x,int y){
  static fl_damage_t previous;
  static unsigned last,fit;
+ static uint32_t last_tune;
  static int width,height;
  if(!src||!damage||!vga_source_size(w,h))return false;
  uint8_t *target=acquire_frame(false);
  if(!target)return false;
  // The writable buffer is one presentation behind the displayed buffer.
  // Also invalidate both histories after diagnostics, fit changes or a different producer.
- bool reset=!last||last!=presentations||fit!=fit_percent||width!=w||height!=h;
+ bool reset=!last||last!=presentations||fit!=fit_percent||width!=w||height!=h||last_tune!=tune;
  fl_damage_t update=*damage;
  if(reset||previous.full)update.full=true;
  else for(unsigned i=0;i<previous.count;++i){
@@ -272,10 +282,10 @@ bool freslest_video_regions(const uint16_t *src,int w,int h,const fl_damage_t *d
  }
  if(update.full)vga_convert_fit(target,src,w,h,NULL,true,cursor,x,y,fit_percent);
  else vga_convert_regions(target,src,w,h,&update,cursor,x,y,fit_percent);
- if(!publish_frame(target))return false;
+ if(!publish_frame(target)){last=0;return false;}
  previous=*damage;
  if(reset)previous.full=true;
- fit=fit_percent;width=w;height=h;last=presentations;
+ fit=fit_percent;width=w;height=h;last=presentations;last_tune=tune;
  return true;
 }
 void freslest_video_indexed(const uint8_t *s,int w,int h,const uint32_t *pal,bool cursor,int x,int y){if(pal)submit(s,w,h,pal,false,cursor,x,y);}
@@ -319,8 +329,9 @@ static void outline(uint8_t *fb0,fl_rect_t r){
 }
 bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int cy){
  static struct {fl_rect_t edge;int x,y;uint32_t seen;} history[2];
- static uint32_t last_drag;
- if(last_drag!=presentations)history[0].seen=history[1].seen=0;
+ static uint32_t last_drag,last_tune;
+ static unsigned last_fit;
+ if(last_drag!=presentations||last_tune!=tune||last_fit!=fit_percent)history[0].seen=history[1].seen=0;
  if(!src || x<0 || y<0 || w<2 || h<2 || w>640-x || h>480-y)return false;
  uint8_t *dest=acquire_frame(false);if(!dest)return false;
  unsigned slot=front^1;
@@ -336,6 +347,7 @@ bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int 
  }
  outline(dest,edge);
  if(!publish_frame(dest)){history[slot].seen=0;return false;}
+ last_tune=tune;last_fit=fit_percent;
  history[slot].edge=edge;history[slot].x=cx;history[slot].y=cy;history[slot].seen=last_drag=presentations;
  return true;
 }
