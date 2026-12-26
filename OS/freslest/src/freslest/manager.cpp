@@ -224,7 +224,8 @@ void dashboard(uint32_t now,bool full){
     else strcpy(msg,"Flash N/A");
     line(2,12+2*(w+2),Y(81),w-8,msg);
     auto v=fres3Volume(0);
-    if(v.mounted)snprintf(msg,sizeof(msg),uiLabel("Internal files: %llu KiB free of %llu"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
+    if(v.mounted && !v.total)strcpy(msg,uiLabel("Space unknown"));
+    else if(v.mounted)snprintf(msg,sizeof(msg),uiLabel("Internal files: %llu KiB free of %llu"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));
     else strcpy(msg,"Internal volume unavailable");
     line(3,8,Y(126),tft.width()-16,msg);
     snprintf(msg,sizeof(msg),uiLabel("Uptime %lu s   Profile %s"),(unsigned long)(now/1000),boost::name(boost::effective()));line(4,8,Y(146),tft.width()-16,msg);
@@ -242,9 +243,10 @@ void storagePage(){
         if(uint32_t bytes=systemFlashBytes())snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
         else strcpy(text,"Physical flash: unavailable");
     }
-    else snprintf(text,sizeof(text),"%s: %s",uiLabel(volumes[volume]),uiLabel(v.mounted?"Mounted":"Unavailable"));
+    else snprintf(text,sizeof(text),"%s: %s",uiLabel(volumes[volume]),uiLabel(v.readOnly?"Read only":v.mounted?"Mounted":"Unavailable"));
     label(8,Y(78),text,v.mounted?good():TH().dim);
-    if(v.mounted){
+    if(v.mounted&&!v.total)label(8,Y(98),uiLabel("Space unknown"),TH().dim);
+    else if(v.mounted){
         snprintf(text,sizeof(text),uiLabel("Files: %llu KiB free of %llu KiB"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
     }else if(volume==0)label(8,Y(98),uiLabel("File storage unavailable"),TH().dim);
     snprintf(text,sizeof(text),"Fres3Party: %.28s",fres3Connection());label(8,Y(119),text);

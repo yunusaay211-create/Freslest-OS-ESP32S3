@@ -16,8 +16,10 @@ pre=r'''
 #include "vga_pixels.h"
 void gfxMirrorTick(){}
 static unsigned presentationCount=0;
+
 static bool tracked=false;
-static fl_damage_t damage{};
+static fl_damage_t damage{},pendingScreen{};
+bool desktopAnimate(fl_damage_t*){return false;}
 bool presentTracked(const uint16_t*){return false;}
 static bool desktop=false,statusDirty=false,busy=false;static uint16_t deskPixels[VGA_WIDTH*VGA_HEIGHT];
 bool desktopVisible(){return desktop;}bool desktopHasWindow(){return desktop;}

@@ -105,6 +105,12 @@ bool gfxMovie(uint16_t *px,int w,int h,const char *hud){
  ++displayed;
  return true;
 }
+static uint64_t freslestSdIdentity(){return 100;}
+static bool freslestSdVerify(uint64_t id){return id==100;}
+static int64_t esp_timer_get_time(){
+ return chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now().time_since_epoch()).count();
+}
+struct Logger { void printf(const char*,...){} } Serial;
 @PLAYER@
 void run(const char *file,int test,bool sd=true,int width=480,bool useVga=false){
  ui=this_thread::get_id();mode=test;vga=useVga;lcd=width;

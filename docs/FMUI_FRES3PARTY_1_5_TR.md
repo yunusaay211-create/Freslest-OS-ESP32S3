@@ -1,4 +1,6 @@
-# Freslest OS 1.5.8 kurulumu ve Fres3Party
+# Freslest OS 1.6 kurulumu ve Fres3Party
+
+> [1.6 kaynak değişiklikleri ve doğrulama](1_6_TR.md) · Bu dal için derleme yapılmadı. 1.5.8 indirmeleri eski sürüme aittir.
 
 ## Hangi paketi kullanmalıyım?
 

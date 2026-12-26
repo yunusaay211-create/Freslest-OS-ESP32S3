@@ -1,0 +1,113 @@
+"""Validate all installed display profiles against the actual OS/Doom archives.
+
+Optional --gateway accepts a local checkout of the OTA service. No network calls.
+"""
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[1]
+PROFILES={'ili9341':'41','ili9488':'88','vga':'VGA'}
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('updates',type=Path)
+parser.add_argument('--gateway',type=Path)
+opts=parser.parse_args()
+
+
+def build_probe(temp,profile):
+    cjson=Path(os.environ['IDF_PATH'])/'components/json/cJSON'
+    common=ROOT/'common/usb_update'
+    probe=temp/profile
+    flags=['-DFRESLEST_UPDATE_HOST_TEST','-DCHECK_OS_PROFILE',
+           '-DFRESLEST_LCD_MODEL='+('9488' if profile=='ili9488' else '9341')]
+    if profile=='vga':
+        flags.append('-DFRESLEST_UPDATE_VGA_PROFILE=1')
+    subprocess.run(['gcc','-std=gnu17','-Wall','-Wextra','-Werror','-g',
+        '-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-pie','-no-pie',*flags,
+        '-I'+str(common),'-I'+str(cjson),common/'freslest_update_package.c',
+        ROOT/'Doom/tests/update_target_probe.c',cjson/'cJSON.c','-lcrypto','-lz','-lm','-o',probe],check=True)
+    return probe
+
+
+def damaged(temp,base):
+    with zipfile.ZipFile(base) as archive:
+        manifest=json.loads(archive.read('freslest-update.json'))
+        payload=archive.read(manifest['image']['file'])
+    for fault in ['sha','size','missing','version','oversized','layout','crc','chip','truncated']:
+        data=payload
+        obj=json.loads(json.dumps(manifest))
+        image=obj['image']
+        if fault=='sha':image['sha256']='0'*64
+        if fault=='size':image['size']-=1
+        if fault=='oversized':
+            data=payload.ljust(0x1b0001,b'\0')
+            image.update(size=len(data),sha256=hashlib.sha256(data).hexdigest())
+        if fault=='version':obj['version']='9.9.9'
+        if fault=='layout':obj['layout']='unsupported'
+        if fault=='chip':
+            data=data[:12]+b'\0\0'+data[14:]
+            image.update(sha256=hashlib.sha256(data).hexdigest())
+        path=temp/(base.stem+'-'+fault+'.zip')
+        with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED) as out:
+            if fault!='missing':out.writestr('freslest-update.json',json.dumps(obj))
+            out.writestr(image['file'],data)
+        if fault=='crc':
+            raw=bytearray(path.read_bytes())
+            with zipfile.ZipFile(path) as out:
+                info=out.getinfo(image['file'])
+            p=info.header_offset
+            a,b=struct.unpack_from('<HH',raw,p+26)
+            raw[p+30+a+b+info.compress_size//2]^=1
+            path.write_bytes(raw)
+        if fault=='truncated':path.write_bytes(path.read_bytes()[:-12])
+        yield path
+
+
+def verify(temp):
+    probes={p:build_probe(temp,p) for p in PROFILES}
+    cases=[]
+    for kind in ['os','doom']:
+        for selected,suffix in PROFILES.items():
+            src=opts.updates/(kind.upper()+suffix+'.ZIP')
+            for profile in PROFILES:
+                cases.append([str(src.resolve()),profile,kind,profile==selected])
+            if kind=='os':
+                cases.extend([str(path),selected,kind,False] for path in damaged(temp,src))
+    for file,profile,kind,ok in cases:
+        out=subprocess.run([probes[profile],file,kind,'--vga' if profile=='vga' else '--lcd'],
+                           capture_output=True,text=True)
+        if (out.returncode not in ([0] if ok else [2,3]) or
+            (ok and not out.stdout.startswith('VERIFIED ')) or
+            (not ok and 'REJECT' not in out.stderr)):
+            raise RuntimeError(f'{file} {profile}: {out.returncode} {out.stderr} {out.stdout}')
+        print('device',profile,Path(file).name,'ACCEPT' if ok else 'reject',
+              (out.stdout or out.stderr).strip())
+    print('PASS device matrix',len(cases),'checks')
+    if not opts.gateway:return
+    (temp/'cases.json').write_text(json.dumps(cases))
+    script=temp/'validate.mjs'
+    code='\n'.join((opts.gateway/name).read_text() for name in ('zip-format.js','release.mjs','private-ota.mjs'))
+    script.write_text(code+'''
+import fs from 'node:fs';
+import {basename} from 'node:path';
+const cases=JSON.parse(fs.readFileSync(process.argv[2]));
+for(const [file,profile,kind,expected] of cases){
+    let result=null,reason='';
+    const data=new Uint8Array(fs.readFileSync(file));
+    try {result=await decodeRelease(data,profile,kind==='doom');}
+    catch(e){if(e.status!==400)throw e;reason=e.message;}
+    console.log("web",profile,basename(file),result?"ACCEPT":"reject",result?.version||reason);
+    if(Boolean(result)!==expected)throw new Error('Gateway mismatch: '+file+' / '+profile);
+}
+console.log("PASS gateway matrix",cases.length,"checks");
+''')
+    subprocess.run(['node',script,temp/'cases.json'],check=True)
+
+with tempfile.TemporaryDirectory() as name:
+    verify(Path(name))

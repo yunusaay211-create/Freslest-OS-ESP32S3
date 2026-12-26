@@ -36,7 +36,10 @@ class WorkerLanguageTests(unittest.TestCase):
 
     def test_english_flash_log_and_success_message(self):
         worker = self.worker()
-        fake = mock.Mock(main=lambda args: print('esptool output'))
+        fake = mock.Mock(main=lambda args, esp: print('esptool output'))
+        dev = fake.detect_chip.return_value
+        dev.CHIP_NAME, dev.secure_download_mode, dev.IS_STUB = 'ESP32-S3', False, False
+        fake.detect_flash_size.return_value = '16MB'
         with mock.patch.dict(sys.modules, {'esptool': fake}), contextlib.redirect_stdout(io.StringIO()):
             worker.worker('COM7')
         events = list(worker.events.queue)
@@ -84,7 +87,10 @@ class WizardLanguageTests(unittest.TestCase):
         back = next(widget for widget in widgets(self.window)
                     if isinstance(widget, app.ttk.Button) and str(widget.cget('text')) == '← Back')
         back.invoke()
-        # COM > Displays > Welcome; the chosen LCD survives language changes.
+        # COM > GPIO summary > Displays > Welcome.
+        back = next(widget for widget in widgets(self.window)
+                    if isinstance(widget, app.ttk.Button) and str(widget.cget('text')) == '← Back')
+        back.invoke()
         back = next(widget for widget in widgets(self.window)
                     if isinstance(widget, app.ttk.Button) and str(widget.cget('text')) == '← Back')
         back.invoke()
@@ -114,7 +120,11 @@ class WizardLanguageTests(unittest.TestCase):
         with mock.patch.object(app.messagebox, 'askyesno', return_value=False) as question:
             self.window.confirm()
         self.assertEqual(question.call_args.args[0], 'Confirm installation')
-        self.assertIn('OS/Doom/WAD/LittleFS will be overwritten', question.call_args.args[1])
+        if app.EXTERNAL and not app.WAD.is_file():
+            self.assertIn('WAD is preserved', question.call_args.args[1])
+            self.assertIn('Overwrites OS, Doom, GPIO, boot selection and LittleFS', question.call_args.args[1])
+        else:
+            self.assertIn('OS/Doom/WAD/LittleFS, GPIO and boot selection will be overwritten', question.call_args.args[1])
 
     def finish(self, success):
         with mock.patch.object(app.threading.Thread, 'start'):

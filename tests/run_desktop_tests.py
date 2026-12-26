@@ -191,8 +191,32 @@ int main(int argc,char**argv){
  assert(app==APP_FRESTORE_APPS&&launched=="card-25");
  enterApp(APP_NES_PLAYER);assert(!desktopVisible());enterApp(APP_GAME_MENU);assert(desktopVisible());
  assert(desktopCloseModal()&&!count);
+ shellTime=0xfffffff0u;open(0);assert(desktopHasWindow());
+ assert(desktopCompose(pixels,true));fl_damage_t band{};
+ assert(!desktopAnimate(&band));shellTime+=48;
+ assert(desktopAnimate(&band)&&!band.full&&band.count==1&&band.rect[0].bottom-band.rect[0].top==2);
+ shellTime+=96;assert(desktopAnimate(&band));assert(!desktopAnimate(&band));
+ assert(desktopCloseModal());assert(!desktopAnimate(&band));
  for(int i=0;i<50;++i){open(0);assert(desktopHasWindow());assert(desktopCloseModal());}
- open(14);assert(app==APP_NETWORK_UPDATE&&!desktopVisible());assert(desktopCloseModal());
+ assert(slotFor(APP_VIDEO)>=0 && slotFor(APP_VIDEO)<layout.capacity());
+ select(0);auto video=layout.icon(slotFor(APP_VIDEO));click(video.x+5,video.y+4,2000);
+ assert(app==APP_VIDEO && count==1);
+ if(layout.vga()){
+    auto &win=windows[0];auto box=win.box;
+    for(Rect size:{Rect{0,30,640,220},Rect{0,30,320,400},box}){
+      win.box=size;
+      Rect src=clientSource(win),dest=clientTarget(win,src),full=layout.client(size);
+      assert(dest.w<=full.w&&dest.h<=full.h&&dest.x>=full.x&&dest.y>=full.y);
+      assert(abs(dest.w*src.h-dest.h*src.w)<std::max(src.w,src.h));
+      assert(desktopCompose(pixels,true));
+    }
+ }
+ minimize();assert(!desktopHasWindow()&&app==APP_MENU);
+ open(0);assert(app==APP_FILES&&count==2);assert(desktopOpenApp(APP_VIDEO)&&count==2);
+ assert(desktopCloseModal()&&app==APP_FILES);assert(desktopCloseModal()&&!count);
+ open(slotFor(APP_MUSIC));minimize();assert(app==APP_MENU);focus(0);assert(app==APP_MUSIC);
+ assert(desktopCloseModal()&&!count);
+ open(slotFor(APP_NETWORK_UPDATE));assert(app==APP_NETWORK_UPDATE&&!desktopVisible());assert(desktopCloseModal());
  open(Count-1);assert(app==APP_SYSTEM_ACTION&&!desktopVisible()&&!count);
 
 }

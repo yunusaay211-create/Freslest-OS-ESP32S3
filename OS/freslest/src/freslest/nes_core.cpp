@@ -26,6 +26,9 @@ static uint8_t dummyPixel=0;
 static uint16_t palette[256];
 static uint8_t oldPad=0;
 static uint16_t line[480];
+// Cached, exact nearest-neighbour mapping for the client, not the physical VGA scanout.
+static uint8_t column[480];
+static int mappedWidth=0;
 static uint8_t* frameCache=nullptr;
 static bool cacheValid=false,fullscreen=false;
 void nesCoreSetFullscreen(bool enabled) {
@@ -64,14 +67,20 @@ static void blit(bitmap_t* frame,int,rect_t*) {
   }
   if(!any)return;
   const int height=fullscreen?tft.height():240,width=fullscreen?height*4/3:256;
-  const int left=(480-width)/2,top=fullscreen?0:48;
+  if(width>int(sizeof(column)) || width>tft.width() || height<1)return;
+  const int left=(tft.width()-width)/2,top=fullscreen?0:48;
+  if(width!=mappedWidth){
+    for(int x=0;x<width;x++)column[x]=x*256/width;
+    mappedWidth=width;
+  }
   int previousSource=-1;
   tft.startWrite();
   for(int y=0;y<height;y++) {
     int sourceY=fullscreen?y*240/height:y;
     if(!dirty[sourceY])continue;
     if(previousSource!=sourceY) {
-      for(int x=0;x<width;x++)line[x]=palette[frame->line[sourceY][fullscreen?x*256/width:x]];
+      const auto *src=frame->line[sourceY];
+      for(int x=0;x<width;x++)line[x]=palette[src[column[x]]];
       previousSource=sourceY;
     }
     tft.pushImage(left,top+y,width,1,line);
@@ -110,10 +119,10 @@ bool nesCoreStart(const char* filename) {
   INesInfo parsed;if(size<0||!parseINes(header,length,(size_t)size,parsed)||!nesCoreMapperSupported(parsed.mapper))return false;
   if(machine)nesCoreStop();
   event_init();event_set_system(system_nes);gui_init();
-  if(vid_init(256,240,&video)!=0)return false;
+  if(vid_init(256,240,&video)!=0){gui_shutdown();return false;}
   machine=nes_create();
-  if(!machine) {vid_shutdown();return false;}
-  if(nes_insertcart(filename,machine)!=0) {machine=nullptr;vid_shutdown();return false;}
+  if(!machine) {nesCoreStop();return false;}
+  if(nes_insertcart(filename,machine)!=0) {machine=nullptr;nesCoreStop();return false;}
   if(vid_setmode(256,240)!=0) {nesCoreStop();return false;}
   freslest_nes_prepare();oldPad=0;
   nesAudioSetVolume(soundEnabled,(unsigned)soundVolume);

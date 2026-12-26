@@ -10,6 +10,8 @@
 #include <LittleFS.h>
 #include <FS.h>
 #include "nes_core.h"
+#include "nes_pacing.h"
+#include "nes_audio.h"
 #include "ines_header.h"
 
 namespace {
@@ -160,7 +162,8 @@ const NesRomInfo* nesSelectedRom() {
 
 namespace {
 bool playing=false;
-uint32_t lastNesUs=0;
+NesPacing pace;
+uint32_t started, emulated, draws, presentedAtStart, coreUs, loadUs;
 void drawControlsHelp() {
   fmui::row({6,74,94,24},"UP+OK",false);
   fmui::label({12,100,82,18},"START",TH().dim,TH().bg);
@@ -172,6 +175,11 @@ void drawControlsHelp() {
 bool nesPlayerFullscreen() {return playing&&nesFullscreen;}
 void nesPlayerExit() {
   if(!playing)return;
+  const auto stats=nesAudioStats();
+  Serial.printf("NES ms=%u load_us=%u ticks=%u draws=%u presents=%u core_us=%u lost=%u sound=%d underruns=%u drops=%u\n",
+      unsigned(millis()-started),unsigned(loadUs),unsigned(emulated),unsigned(draws),
+      unsigned(gfxPresentationCount()-presentedAtStart),unsigned(coreUs),unsigned(pace.lost),
+      stats.running,unsigned(stats.underruns),unsigned(stats.dropped));
   nesCoreStop();playing=false;
 }
 void nesPlayerEnter() {
@@ -181,19 +189,24 @@ void nesPlayerEnter() {
   nesCoreSetFullscreen(nesFullscreen);
   const NesRomInfo* rom=nesSelectedRom();
   String filename=rom?String("/littlefs")+rom->path:String("");
+  loadUs=micros();
   if(!rom||!rom->valid||!nesCoreStart(filename.c_str())) {
     drawHeader("NES Player");drawFooter("OK Retry","BACK Library");clearBody();
-    fmui::row({20,114,440,34},"ROM failed to start",true);
-    fmui::label({30,155,420,20},"Check LittleFS, PSRAM and the ROM file.",TH().text,TH().bg);return;
+    fmui::row(uiBox(20,114,440,34),"ROM failed to start",true);
+    fmui::label(uiBox(30,155,420,20),"Check LittleFS, PSRAM and the ROM file.",TH().text,TH().bg);return;
   }
-  inputNesBegin();audioGame();playing=true;lastNesUs=micros();if(!nesFullscreen)drawControlsHelp();
+  loadUs=micros()-loadUs;
+  inputNesBegin();audioGame();playing=true;
+  if(!nesFullscreen)drawControlsHelp();
+  emulated=draws=coreUs=0;presentedAtStart=gfxPresentationCount();
+  started=millis();pace.reset(micros());
 }
 void nesPlayerLoop(uint32_t now) {
   if(!playing) {if(bOk.pressed())nesPlayerEnter();return;}
-  uint32_t us=micros(),elapsed=us-lastNesUs;
-  unsigned frames=elapsed/16667;
+  const uint32_t us=micros();
+  unsigned frames=pace.due(us);
   if(!frames)return;
-  if(frames>3) {frames=3;lastNesUs=us;}else lastNesUs+=frames*16667;
   for(unsigned i=0;i<frames;i++)nesCoreFrame(i+1==frames,inputNesPad());
+  coreUs+=micros()-us;emulated+=frames;++draws;
   (void)now;
 }

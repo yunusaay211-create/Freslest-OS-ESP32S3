@@ -62,7 +62,7 @@ void sleepTests(){
  fakeNow=299999;freslestIdleUpdate(fakeNow);assert(!sleeps);
  fakeNow=300000;try{freslestIdleUpdate(fakeNow);assert(false);}catch(Slept&){}
  assert(sleeps==1&&wakeMask==((1ULL<<BTN_OK)|(1ULL<<BTN_BACK))&&wakeMode==ESP_EXT1_WAKEUP_ANY_LOW&&nv.at("fl_safe/clean").at(0)==1);
- for(int a:{APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_NOTE,APP_PAINT,APP_CAMERA}){
+ for(int a:{APP_USB_TRANSFER,APP_FRESLEST_UPDATE,APP_NOTE,APP_PAINT,APP_CAMERA,APP_VIDEO,APP_MUSIC}){
   resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);app=a;fakeNow=300000;freslestIdleUpdate(fakeNow);assert(!sleeps&&idle.last==fakeNow);
  }
  for(int blocker=0;blocker<5;++blocker){resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;

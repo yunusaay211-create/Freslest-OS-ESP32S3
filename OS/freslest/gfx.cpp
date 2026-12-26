@@ -195,6 +195,7 @@ static bool presentTracked(const uint16_t *pixels) {
  if(desktop){
   if(!desktopPatch(pixels,damage,pendingScreen) && desktopCompose(pixels,damage.full||damage.count))
    pendingScreen.full=true;
+  desktopAnimate(&pendingScreen);
  }else{
   if(damage.full)pendingScreen.full=true;
   for(unsigned i=0;i<damage.count;++i){
@@ -298,6 +299,7 @@ void gfxPresent(){
     if(desktopCompose(pixels,changed))firstPresent=true;
    }
   }
+  if(desktop)desktopAnimate(&delta);
   bool painted=delta.count||delta.full;
   gfxMirrorTick();
   if(firstPresent||changed||painted||moved){
@@ -325,6 +327,7 @@ void gfxPresent(){
  bool shellChanged=false;
  if(desktop){
   shellChanged=desktopCompose(pixels,firstPresent||(desktopHasWindow()&&(!tracked||damage.count||damage.full)));
+  shellChanged|=desktopAnimate(nullptr);
   pixels=const_cast<uint16_t*>(desktopPixels());
  }
  gfxMirrorTick();
@@ -380,22 +383,30 @@ void gfxPresent(){
 bool gfxMovie(uint16_t *pixels,int width,int height,const char *hud){
  const bool vga=freslest_video_output()==FRESLEST_DISPLAY_VGA;
  if(!pixels){if(!vga)_tft.fillScreen(0);gfxInvalidate();return true;}
+ // Save the covered rows in unused scratch space in the UI framebuffer.
+ // A paused or repeated frame must retain its original pixels after the HUD.
+ const int n=std::min(width,208);
+ auto *saved=static_cast<uint16_t*>(frame.getBuffer())+16*frame.width();
  if(hud){
-   int n=std::min(width,208);
    tft.fillRect(0,0,n,16,0x0863);
    fmui::mono({4,3,n-6,10},hud,0xffff,0x0863);
    auto *src=static_cast<const uint16_t*>(frame.getBuffer());
    for(int y=0;y<16;y++){
      auto *out=pixels+y*width;
+     memcpy(saved+y*n,out,n*2);
      if(vga){for(int x=0;x<n;++x)out[x]=__builtin_bswap16(src[x]);}
      else memcpy(out,src,n*2);
      src+=frame.width();
    }
  }
- if(vga)return freslest_video_rgb565(pixels,width,height,false,false,0,0);
- _tft.startWrite();
- _tft.pushImageDMA((FRESLEST_LCD_WIDTH-width)/2,(FRESLEST_LCD_HEIGHT-height)/2,width,height,pixels);
- _tft.waitDMA();_tft.endWrite();
- return true;
+ bool sent=true;
+ if(vga)sent=freslest_video_rgb565(pixels,width,height,false,false,0,0);
+ else{
+   _tft.startWrite();
+   _tft.pushImageDMA((FRESLEST_LCD_WIDTH-width)/2,(FRESLEST_LCD_HEIGHT-height)/2,width,height,pixels);
+   _tft.waitDMA();_tft.endWrite();
+ }
+ if(hud)for(int y=0;y<16;++y)memcpy(pixels+y*width,saved+y*n,n*2);
+ return sent;
 }
 #endif

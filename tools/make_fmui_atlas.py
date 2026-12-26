@@ -19,6 +19,8 @@ ICONS = {
     "Clock": '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/>',
     "Browser": '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.2" ry="9"/><path d="M4 9h16M4 15h16"/>',
     "Camera": '<path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/>',
+    "Music": '<path d="M9 16V5l11-2v12M9 9l11-2"/><ellipse fill="white" cx="6" cy="17" rx="3" ry="2.4"/><ellipse fill="white" cx="17" cy="15" rx="3" ry="2.4"/>',
+    "Video": '<rect x="2" y="4" width="20" height="16" rx="3"/><path fill="white" stroke="none" d="M10 7.5l7 4.5-7 4.5z"/>',
     "Apps": '<g fill="white" stroke="none"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></g>',
     "Update": '<path d="M12 3v12m-5-5 5 5 5-5 M4 16v4h16v-4"/>',
     "Info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/>',

@@ -1,5 +1,6 @@
 """Build both firmware projects in an ESP-IDF v5.4.4 command prompt."""
 from pathlib import Path
+from make_update_zip import NAMES, profile_for_image
 import os,sys,subprocess,shutil,hashlib,json
 root=Path(__file__).resolve().parents[1]
 idf=Path(os.environ.get('IDF_PATH',''))
@@ -17,7 +18,8 @@ for source,dest in [('bootloader/bootloader.bin','bootloader.bin'),('partition_t
 subprocess.run([sys.executable,str(root/'tools/make_flash_wad.py')],check=True)
 subprocess.run([sys.executable,str(root/'tools/make_update_zip.py')],check=True)
 paths=[*sorted((root/'firmware').glob('*.bin')),root/'Doom/DOOM.WAD',root/'firmware/doom_flash.wad']
-paths += [root/'freslest-update.json',*sorted((root/'updates').glob('Freslest-Update-*.zip'))]
+profile=profile_for_image((root/'firmware'/filename['OS']).read_bytes())
+paths += [root/'freslest-update.json',root/'updates'/NAMES[profile]]
 manifest={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 (root/'firmware/SHA256.json').write_text(json.dumps(manifest,indent=2)+'\n')
 print('Built OS and Doom. Initial LittleFS image is retained; use tools/make_filesystem.py after editing data/.')

@@ -91,6 +91,7 @@ int main(){
  assert(!taskView&&taskInputConsumed&&app==APP_NOTE);edges();
  taskView=true;taskHold.blockUntilRelease();usbPointer={185,130,true};taskSwitcherHandle(9800);assert(!taskView&&taskInputConsumed&&app==APP_NOTE);usbPointer.click=false;edges();
  drawGameMenuFull();assert(GAME_COUNT==7&&!strcmp(GAME_ITEMS[6],"NES Library"));assert(std::find(tft.words.begin(),tft.words.end(),"Fullscreen")==tft.words.end());
+ assert(appsMenuToApp(11)==APP_MUSIC&&appsMenuToApp(12)==APP_VIDEO);
  appsIndex=7;drawAppsMenuFull();assert(appsTop==1&&appsVisible()==7);assert(__appsMenuRowAt(54)==1&&__appsMenuRowAt(258)==7&&__appsMenuRowAt(300)==-1);
  appsIndex=0;drawAppsMenuSelectionOnly(7,0);assert(appsTop==0);assert(appsMenuToApp(6)==APP_BROWSER&&appsMenuToApp(7)==APP_SETTINGS);
  // The TV canvas fits all eight app rows without hiding the footer.

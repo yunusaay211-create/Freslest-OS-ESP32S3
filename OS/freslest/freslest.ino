@@ -130,6 +130,7 @@ void loop() {
   freslestSafetyTick(now,startupReady && bluetoothStartup);
   gfxPresent();
   if(app==APP_TEST_3D)test3dPresented(gfxPresentationCount());
+  if(app==APP_VIDEO)videoPresented();
   freslestIdleUpdate(now);
   // A slow LCD frame must still leave idle time for watchdog servicing.
   delay(1);

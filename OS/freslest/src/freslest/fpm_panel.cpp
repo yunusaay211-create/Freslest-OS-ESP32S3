@@ -22,7 +22,7 @@ bool Panel::read(const char *path){
     return fpm2::readLocal(image,path,&native);
 }
 void Panel::open(bool signedStore){
-    vm={};trusted=signedStore;status=nullptr;volume=native?1:0;
+    vm={};trusted=signedStore;status=nullptr;
 }
 void Panel::paint(bool portable){
     int w=tft.width(),h=tft.height();
@@ -36,8 +36,9 @@ void Panel::paint(bool portable){
         fmui::mono({12,95,w-24,12},native?"Card Craft 1.0.1 / F10 Exit":image.data[7]==3?"Screen + buttons":"Screen only",TH().dim,TH().bg);
         fmui::button({12,114,86,23},"Run",true);
         if(portable){
-            fmui::button({110,114,128,23},"FIRE Install",false);
-            fmui::format({12,141,w-24,18},TH().text,TH().bg,"< %s >",party::targetName(volume));
+            fmui::button({110,114,128,23},uiLabel("FIRE Install"),installMask?fmui::State::Normal:fmui::State::Disabled);
+            if(installMask)fmui::format({12,141,w-24,18},TH().text,TH().bg,"< %s >  %u B",uiLabel(party::targetName(volume)),unsigned(image.size));
+            else fmui::label({12,141,w-24,18},uiLabel("No writable storage"),TH().text,TH().bg);
         }
         if(status)fmui::mono({12,164,w-24,12},status,TH().accent,TH().bg);
         return;
@@ -54,9 +55,10 @@ void Panel::paint(bool portable){
 bool Panel::input(bool portable){
     unsigned key=bOk.pressed()?1:bUp.pressed()?2:bDown.pressed()?3:bLeft.pressed()?4:bRight.pressed()?5:bFire.pressed()?6:0;
     if(vm.state==Machine::Ready){
-        if(portable && (key==6 || usbInputHit(110,114,128,23)))return true;
-        if(portable && (key==4 || key==5)){
-            volume=native?3-volume:(volume+(key==5?1:2))%3;status=nullptr;paint(true);
+        if(portable && installMask && (key==6 || usbInputHit(110,114,128,23)))return true;
+        if(portable && installMask && (key==4 || key==5)){
+            do { volume=(volume+(key==5?1:2))%3; }while(!(installMask&(1u<<volume)));
+            status=nullptr;paint(true);
         }
         if(key!=1 && !usbInputHit(12,114,86,23))return false;
         if(native){

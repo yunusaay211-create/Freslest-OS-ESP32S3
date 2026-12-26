@@ -18,7 +18,7 @@ class PackagedReleaseVersionTests(unittest.TestCase):
      if name=='freslest_os_s3.bin':
       data[0x20:0x24]=b'\x32\x54\xcd\xab'
       data[0x30:0x50]=OS_VERSION.encode().ljust(32,b'\0')
-     if name in ('freslest_os_s3.bin','freslest_doom_s3.bin'):data+={'ili9488':b'FRESLEST_LCD:ILI9488','ili9341':b'FRESLEST_LCD:ILI9341','vga':b'FRESLEST_LCD:ILI9341 FRESLEST_VIDEO:VGA25175_25175000'}[model]
+     if name in ('freslest_os_s3.bin','freslest_doom_s3.bin'):data+={'ili9488':b'FRESLEST_LCD:ILI9488','ili9341':b'FRESLEST_LCD:ILI9341','vga':b'FRESLEST_LCD:ILI9341\0FRESLEST_VIDEO:VGA25175_25175000'}[model]+b'\0'
      if name=='partition-table.bin':data=bytearray(SECTOR)
      if name.endswith('s3.bin'):data+=b'fl_board\0'
      (p/name).write_bytes(data);manifest['firmware/'+name]=hashlib.sha256(data).hexdigest()

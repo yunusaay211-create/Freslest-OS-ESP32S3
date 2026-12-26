@@ -1,5 +1,6 @@
 """Host regression for ESP-IDF v5.4.4 OTA requests. No network or device keys."""
 import os
+import sys
 from pathlib import Path
 import re
 import subprocess
@@ -7,6 +8,8 @@ import tempfile
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'installer'))
+from release_version import OS_VERSION
 HTTP = Path(os.environ['IDF_PATH']) / 'components/esp_http_client'
 UPDATE = (ROOT / 'OS/freslest/src/freslest/network_update.cpp').read_text()
 IDF = (HTTP / 'esp_http_client.c').read_text()
@@ -82,7 +85,7 @@ def run(folder):
               'Host': urlsplit(origin).netloc}
     # Hex-encoded byte lengths used by ota_identity.h and network_update.cpp.
     data = {'proof.key':'a'*130, 'proof.timestamp':'1'*10, 'proof.nonce':'a'*24,
-            'buildProof':'a'*64, 'appInfo->version':'1.5.8', 'proof.signature':'a'*128}
+            'buildProof':'a'*64, 'appInfo->version':OS_VERSION, 'proof.signature':'a'*128}
     for name,value in re.findall(r'esp_http_client_set_header\(client,\s*"([^"]+)",\s*([^)]+)\)',UPDATE):
         fields[name]=data[value]
     assert len(fields)==8

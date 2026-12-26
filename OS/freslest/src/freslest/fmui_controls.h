@@ -64,17 +64,30 @@ inline void panel(Rect r,uint16_t fill) {
         tft.fillRoundRect(r.x,r.y,r.w,r.h,std::min(7,std::min(r.w,r.h)/3),fill);
 }
 
-inline void button(Rect r,const char *s,bool selected=false) {
-    uint16_t bg=selected?TH().accent:TH().panel;
+enum class State : uint8_t { Normal, Focused, Selected, Pressed, Disabled };
+
+inline void button(Rect r,const char *s,State state) {
+    if (r.w<6 || r.h<FaceHeight) return;
+    const auto &th=TH();
+    bool press=state==State::Pressed, filled=press || state==State::Selected;
+    uint16_t bg=filled?th.accent:state==State::Focused?th.selbg:th.panel;
+    uint16_t ink=filled?th.bg:state==State::Disabled?th.dim:th.text;
     panel(r,bg);
-    label(inset(r,3),s,selected?TH().bg:TH().text,bg,Center);
+    if (state==State::Focused || press)
+        tft.fillRect(r.x+3,r.y+r.h-2,r.w-6,2,press?th.bg:th.accent);
+    label(inset(r,3),s,ink,bg,Center);
+}
+inline void button(Rect r,const char *s,bool selected=false) {
+    button(r,s,selected?State::Selected:State::Normal);
 }
 
-inline void row(Rect r,const char *s,bool selected,const char *value=nullptr,RowIcon icon=RowIcon::None) {
+inline void row(Rect r,const char *s,bool selected,const char *value=nullptr,RowIcon icon=RowIcon::None,bool enabled=true) {
+    if (r.h<FaceHeight || r.w<16) return;
+    selected=selected&&enabled;
     uint16_t bg=selected?TH().selbg:TH().panel;
     panel(r,bg);
     if (selected) tft.fillRect(r.x+3,r.y+4,3,r.h-8,TH().accent);
-    int end=value?std::min(r.w/2,textWidth(value)+6):0;
+    int end=value&&*value?std::min(r.w/2,textWidth(value)+6):0;
     int left=12;
     if (icon!=RowIcon::None && r.h>=FaceHeight && r.w>=44) {
         uint16_t colors[8]; palette(colors,bg,selected?TH().accent:TH().dim);
@@ -83,13 +96,16 @@ inline void row(Rect r,const char *s,bool selected,const char *value=nullptr,Row
               masks+RowOffset+int(icon)*bytes,colors);
         left+=FaceHeight+7;
     }
-    label({r.x+left,r.y,r.w-left-10-end,r.h},s,TH().text,bg);
+    label({r.x+left,r.y,r.w-left-10-end,r.h},s,enabled?TH().text:TH().dim,bg);
     if (end) label({r.x+r.w-end-8,r.y,end,r.h},value,TH().accent,bg,Right);
 }
 
 inline void meter(Rect r,int current,int total) {
+    if (r.h<1 || r.w<1) return;
     panel(r,TH().panel);
-    if (total>0 && current>0)
-        panel({r.x,r.y,std::max(2,r.w*std::min(current,total)/total),r.h},TH().accent);
+    if (total>0 && current>0) {
+        int w=int(int64_t(r.w)*std::min(current,total)/total);
+        panel({r.x,r.y,std::max(1,w),r.h},TH().accent);
+    }
 }
 }

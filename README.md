@@ -1,10 +1,12 @@
-# Freslest OS 1.5.8
+# Freslest OS 1.6
+
+> **1.6 source preview** based on [1.5.8](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/commit/d8a7b05053f901371f3745661847da8bdd6010b3). The desktop Video Player uses the original FSV1 decoder. Updates cover FMUI, NES timing, music, storage, FPM2, the installer and USB packaging. No new binaries have been built. The downloads and checksums below refer to earlier releases. [Changes and test status (Turkish)](docs/1_6_TR.md)
 
 **A desktop experience on a microcontroller.**
 
 Freslest OS is a desktop-style embedded system for the **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM). Explore a windowed desktop, play DOOM and NES games, manage files and connect peripherals — all on an ESP32-S3.
 
-**Source version** [1.5.8](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
+**Source version** [1.6](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
 
 [Published installers and USB updates](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) · [1.5.8 checksums](DOGRULAMA.txt) · [Türkçe](README_TR.md) · [Report an issue](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
 

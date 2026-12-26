@@ -83,9 +83,16 @@ void reportTasks(){
 void worker(void*){
     if(job==Tasks)reportTasks();
     else if(job==Storage){for(int v=0;v<3;++v){auto s=fres3Volume(v);
-        if(s.mounted)say("%s %llu / %llu KiB",termfs::alias(v),(unsigned long long)(s.free/1024),(unsigned long long)(s.total/1024));
+        if(s.mounted&&(!s.total||s.readOnly))say("%s %s",termfs::alias(v),uiLabel(s.readOnly?"Read only":"Space unknown"));
+        else if(s.mounted)say("%s %llu / %llu KiB",termfs::alias(v),(unsigned long long)(s.free/1024),(unsigned long long)(s.total/1024));
         else say("%s --",termfs::alias(v));}}
-    else{Mounts mounts;error=termfs::execute(state.req,mounts);}
+    else{
+        Mounts mounts;
+        const auto &r=state.req;
+        bool writesSd=(termfs::volume(r.from)==1 && (r.op==termfs::Make || r.op==termfs::Touch || r.op==termfs::Delete || r.op==termfs::Move)) ||
+                      (termfs::volume(r.to)==1 && (r.op==termfs::Move || r.op==termfs::Copy));
+        error=writesSd && freslestSdReadOnly()?EROFS:termfs::execute(state.req,mounts);
+    }
     finished.store(true);busy.store(false);vTaskDelete(nullptr);
 }
 void start(Cmd c){

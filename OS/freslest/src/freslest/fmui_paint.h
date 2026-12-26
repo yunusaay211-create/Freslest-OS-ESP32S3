@@ -19,6 +19,7 @@ inline int readGlyph(const char *&at){
     const unsigned char lead=static_cast<unsigned char>(*at++);
     uint32_t code=lead;
     if(lead>=128){
+        if(lead<0xc2 || lead>0xf4)return '?'-32;
         int count=lead>=0xf0?3:lead>=0xe0?2:lead>=0xc0?1:0;
         code=lead & (count==3?7:count==2?15:31);
         while(count--){
@@ -26,6 +27,7 @@ inline int readGlyph(const char *&at){
             if((next&0xc0)!=0x80)return '?'-32;
             code=(code<<6)|(next&63);++at;
         }
+        if((lead>=0xe0 && code<0x800) || (lead>=0xf0 && code<0x10000))return '?'-32;
     }
     if(code>=32 && code<=126)return int(code)-32;
     for(unsigned i=0;i<sizeof(extraChars)/sizeof(extraChars[0]);++i)

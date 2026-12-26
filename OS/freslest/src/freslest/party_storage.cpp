@@ -40,18 +40,23 @@ const char *root(unsigned v) {
     return v == Internal ? FRESLEST_INTERNAL_ROOT : v == Sd ? freslestSdRoot() : usbStorageRoot();
 }
 bool present(unsigned v) {
-    return v == Internal || (v == Sd && freslestSdMounted()) ||
+    return (v == Internal && esp_littlefs_mounted("spiffs")) || (v == Sd && freslestSdMounted()) ||
            (v == Usb && usbInputHostMode() && usbStorageInfo().state == UsbStorageState::Ready);
 }
 PartyVolume volumeUnlocked(unsigned v) {
     PartyVolume result{};
     if (!present(v)) return result;
+    result.mounted=true;
+    result.readOnly=v==Sd && freslestSdReadOnly();
     if (v == Internal) {
         size_t total=0, used=0;
         if (esp_littlefs_info("spiffs",&total,&used)==ESP_OK && used<=total)
             result={total,total-used,true};
     } else {
-        result.mounted=esp_vfs_fat_info(root(v),&result.total,&result.free)==ESP_OK;
+        uint64_t total=0,available=0;
+        if(esp_vfs_fat_info(root(v),&total,&available)==ESP_OK && available<=total){
+            result.total=total;result.free=available;
+        }
     }
     return result;
 }
@@ -99,6 +104,7 @@ struct Scan {
     Item *items=nullptr; unsigned count=0, cap=0;
     bool add(const Item &item) {
         if (count==cap) {
+            if(cap>SIZE_MAX/(2*sizeof(Item)))return false;
             unsigned next=cap?cap*2:16;
             auto *p=static_cast<Item*>(heap_caps_realloc(items,sizeof(Item)*next,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             if (!p) return false;
@@ -137,17 +143,23 @@ void localPath(char (&dst)[96],unsigned v,const char *id){
 bool scanLocal(Scan &scan,unsigned v){
     char dir[70];snprintf(dir,sizeof(dir),"%s/FPM",root(v));
     DIR *d=opendir(dir);
-    if(!d)return true;
+    if(!d)return errno==ENOENT || errno==ENOTDIR;
     auto *p=new(std::nothrow) fpm::Program;
     bool ok=p!=nullptr;
     unsigned visited=0;
     auto media=mediaIdentity(v,false);
-    while(ok && (v!=Internal || visited<64)){
-        auto *e=readdir(d);if(!e)break;
+    while(ok){
+        errno=0;
+        auto *e=readdir(d);
+        if(!e){if(errno)ok=false;break;}
+        if(++visited%16==0)vTaskDelay(1);
         if(!fpm::packageName(e->d_name) || strlen(e->d_name)>28)continue;
-        ++visited;
         char file[96];snprintf(file,sizeof(file),"%s/FPM/%.28s",root(v),e->d_name);
-        if(!fpm2::readLocal(*p,file))continue;
+        errno=0;
+        if(!fpm2::readLocal(*p,file)){
+            if(errno==ENOMEM || errno==EIO){ok=false;break;}
+            continue;
+        }
         localPath(file,v,p->id());
         if(strcasecmp(strrchr(file,'/')+1,e->d_name))continue;
         Item item{};
@@ -155,7 +167,6 @@ bool scanLocal(Scan &scan,unsigned v){
         strcpy(item.where.id,p->id());
         snprintf(item.name,sizeof(item.name),"[Local] %.26s",p->name());
         item.category=p->data[9]-1;ok=scan.add(item);
-        vTaskDelay(1);
     }
     delete p;closedir(d);return ok;
 }
@@ -167,7 +178,9 @@ bool matchesMedia(const Location &item) {
 PartyVolume fres3Volume(unsigned index) {
     if(index>=party::Volumes) return {};
     Disk lock(index);
-    return lock.ok ? volumeUnlocked(index) : PartyVolume{};
+    if(lock.ok)return volumeUnlocked(index);
+    // A background CID probe temporarily excludes leases, not the mounted drive.
+    return {0,0,present(index),index==Sd && freslestSdReadOnly()};
 }
 namespace party {
 static bool validServer(const FreStoreTrust &server){
@@ -236,7 +249,12 @@ bool scanRegistry() {
     if(!buf) return false;
     bool ok=true;
     for(unsigned v=0;v<Volumes && ok;++v){
-        Disk disk(v);if(!disk.ok) continue;
+        Disk disk(v);
+        if(!disk.ok){
+            // Do not publish a partial registry while a mounted drive is busy.
+            if(present(v))ok=false;
+            continue;
+        }
         ok=scanLocal(scanned,v);
         for(unsigned i=0;i<4 && ok;++i){
             if(!owners[i].fingerprint[0])continue;
@@ -256,9 +274,9 @@ bool scanRegistry() {
 unsigned registryPage(bool games,unsigned offset,Item *out,unsigned capacity) {
     unsigned n=0;
     portENTER_CRITICAL(&registryLock);
-    for(unsigned i=0;i<registered && n<capacity;++i) {
+    for(unsigned i=games?0:offset;i<registered && n<capacity;++i) {
         if(games && published[i].category!=frestore::Games)continue;
-        if(offset) --offset;else out[n++]=published[i];
+        if(games && offset) --offset;else out[n++]=published[i];
     }
     portEXIT_CRITICAL(&registryLock);
     return n;
@@ -309,7 +327,7 @@ bool readInstalled(const Location &where,frestore::Card &out) {
 }
 bool removeInstalled(const Location &where) {
     Disk disk(where.volume);
-    if(!disk.ok || !matchesMedia(where))return false;
+    if(!disk.ok || (where.volume==Sd && freslestSdReadOnly()) || !matchesMedia(where))return false;
     if(where.owner==LocalOwner){
         char file[96];localPath(file,where.volume,where.id);
         auto *p=new(std::nothrow) fpm::Program;
@@ -344,7 +362,7 @@ const char *Install::begin(unsigned volume,const char *envelope,size_t size,cons
     if(volume==Usb && !(locked=usbStorageLock()))return fail("USB Storage is busy.");
     if(volume==Sd && !(locked=freslestSdAcquire()))return fail("SD Card is unavailable.");
     char dir[70],base[70];directory(dir,volume,0);directory(base,volume,0,true);
-    if(!present(volume) || (volume==Sd && !freslestSdVerify(freslestSdIdentity())) ||
+    if(!present(volume) || (volume==Sd && (freslestSdReadOnly() || !freslestSdVerify(freslestSdIdentity()))) ||
        !makeDir(base) || !makeDir(dir) || !(media=mediaIdentity(volume,true)))
         return fail("Cannot access the selected volume.");
     char *buf=static_cast<char*>(malloc(frestore::PackageBytes));
@@ -358,7 +376,7 @@ const char *Install::begin(unsigned volume,const char *envelope,size_t size,cons
     if(!eraseFile(pending) || !eraseFile(pendingAsset) || !eraseFile(finalCard) || !eraseFile(finalAsset))
         return fail("Cannot prepare the inactive installation slot.");
     auto space=volumeUnlocked(volume);
-    if(!space.mounted || space.free<choice.required[volume])return fail("Not enough free space.");
+    if(!space.mounted || space.readOnly || space.free<choice.required[volume])return fail("Not enough free space.");
     FILE *f=fopen(pending,"wb");
     if(!f || !finish(f,fwrite(envelope,1,size,f)==size))return fail("Cannot stage the signed card.");
     if(assetBytes){
@@ -417,14 +435,21 @@ void Install::cancel() {
 }
 
 // Local developer installs have a separate directory and never replace signed entries.
-const char *fpm::install(unsigned volume,const Program &p,const uint8_t *native){
+const char *fpm::install(unsigned volume,const Program &p,const uint8_t *native,uint64_t expected){
     if(volume>=party::Volumes || (native ? (!volume || !fpm2::valid(native,p.size) ||
        memcmp(native,p.data,256)) : !p.valid()))return "Invalid package";
     auto bytes=native?native:p.data;
+    if(installing.test_and_set())return "Another install is busy";
+    struct Unlock { ~Unlock(){ installing.clear(); } } unlock;
     Disk lock(volume);
     if(!lock.ok)return "Storage unavailable";
     auto space=volumeUnlocked(volume);
-    if(!space.mounted || space.free<uint64_t(p.size)+(volume?0:8192))return "Storage full or offline";
+    if(!space.mounted || space.readOnly || space.free<uint64_t(p.size)+(volume?98304:8192))return "Storage full or offline";
+    const auto id=party::mediaIdentity(volume,false);
+    auto current=[&](){return present(volume) && (volume==party::Sd?freslestSdVerify(id):party::mediaIdentity(volume,false)==id);};
+    // Bind the choice shown in Files to this mount before creating anything.
+    if(!id || !current() || (expected && expected!=(volume==party::Usb?
+        uint64_t(usbStorageInfo().revision):id)))return "Storage changed";
     char dir[70],file[96],temp[96];
     snprintf(dir,sizeof(dir),"%s/FPM",root(volume));
     if(!makeDir(dir))return "Cannot create FPM folder";
@@ -432,9 +457,20 @@ const char *fpm::install(unsigned volume,const Program &p,const uint8_t *native)
     struct stat st{};
     if(!stat(file,&st) || errno!=ENOENT)return "Already installed. Remove first.";
     snprintf(temp,sizeof(temp),"%s/.install.tmp",dir);
-    FILE *f=fopen(temp,"wb");
-    if(!f || !finish(f,fwrite(bytes,1,p.size,f)==p.size)){
-        eraseFile(temp);return "Cannot write package";
+    int fd=open(temp,O_WRONLY|O_CREAT|O_EXCL,0600);
+    if(fd<0)return "Check FPM/.install.tmp and free space";
+    FILE *f=fdopen(fd,"wb");
+    if(!f)close(fd);
+    bool written=f!=nullptr;
+    for(size_t offset=0;written && offset<p.size;){
+        const size_t n=p.size-offset>16384?16384:p.size-offset;
+        written=current() && fwrite(bytes+offset,1,n,f)==n;
+        offset+=n;
+        if(offset<p.size)vTaskDelay(1);
+    }
+    if(!f || !finish(f,written)){
+        if(current())eraseFile(temp);
+        return "Cannot write package";
     }
     auto *check=new(std::nothrow) Program;
     uint8_t *readback=nullptr;
@@ -442,6 +478,8 @@ const char *fpm::install(unsigned volume,const Program &p,const uint8_t *native)
             !memcmp(readback?readback:check->data,bytes,p.size);
     free(readback);
     delete check;
+    if(!current())return "Storage changed";
     if(!ok || rename(temp,file)){eraseFile(temp);return "Installation failed";}
+    ++generation;
     return "Installed. Open Installed Apps.";
 }

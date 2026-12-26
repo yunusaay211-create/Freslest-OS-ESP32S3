@@ -11,6 +11,7 @@ import zipfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'installer'))
 from release_version import OS_VERSION
+from make_update_zip import NAMES, profile_for_image, OS_PROJECT, OS_SLOT_SIZE, checked_image, _manifest
 def image(name,version,limit):
     b=(root/'firmware'/name).read_bytes()
     assert 288 <= len(b) <= limit and b[0] == 0xe9
@@ -29,10 +30,20 @@ def image(name,version,limit):
     return {'size':len(b),'spare':limit-len(b),'sha256':hashlib.sha256(b).hexdigest(),'version':version}
 
 def verify(baseline=None):
+    if not __debug__:raise RuntimeError("Run verification without python -O")
     apps={'OS':image('freslest_os_s3.bin',OS_VERSION,0x1b0000),'Doom':image('freslest_doom_s3.bin','6.11',0xe0000)}
     for name,expected in json.loads((root/'firmware/SHA256.json').read_text()).items():
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected,name
-    with zipfile.ZipFile(root/f'updates/Freslest-Update-{OS_VERSION}.zip') as z:
+    path=root/'firmware'/(OS_PROJECT+'.bin')
+    profile=profile_for_image(path.read_bytes())
+    payload=checked_image(path, OS_PROJECT, OS_SLOT_SIZE, profile)
+    expected=_manifest('os',payload,profile,explicit_display=True)
+    with zipfile.ZipFile(root/'updates'/NAMES[profile]) as z:
+        if (sorted(z.namelist())!=sorted(['freslest-update.json','firmware/'+path.name])
+                or z.read('freslest-update.json')!=expected
+                or (root/'freslest-update.json').read_bytes()!=expected
+                or z.read('firmware/'+path.name)!=payload):
+            raise ValueError('Update does not match the verified OS image or manifest')
         assert z.testzip() is None
         m=json.loads(z.read('freslest-update.json'))
         assert m['format_version']==2 and m['layout']=='freslest-s3-ab-v2' and m['version']==OS_VERSION

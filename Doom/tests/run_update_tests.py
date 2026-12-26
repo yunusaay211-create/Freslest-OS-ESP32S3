@@ -21,6 +21,8 @@ def image():
  data=bytearray(random.Random(537).randbytes(131071))
  data[:256]=bytes(256);struct.pack_into('<I',data,0,0xabcd5432)
  data[16:22]=b'4.0.0\0';data[48:63]=b'freslest_os_s3\0'
+ marker=b'FRESLEST_LCD:ILI9488\0'
+ data[256:256+len(marker)]=marker
  h=bytearray(24);h[0:4]=bytes([0xe9,1,2,0x40]);struct.pack_into('<H',h,12,9);h[23]=1
  b=h+struct.pack('<II',0x3c020020,len(data))+data
  checksum=0xef

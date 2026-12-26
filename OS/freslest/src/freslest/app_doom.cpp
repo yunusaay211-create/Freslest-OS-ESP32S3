@@ -49,15 +49,18 @@ static void exportDoomSaves(int choice) {
   }
   const bool usb=choice==2;
   if (usb) usbStorageBegin();
-  if (usb ? !usbStorageLock() : !freslestSdMounted()) {
+  if (usb ? !usbStorageLock() : !freslestSdAcquire()) {
     doomStatus(usb?"Connect a FAT USB drive and try again.":"Insert the SD card and restart Freslest.",true);
     return;
+  }
+  if(!usb && (freslestSdReadOnly() || !freslestSdVerify(freslestSdIdentity()))){
+    freslestSdRelease();doomStatus("Card identity unavailable. Saves kept.",true);return;
   }
   doomStatus("Exporting saves...");
   gfxPresent();
   char folder[48], status[76];
   const DoomSaveExport result=doomSaveExportFiles(usb?usbStorageRoot():freslestSdRoot(),folder);
-  if (usb) usbStorageUnlock();
+  if (usb) usbStorageUnlock();else freslestSdRelease();
   if (result.copied) {
     const char *relative=strchr(folder+1,'/');
     snprintf(status,sizeof(status),"Exported %u, failed %u: %.32s",result.copied,result.failed,relative?relative+1:folder);

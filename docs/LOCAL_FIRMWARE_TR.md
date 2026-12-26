@@ -1,4 +1,6 @@
-# Freslest OS 1.5.8 · ESP32-S3 için yerel derleme
+# Freslest OS 1.6 · ESP32-S3 için yerel derleme
+
+> [1.6 kaynak değişiklikleri ve doğrulama](1_6_TR.md) · Bu dal için derleme yapılmadı. 1.5.8 indirmeleri eski sürüme aittir.
 
 Freslest OS, ESP32-S3 N16R8 kartını 16 MiB DIO flash ve octal PSRAM ile hedefler. Her üç profili yerel olarak derle. ESP-IDF 5.4.4 ortamını yerel bilgisayarda etkinleştir ve depo kökünde aşağıdaki komutları çalıştır.
 

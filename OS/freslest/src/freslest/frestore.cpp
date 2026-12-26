@@ -211,11 +211,15 @@ void draw(){
 
             char s[88];
             if(!volumes[i].mounted)snprintf(s,sizeof(s),"%s  -  unavailable",party::targetName(i));
+            else if(volumes[i].readOnly || !volumes[i].total)
+                snprintf(s,sizeof(s),"%s  -  %s",party::targetName(i),uiLabel(volumes[i].readOnly?"Read only":"Space unknown"));
             else snprintf(s,sizeof(s),"%s  %llu KiB free%s",party::targetName(i),
                 (unsigned long long)(volumes[i].free/1024),(placement.enabled&(1u<<i))?"":"  - incompatible or full");
-            button(12,65+i*23,w-24,s,(int)i==dest);
+            fmui::row({12,65+int(i)*23,w-24,20},s,(int)i==dest,nullptr,
+                      fmui::RowIcon::None,placement.enabled&(1u<<i));
         }
-        button(12,h-74,80,"Install");button(99,h-74,80,"Cancel");
+        fmui::button({12,h-74,80,20},uiLabel("Install"),dest<0?fmui::State::Disabled:fmui::State::Focused);
+        button(99,h-74,80,"Cancel");
     }else if(view==View::Detail){
         fmui::label({12,44,w-24,15},installedOnly?local.name:choice.name,TH().text,TH().bg);
         fmui::Rect info{12,59,w-24,16};
@@ -288,10 +292,9 @@ unsigned fres3Progress(){return partyLinkBusy()?partyLinkProgress():progress.loa
 void partyRefreshRegistry(){refreshRequested=true;}
 void partyStoreTick(uint32_t now){
     finishJob();
-    if(!frestoreBusy() && !filesBusy() && app!=APP_DOOM)freslestSdPoll(now);
     if(queuedId[0] && job==Job::Idle && !refreshRequested){char id[25];strcpy(id,queuedId);showLocal(id);}
     if(now-mediaAt>=3000 || !initialized){
-        mediaAt=now;bool sd=fres3Volume(party::Sd).mounted;
+        mediaAt=now;bool sd=freslestSdMounted();
         uint64_t id=sd?party::mediaIdentity(party::Sd,false):0;
         auto revision=usbStorageInfo().revision;
         if(sd!=sdOnline || revision!=usbRevision || id!=sdId)refreshRequested=true;
@@ -302,7 +305,8 @@ void partyStoreTick(uint32_t now){
         }
     }
     if(pendingCatalog && !frestoreBusy() && start(Job::Catalog))pendingCatalog=false;
-    if(refreshRequested && !frestoreBusy() && start(Job::Scan))refreshRequested=false;
+    if(refreshRequested && !freslestSdProbing() && !frestoreBusy() && start(Job::Scan))refreshRequested=false;
+    if(!refreshRequested && !frestoreBusy() && !filesBusy() && app!=APP_DOOM)freslestSdPoll(now);
 }
 unsigned frestoreInstalledPage(bool games,unsigned offset,char names[][35],char ids[][25],unsigned capacity){
     unsigned n=0;

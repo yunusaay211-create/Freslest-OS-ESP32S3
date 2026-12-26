@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse,hashlib,json,shutil,tempfile,zipfile
 from check_windows_archive import check_archive
+from make_update_zip import OS_VERSION
 from repack_doom_installer import read_archive
 from make_doom_update_zip import checked_image,make_package,make_doom_package
 
@@ -20,6 +21,8 @@ def assemble(base,profiles,output,packages_dir,source_commit):
             raise ValueError('Installer Doom checksum mismatch: '+profile)
         games[profile]=data
         os_images[profile]=checked_image(profiles/profile/'freslest_os_s3.bin','freslest_os_s3',0x1b0000,profile=profile)
+        if os_images[profile][48:80].split(b'\0',1)[0]!=OS_VERSION.encode('ascii'):
+            raise ValueError('Wrong OS version: '+profile)
         if b'FRESLEST_UPDATE:SELECT_OS_AND_DOOM' not in os_images[profile]:
             raise ValueError('OS lacks independent OS/Doom selection')
     output.parent.mkdir(parents=True,exist_ok=True)

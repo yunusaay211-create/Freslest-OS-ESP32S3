@@ -561,6 +561,10 @@ bool freslest_update_stage_os(const uint8_t *image, size_t size,
   }
   if (!freslest_update_validate_image(image, size, package, error, error_size))
     return false;
+  if (!freslest_os_profile_matches(image, size)) {
+    snprintf(error, error_size, "Wrong OS display profile.");
+    return false;
+  }
   if (!compatible_chip(image)) {
     snprintf(error, error_size, "Firmware needs a different chip revision.");
     return false;
@@ -654,6 +658,11 @@ static bool install(void) {
              "Cannot open update ZIP. Reinsert USB.");
   if (!ok) {
     heap_caps_free(image);
+    return false;
+  }
+  if (!doom && !freslest_os_profile_matches(image, choice->package.image_size)) {
+    heap_caps_free(image);
+    snprintf(error_text, sizeof(error_text), "Wrong OS display profile.");
     return false;
   }
   if (!compatible_chip(image)) {

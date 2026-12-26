@@ -19,6 +19,14 @@ static bool feedbackReported=false,waitingForCard=false;
 static bool volumePending=false;
 static uint32_t healthAt=0,recoveryAfter=0;
 static AudioDiagnostics diagnostics={};
+static bool musicActive=false, musicCountKnown=false;
+static uint16_t musicTrack=0;
+static uint8_t musicState=0xff;
+static uint32_t musicPoll=0, musicRx=0;
+static void musicReset(){
+  musicTrack=0;musicCountKnown=false;musicState=0xff;
+  musicRx=musicPoll=millis();
+}
 static uint8_t rx[10];
 static unsigned rxUsed=0;
 static bool due(uint32_t now,uint32_t target) {return (int32_t)(now-target)>=0;}
@@ -59,10 +67,25 @@ static void receive(uint8_t cmd,uint16_t value) {
     rd=wr=0;priorityUntil=0;ready=diagnostics.ready=false;waitingForCard=true;
     healthAt=millis()+2000;
   }
+  if(musicActive){
+    if(cmd==0x3f || ((cmd==0x3a||cmd==0x3b)&&(value&2)))musicReset();
+    if(cmd==0x3b && (value&2))musicCountKnown=true;
+    if(cmd==SD_FILE_COUNT && value!=0xffff){
+      musicCountKnown=true;
+      if(!value)musicTrack=0;
+    }
+    // A TX packet or ACK does not imply that a track is audible.
+    if(cmd==0x42 && (value&255)<=2 && (value>>8==2 || value<256)){
+      musicState=value&255;if(musicCountKnown)musicRx=millis();
+    }
+    if(cmd==0x4c && value && value!=0xffff)musicTrack=value;
+    if(cmd==0x3d){musicState=0xff;musicPoll=millis();}
+    if(cmd==0x40){musicState=0xfe;musicRx=millis();}
+  }
   diagnostics.replySeen=true;++diagnostics.rxPackets;
   if(cmd==0x3f||cmd==0x3a) {diagnostics.cardKnown=true;diagnostics.cardPresent=(value&2)!=0;}
-  if(cmd==0x3b&&(value&2)) {diagnostics.cardKnown=true;diagnostics.cardPresent=false;}
-  if(cmd==SD_FILE_COUNT) {
+  if(cmd==0x3b&&(value&2)) {diagnostics.cardKnown=true;diagnostics.cardPresent=false;diagnostics.fileCount=0;}
+  if(cmd==SD_FILE_COUNT && value!=0xffff) {
     diagnostics.cardKnown=true;diagnostics.cardPresent=value>0;diagnostics.fileCount=value;
     if(value&&waitingForCard)restore(false);
   }
@@ -106,7 +129,7 @@ void audioInit() {
 }
 static void play(uint16_t track,uint32_t duration,bool important=false) {
   // OS cues occupy their own numbered /MP3 files; never select Doom tracks.
-  if(track<105||track>112)return;
+  if(musicActive||track<105||track>112)return;
   if(!soundEnabled||!initialized||!ready)return;
   uint32_t now=millis();if(!important&&!due(now,priorityUntil))return;
   if(important) {rd=wr=0;enqueue(0x06,volume());}
@@ -151,6 +174,12 @@ void audioUpdate(uint32_t now) {
     Command c=queue[rd];rd=(rd+1)%16;
     send(c.cmd,c.cmd==0x06?volume():c.value);return;
   }
+  if(musicActive){
+    if(due(now,musicPoll)){
+      send(SD_FILE_COUNT,0);enqueue(0x42,0);enqueue(0x4c,0);musicPoll=now+1500;
+    }
+    return;
+  }
   if(diagnostics.replySeen&&due(now,healthAt)&&due(now,priorityUntil)) {
     send(SD_FILE_COUNT,0);enqueue(0x43,0);healthAt=now+5000;
   }
@@ -191,4 +220,34 @@ void audioTest() {
   if(!ready) {testPending=true;Serial.println("DFPLAYER: test queued until SD initialization completes");return;}
   play(105,1250,true);
   enqueue(SD_FILE_COUNT,0);enqueue(0x42,0);
+}
+
+void musicOwn(bool on){
+  if(musicActive==on)return;
+  audioStop();musicActive=on;musicReset();
+}
+MusicInfo musicInfo(){
+  using S=MusicStatus;
+  if(!initialized || !musicActive)return {S::Disabled,0,0};
+  if(waitingForCard)return {S::Empty,0,0};
+  if(uint32_t(millis()-musicRx)>4000)return {S::NoReply,0,0};
+  if(musicCountKnown && !diagnostics.fileCount)return {S::Empty,0,0};
+  if(musicState==0xfe)return {S::Error,0,0};
+  if(!ready || !musicCountKnown || musicState>2)return {S::Connecting,0,0};
+  return {musicState==1?S::Playing:musicState==2?S::Paused:S::Stopped,
+          uint16_t(musicTrack<=diagnostics.fileCount?musicTrack:0),diagnostics.fileCount};
+}
+bool musicCommand(MusicAction action){
+  if(!musicActive || !initialized)return false;
+  if(action==MusicAction::Stop){audioStop();musicPoll=millis();return true;}
+  auto status=musicInfo().status;
+  if(!soundEnabled || status<MusicStatus::Stopped)return false;
+  // Drop queued status queries on a user command, never replay a stale cue.
+  rd=wr=0;
+  if(action==MusicAction::Toggle){
+    if(status==MusicStatus::Stopped)enqueue(0x03,musicTrack&&musicTrack<=diagnostics.fileCount?musicTrack:1);
+    else enqueue(status==MusicStatus::Playing?0x0e:0x0d,0);
+  }else enqueue(action==MusicAction::Previous?0x02:0x01,0);
+  musicState=0xff;musicPoll=millis()+260;
+  return true;
 }

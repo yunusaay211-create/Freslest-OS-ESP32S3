@@ -6,6 +6,15 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+namespace {
+int inspectPath(const char *name,struct stat *st){
+#ifdef ESP_PLATFORM
+  return stat(name,st); // FAT and LittleFS do not implement symlinks.
+#else
+  return lstat(name,st);
+#endif
+}
+}
 void FileBrowser::selectMount(const char *mount) {
   endPreview();
   mount_=mount;path_[0]='/';path_[1]=0;error_[0]=0;count_=offset_=0;truncated_=next_=false;
@@ -15,7 +24,7 @@ bool FileBrowser::fail(const char *text) {
   return false;
 }
 bool FileBrowser::fullPath(const char *name, char *out, size_t size) const {
-  if (name && (!*name || strchr(name, '/') || !strcmp(name, ".") ||
+  if (name && (!*name || strpbrk(name, "/\\") || !strcmp(name, ".") ||
                !strcmp(name, "..")))
     return false;
   int n = snprintf(out, size, "%s%s%s%s", mount_, path_,
@@ -42,12 +51,13 @@ bool FileBrowser::refresh() {
       continue;
     }
     struct stat st{};
-    if (!fullPath(item->d_name, full, sizeof(full)) || stat(full, &st)) {
+    if (!fullPath(item->d_name, full, sizeof(full)) || inspectPath(full, &st)) {
       truncated_ = true;
       continue;
     }
     if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
       continue;
+    if(S_ISREG(st.st_mode) && accept_ && !accept_(item->d_name))continue;
     if(skipped<offset_){++skipped;continue;}
     if(count_==MAX_ENTRIES){next_=truncated_=true;break;}
     Entry &e = entries_[count_++];
@@ -117,7 +127,7 @@ bool FileBrowser::removeEntry(unsigned i) {
   if (!fullPath(e->name, full, sizeof(full)))
     return fail("Invalid path");
   struct stat expected{};
-  if (stat(full,&expected)!=0 || e->directory!=bool(S_ISDIR(expected.st_mode)) ||
+  if (inspectPath(full,&expected)!=0 || (!S_ISREG(expected.st_mode)&&!S_ISDIR(expected.st_mode)) || e->directory!=bool(S_ISDIR(expected.st_mode)) ||
       (!e->directory && e->bytes!=size_t(expected.st_size)) || !termfs::erase(full,expected))
     return fail("Delete failed. Folder must be empty.");
   if(!refresh())return false;

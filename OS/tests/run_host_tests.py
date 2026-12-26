@@ -9,8 +9,12 @@ objects=[]
 for i,file in enumerate(core.rglob('*.c')):
  obj=build/f'{i}.o';run(['gcc','-std=gnu17',*flags,'-c',file,'-o',obj]);objects.append(obj)
 run(['g++','-std=c++17',*flags,'-I'+str(base/'stubs'),'-I'+str(app),app/'nes_core.cpp',app/'nes_audio.cpp',base/'mock_audio.cpp',base/'test_nes_core.cpp',*objects,'-Wl,--wrap=malloc','-Wl,--wrap=free','-lm','-pthread','-o',build/'test_nes_core'])
-rom=next((project/'freslest/data/games/nes').glob('*.nes'))
-run([build/'test_nes_core',rom],cwd=build,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+from nes_fixture import build as make_rom
+rom=make_rom(build/'diagnostic.nes')
+run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-I'+str(app),base/'test_nes_pacing.cpp','-o',build/'test_nes_pacing'])
+run([build/'test_nes_pacing'])
+run([sys.executable,base/'run_storage_inventory.py'])
+run([build/'test_nes_core',rom],cwd=build,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=1'})
 run(['g++','-std=c++17','-g','-fsanitize=address,undefined','-I'+str(app),base/'test_data.cpp','-o',build/'test_data'])
 run([build/'test_data'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 
@@ -18,7 +22,7 @@ run(['g++','-std=c++17','-g','-fsanitize=address,undefined','-I'+str(base/'stubs
 run([build/'test_mp3'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
 
 run(['g++','-std=c++17','-g','-fsanitize=address,undefined','-pthread','-I'+str(base/'stubs'),'-I'+str(core),'-I'+str(app),app/'nes_audio.cpp',base/'mock_audio.cpp',base/'test_nes_audio.cpp','-o',build/'test_nes_audio'])
-run([build/'test_nes_audio'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+run([build/'test_nes_audio'],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=1'})
 
 for name,sources in [('usb_disk',[app/'nes_usb_disk.cpp',base/'test_usb_disk.cpp']),('buttons',[project/'freslest/input.cpp',base/'test_buttons.cpp']),('battery',[base/'test_battery.cpp']),('install_notice',[base/'test_install_notice.cpp']),('input_latched',[base/'test_input_latched.cpp'])]:
  run(['g++','-std=c++17','-DFRESLEST_INPUT_HOST_TEST','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-I'+str(base/'stubs'),'-I'+str(app),*sources,'-o',build/('test_'+name)])

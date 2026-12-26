@@ -36,7 +36,7 @@ void audioUpdate(unsigned){updates++;}void audioStop(){stops++;}void gfxPresent(
 bool usbInputHit(int x,int y,int w,int h){assert(x==30&&w==420&&h==24);if(y!=101+hit*28)return false;hit=-1;return true;}
 struct DoomSaveExport{unsigned copied,failed;};
 bool usbStorageBegin(){return true;}bool usbStorageLock(){return diskReady;}void usbStorageUnlock(){}
-bool freslestSdMounted(){return diskReady;}
+bool freslestSdAcquire(){return diskReady;}bool freslestSdReadOnly(){return false;}void freslestSdRelease(){}unsigned freslestSdIdentity(){return 1;}bool freslestSdVerify(unsigned){return diskReady;}
 const char* usbStorageRoot(){return "/usb";}const char* freslestSdRoot(){return "/sd";}
 bool usbInputSwitchDoomExport(){++usbSwitches;return true;}
 DoomSaveExport doomSaveExportFiles(const char* root,char(&folder)[48]){

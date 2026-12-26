@@ -41,6 +41,24 @@ int main(){
  void(*cues[])()={audioBoot,audioClick,audioDino,audioSnake,audioTetris,audioGame,audioGameOver,audioWin};
  for(unsigned i=0;i<8;++i){advance(2000);cues[i]();advance(300);assert(audioGetDiagnostics().lastTrack==105+i);}
  for(const auto& packet:testPackets)if(packet[3]==0x12){unsigned track=(packet[5]<<8)|packet[6];assert(track>=105&&track<=112);}
+ musicOwn(true);advance(4400);assert(musicInfo().status==MusicStatus::NoReply);
+ assert(!musicCommand(MusicAction::Toggle));
+ reply(0x48,9,true);reply(0x42,0x0200,true);reply(0x4c,3,true);advance(1);
+ assert(musicInfo().status==MusicStatus::Stopped&&musicInfo().track==3&&musicInfo().tracks==9);
+ size=testPackets.size();audioClick();audioGameOver();assert(musicCommand(MusicAction::Toggle));
+ advance(180);assert(testPackets.back()[3]==3&&testPackets.back()[6]==3);
+ assert(musicInfo().status==MusicStatus::Connecting);
+ reply(0x42,0x0201,false);advance(1);assert(musicInfo().status!=MusicStatus::Playing);
+ reply(0x42,0x0201,true);advance(1);assert(musicInfo().status==MusicStatus::Playing);
+ assert(musicCommand(MusicAction::Toggle));advance(180);assert(testPackets.back()[3]==0x0e);
+ reply(0x42,0x0202,true);advance(1);assert(musicInfo().status==MusicStatus::Paused);
+ assert(musicCommand(MusicAction::Toggle));advance(180);assert(testPackets.back()[3]==0x0d);
+ reply(0x42,1,true);advance(1);assert(musicCommand(MusicAction::Next));advance(180);assert(testPackets.back()[3]==1);
+ reply(0x42,1,true);advance(1);assert(musicCommand(MusicAction::Previous));advance(180);assert(testPackets.back()[3]==2);
+ reply(0x3b,2,true);advance(1);assert(musicInfo().status==MusicStatus::Empty&&!musicInfo().track);
+ for(auto i=size;i<testPackets.size();++i)assert(testPackets[i][3]!=0x12);
+ musicOwn(false);advance(180);assert(musicInfo().status==MusicStatus::Disabled&&testPackets.back()[3]==0x16);
+ puts("PASS: Music Player serial replies, stale status, pause, resume, track selection, cue isolation, media removal and exit");
  puts("PASS: OS MP3 packets/checksums, reset/SD/DAC sequence, boot priority, mute, volume, no-feedback playback, UART reply/SD/error parsing and corrupt packet recovery");
  puts("PASS: all eight OS events address only /MP3/0105..0112 with MP3-folder playback; no Doom file or ADVERT selection");
 }

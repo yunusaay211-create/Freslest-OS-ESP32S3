@@ -31,6 +31,7 @@ constexpr Shortcut shortcuts[]={
     {"Manager", APP_MANAGER, fmui::rgb(0x259b90), fmui::Manager},
     {"Settings", APP_SETTINGS, fmui::rgb(0x627a93), fmui::Settings},
     {"Games", APP_GAME_MENU, fmui::rgb(0xc86b44), fmui::Games},
+    {"Video Player", APP_VIDEO, fmui::rgb(0x3566ce), fmui::Video},
     {"Calculator", APP_CALC, fmui::rgb(0x4182a4), fmui::Calculator},
     {"Notepad", APP_NOTE, fmui::rgb(0x8d99a4), fmui::Note},
     {"Terminal", APP_TERMINAL, fmui::rgb(0x536982), fmui::Terminal},
@@ -43,15 +44,27 @@ constexpr Shortcut shortcuts[]={
     {"Wi-Fi Update", APP_NETWORK_UPDATE, fmui::rgb(0x447d9a), fmui::Update},
     {"System Info", APP_SYSINFO, fmui::rgb(0x657a9e), fmui::Info},
     {"Wi-Fi", APP_SET_WIFI, fmui::rgb(0x3f88ad), fmui::Wifi},
+    {"Music Player", APP_MUSIC, fmui::rgb(0x9e5080), fmui::Music},
     {"Power", APP_SYSTEM_ACTION, fmui::rgb(0x5e7690), fmui::Settings},
 };
 constexpr int Count=sizeof(shortcuts)/sizeof(*shortcuts);
+constexpr int slotFor(AppId id){
+    for(int i=0;i<Count;++i)if(shortcuts[i].app==id)return i;
+    return -1;
+}
+constexpr int AppsSlot=slotFor(APP_FRESTORE_APPS);
+static_assert(AppsSlot>=0);
 struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved; AppId headerPage{},footerPage{}; char heading[52]{},leftHint[86]{},rightHint[70]{};};
 Window windows[MaxWindows];
 int count=0,selection=0,taskSelection=-1,dragX=0,dragY=0;
 unsigned installedOffset=0, installedCount=0;
 char installedNames[InstalledPage][35]{}, installedIds[InstalledPage][25]{};
-uint32_t statusAt=0, catalogAt=0;
+uint32_t statusAt=0, catalogAt=0, shellTime=0;
+// A single title underline for the front window, drawn in six bounded steps.
+// The application owns its client immediately, with no delay or extra sprite.
+struct Launch { AppId page=APP_MENU; uint32_t start=0; int step=6; };
+Launch launch;
+void cancelLaunch(){launch={};}
 bool memoryLimit=false;
 bool dirty=true, dragging=false, resizing=false, ready=false, windowLimit=false, statusDirty=true;
 const char *noticeShown=nullptr;
@@ -96,6 +109,7 @@ void restore(Window &w,bool suspend){
     if(w.id[0] && w.page==APP_FRESTORE_APPS)frestoreOpenInstalled(w.id);
 }
 void focus(int i){
+    cancelLaunch();
     taskSelection=-1;
     if(i==count-1){
         if(!active()){
@@ -116,12 +130,17 @@ void focus(int i){
     dirty=true;
 }
 void minimize(){
+    cancelLaunch();
     rememberPage();
-    if(active())windows[count-1].minimized=true;
+    if(active()){
+        windows[count-1].minimized=true;
+        if(app==APP_MUSIC||app==APP_VIDEO)appWindowTransition(APP_MENU,false,false);
+    }
     dragging=resizing=false;
     dirty=true;
 }
 void closeTop(){
+    cancelLaunch();
     taskSelection=-1;
     if(count){gfxReleaseClient(windows[count-1].saved);--count;}
     if(active())restore(windows[count-1],false);else appWindowTransition(APP_MENU,false,false);
@@ -164,6 +183,7 @@ void open(int i){
     snprintf(w.name,sizeof(w.name),"%s",external?installedNames[slot]:shortcuts[i].name);
     snprintf(w.id,sizeof(w.id),"%s",id);++count;
     appWindowTransition(target,suspend,false);if(external)frestoreOpenInstalled(id);
+    launch=fullScreen(app)?Launch{}:Launch{app,shellTime,0};
     dirty=true;
 }
 void updateStatus(uint32_t now){
@@ -207,6 +227,7 @@ bool handleShell(uint32_t now){
         if(click && hit(r)){
             int ly=usbPointer.y-r.y,rx=r.x+r.w-usbPointer.x;
             if(ly<layout.client(r).y-r.y){
+                cancelLaunch();
                 if(rx<=24)closeTop();
                 else if(rx<=48)minimize();
                 else if(layout.vga() && rx<=72){r=r.w==layout.width?layout.window(count-1):Rect{0,layout.status(),layout.width,layout.task()-layout.status()};dirty=true;}
@@ -256,6 +277,13 @@ int desktopWidth(){return layout.width;}
 int desktopHeight(){return layout.height;}
 bool desktopVisible() { return !fpm2::active() && ready && !fullScreen(app) && (app == APP_MENU || count); }
 bool desktopHasWindow() { return ready && active() && app != APP_MENU && !fullScreen(app); }
+bool desktopOpenApp(uint8_t target){
+    if(!desktopHasWindow())return false;
+    int slot=slotFor(AppId(target));
+    if(slot<0)return false;
+    open(slot);
+    return desktopHasWindow() && app==target;
+}
 bool desktopCloseModal() {
     if (!ready || !count) return false;
     closeTop();
@@ -293,14 +321,30 @@ static Rect clientSource(const Window &win){
     }
     return {0,0,w,h};
 }
+// Keep the video and its controls in the same coordinate system after a
+// VGA window resize. Pointer input must ignore the letterbox margins.
+static Rect clientTarget(const Window &win, Rect src){
+    Rect dest=layout.client(win.box);
+    if(app!=APP_VIDEO || src.w<=0 || src.h<=0)return dest;
+    if(dest.w*src.h>dest.h*src.w){
+        const int width=std::max(1,dest.h*src.w/src.h);
+        dest.x+=(dest.w-width)/2;dest.w=width;
+    }else{
+        const int height=std::max(1,dest.w*src.h/src.w);
+        dest.y+=(dest.h-height)/2;dest.h=height;
+    }
+    return dest;
+}
 void desktopUpdate(uint32_t now) {
+    shellTime=now;
+    if(launch.page!=app)cancelLaunch();
     updateStatus(now);
     if (handleShell(now) || !desktopHasWindow()) return;
     const auto &w = windows[count - 1];
     const UsbPointer saved = usbPointer;
-    const Rect r=layout.client(w.box);
-    usbPointer.visible &= hit(r);
     const Rect src=clientSource(w);
+    const Rect r=clientTarget(w,src);
+    usbPointer.visible &= hit(r);
     usbPointer.x=src.x+(usbPointer.x-r.x)*src.w/r.w;
     usbPointer.y=src.y+(usbPointer.y-r.y)*src.h/r.h;
     if (!usbPointer.visible) {
@@ -316,7 +360,7 @@ void desktopUpdate(uint32_t now) {
 }
 
 namespace {
-const Shortcut &windowIcon(const Window &win){return shortcuts[win.shortcut<Count?win.shortcut:12];}
+const Shortcut &windowIcon(const Window &win){return shortcuts[win.shortcut<Count?win.shortcut:AppsSlot];}
 // The sprite stores RGB565 in display byte order. Drawing in place preserves
 // the real wallpaper underneath translucent corner and letter edges.
 uint16_t *scanline(int y){
@@ -413,7 +457,14 @@ void copyClient(const uint16_t *pixels,int stride,Rect src,Rect dest){
 }
 void activeClient(const uint16_t *pixels){
     const Window &win=windows[count-1];
-    copyClient(pixels,tft.width(),clientSource(win),layout.client(win.box));
+    Rect src=clientSource(win),dest=clientTarget(win,src),box=layout.client(win.box);
+    if(dest.w!=box.w || dest.h!=box.h)canvas.fillRect(box.x,box.y,box.w,box.h,0);
+    copyClient(pixels,tft.width(),src,dest);
+}
+void titleLine(Rect r,int step){
+    int y=r.y+layout.title()-2;
+    uint16_t line=darkMode?Accent:fmui::rgb(0x006a83);
+    canvas.fillRect(r.x+3,y,(r.w-6)*(7-(6-step)*(6-step)/6)/7,2,line);
 }
 void controls(const Window &win,bool focused){
     Rect r=win.box;int h=layout.title(),right=r.x+r.w,cy=r.y+h/2;
@@ -422,6 +473,7 @@ void controls(const Window &win,bool focused){
     uint16_t ink=darkMode?White:Dark;
     if(layout.vga())canvas.fillRoundRect(r.x+3,r.y+4,r.w,r.h,7,Dark);
     canvas.fillRoundRect(r.x,r.y,r.w,r.h,6,panel);
+    if(focused)titleLine(r,launch.step);
     drawIcon(r.x+4,r.y+2,h-4,windowIcon(win));
     int start=r.x+h+6,end=right-(layout.vga()?73:49);
     caption({start,r.y,end-start,h},win.heading[0] && win.headerPage==(focused?app:win.page)?win.heading:(win.shortcut<Count?uiLabel(win.name):win.name),ink,panel);
@@ -433,7 +485,7 @@ void controls(const Window &win,bool focused){
 void taskbar(){
     int w=layout.width,y=layout.task(),h=layout.height-y;
     canvas.fillRect(0,y,w,h,Dark);canvas.fillRect(0,y,w,1,fmui::rgb(0x384958));
-    drawIcon(8,y+(h-18)/2,18,shortcuts[12]);
+    drawIcon(8,y+(h-18)/2,18,shortcuts[AppsSlot]);
     for(int i=0;i<count;++i){
         int tw=layout.taskWidth(),x=36+i*tw;
         bool front=i==count-1 && active();
@@ -461,6 +513,15 @@ void drawNotice(const char *notice){
     caption({6,y,layout.width-12,18},notice?notice:uiLabel(memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first."));
 }
 }
+bool desktopAnimate(fl_damage_t *screen){
+    if(launch.step>=6 || launch.page!=app || !desktopHasWindow() || dragging || resizing)return false;
+    int next=int(std::min<uint32_t>(6,(shellTime-launch.start)/24));
+    if(next<=launch.step)return false;
+    Rect r=windows[count-1].box;
+    titleLine(r,launch.step=next);
+    if(screen)fl_damage_add(screen,r.x+3,r.y+layout.title()-2,r.w-6,2);
+    return true;
+}
 bool desktopPatch(const uint16_t *pixels,const fl_damage_t &damage,fl_damage_t &screen){
     if(dirty || !layout.vga() || installNoticeText()!=noticeShown || noticeShown || windowLimit || memoryLimit)return false;
     // Status-only changes also happen when every window is minimized.
@@ -477,11 +538,12 @@ bool desktopPatch(const uint16_t *pixels,const fl_damage_t &damage,fl_damage_t &
     else for(unsigned i=0;i<damage.count;++i){
         auto d=damage.rect[i];
         int top=std::max<int>(d.top,src.y),end=std::min<int>(d.bottom,src.y+src.h);
-        if(top>=end)continue;
-        if(d.left==0 && d.right==r.w)
-            canvas.pushImage(r.x,r.y+top-src.y,r.w,end-top,pixels+top*r.w);
-        else for(int y=top;y<end;++y)canvas.pushImage(r.x+d.left,r.y+y-src.y,d.right-d.left,1,pixels+y*r.w+d.left);
-        fl_damage_add(&screen,r.x+d.left,r.y+top-src.y,d.right-d.left,end-top);
+        int left=std::max<int>(d.left,0), right=std::min<int>(d.right,src.w);
+        if(top>=end || left>=right)continue;
+        if(left==0 && right==src.w)
+            canvas.pushImage(r.x,r.y+top-src.y,src.w,end-top,pixels+top*src.w);
+        else for(int y=top;y<end;++y)canvas.pushImage(r.x+left,r.y+y-src.y,right-left,1,pixels+y*src.w+left);
+        fl_damage_add(&screen,r.x+left,r.y+top-src.y,right-left,end-top);
     }
     return true;
 }
@@ -500,7 +562,7 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
         for(int n=0;n<cap && base+n<itemCount();++n){
             int i=base+n,ext=i-Count-int(installedOffset);
             if(i>=Count && (ext<0 || ext>=int(installedCount)))continue;
-            const auto &item=i<Count?shortcuts[i]:shortcuts[12];
+            const auto &item=i<Count?shortcuts[i]:shortcuts[AppsSlot];
             const char *name=i<Count?uiLabel(item.name):installedNames[ext];
             Rect r=layout.icon(n);
             int size=std::min(layout.vga()?46:layout.width==320?31:42,r.h-18);

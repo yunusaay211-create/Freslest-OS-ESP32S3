@@ -59,10 +59,10 @@ bool rtcSetLocal(int,int,int,int,int,int){return saveClock;}void rtcSyncRequest(
 appsource=(a/'apps.cpp').read_text();entry=appsource[appsource.index('void enterApp(AppId next)'):]
 expr=entry[entry.index('gfxSetCompactUi(')+len('gfxSetCompactUi('):entry.index(');',entry.index('gfxSetCompactUi('))]
 h=(a/'apps.h').read_text();enum=h[h.index('enum AppId'):h.index('};')+2]
-pre+=enum+'\nstatic bool nativeApp(AppId next){return '+expr+';}\n#include "ui_canvas.h"\n'
+pre+=enum+'\nstatic bool nesFullscreen=false;static bool nativeApp(AppId next){return '+expr+';}\n#include "ui_canvas.h"\n'
 cases={}
 s=(a/'app_calc.cpp').read_text();cases['calc']=(s[s.index('namespace {'):],r'''
-int main(){assert(fmui::prepareAtlas());assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)&&nativeApp(APP_PAINT)&&nativeApp(APP_CAMERA)&&nativeApp(APP_FILES)&&nativeApp(APP_BROWSER));for(int w:{320,480}){
+int main(){assert(fmui::prepareAtlas());assert(nativeApp(APP_CALC)&&nativeApp(APP_NOTE)&&nativeApp(APP_CLOCK)&&nativeApp(APP_PAINT)&&nativeApp(APP_CAMERA)&&nativeApp(APP_FILES)&&nativeApp(APP_BROWSER)&&nativeApp(APP_VIDEO)&&nativeApp(APP_MUSIC));for(int w:{320,480}){
  tft.full=true;tft.w=w;calcEnter();input(0);input(12);input(15);input(13);input(19);assert(!strcmp(number,"3"));
  input(3);input(16);input(19);assert(!strcmp(error,"Cannot divide by zero"));input(0);input(17);input(13);assert(!strcmp(number,"0.2"));
  selected=0;bRight.edge=true;calcLoop(0);edges();assert(selected==1);

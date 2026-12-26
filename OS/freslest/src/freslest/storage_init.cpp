@@ -13,12 +13,22 @@ unsigned sdUsers = 0;
 bool probing = false, busReady = false, driverMounted = false;
 uint32_t lastProbe = 0;
 
+// A sector fingerprint can detect some media changes but is not a CID.
+// Keep that fallback strictly read-only, including terminal and store writes.
+constexpr uint64_t uncertain = uint64_t(1)<<63;
+uint64_t fingerprint(const uint8_t *data,unsigned n) {
+  uint64_t id=14695981039346656037ULL;
+  for(unsigned i=0;i<n;i++)id=(id^data[i])*1099511628211ULL;
+  id &= ~uncertain;
+  return id?id:1;
+}
 uint64_t physicalIdentity() {
   uint8_t cid[16];
-  if (!SD.readCID(cid)) return 0;
-  uint64_t id = 14695981039346656037ULL;
-  for (uint8_t byte : cid) id = (id ^ byte) * 1099511628211ULL;
-  return id ? id : 1;
+  return SD.readCID(cid)?fingerprint(cid,sizeof(cid)):0;
+}
+uint64_t readOnlyIdentity(){
+  uint8_t sector[512];
+  return SD.readRAW(sector,0)?(uncertain|fingerprint(sector,sizeof(sector))):0;
 }
 uint64_t mountCard() {
   driverMounted = SD.begin(PIN_SD_CS, SPI, 4000000, sdRoot, 6, false, true);
@@ -27,12 +37,15 @@ uint64_t mountCard() {
     if (uint64_t id=physicalIdentity()) return id;
     delay(20);
   }
-  return 0;
+  return readOnlyIdentity();
 }
 void probe(void *) {
   uint64_t oldId = freslestSdIdentity(), newId = 0;
   if (oldId) {
-    if (physicalIdentity() == oldId) newId = oldId;
+    uint64_t id=physicalIdentity();
+    if (id==oldId) newId=oldId;
+    else if(!id && (oldId&uncertain) && readOnlyIdentity()==oldId)newId=oldId;
+    // A change (including a recovered CID) requires a fresh mount.
   } else {
     // No leases can be granted while absent. Remount only after all file
     // handles from the previous medium have closed.
@@ -103,6 +116,13 @@ uint64_t freslestSdIdentity() {
   return id;
 }
 bool freslestSdMounted() { return freslestSdIdentity() != 0; }
+bool freslestSdReadOnly(){return (freslestSdIdentity()&uncertain)!=0;}
+bool freslestSdProbing(){
+  portENTER_CRITICAL(&sdGate);
+  bool running=probing;
+  portEXIT_CRITICAL(&sdGate);
+  return running;
+}
 bool freslestSdAcquire() {
   portENTER_CRITICAL(&sdGate);
   bool ok = sdIdentity != 0 && !probing;
@@ -112,14 +132,14 @@ bool freslestSdAcquire() {
 }
 void freslestSdRelease() {
   portENTER_CRITICAL(&sdGate);
-  --sdUsers;
+  if(sdUsers)--sdUsers;
   portEXIT_CRITICAL(&sdGate);
 }
 bool freslestSdVerify(uint64_t expected) {
-  return expected && expected == freslestSdIdentity() && expected == physicalIdentity();
+  return expected && expected == freslestSdIdentity() && expected == ((expected&uncertain)?readOnlyIdentity():physicalIdentity());
 }
 void freslestSdPoll(uint32_t now) {
-  if (!busReady || now - lastProbe < (freslestSdMounted() ? 3000u : 3000u)) return;
+  if (!busReady || now - lastProbe < 3000u) return;
   portENTER_CRITICAL(&sdGate);
   bool start = !probing && !sdUsers;
   if (start) probing = true;

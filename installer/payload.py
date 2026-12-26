@@ -21,8 +21,17 @@ VGA_TAGS = (REQUIRED_PROFILE_TAGS['vga'][1], b'FRESLEST_VIDEO:VGA252_25200000')
 def firmware_matches_profile(data, profile):
     """Verify an app's profile markers; shared by packaging and installation."""
     required = REQUIRED_PROFILE_TAGS[profile]
-    return (all(tag in data for tag in required)
-            and all(tag not in data for tag in VGA_TAGS if tag not in required))
+    # Reject multiple panel tags and partial/obsolete VGA presets.
+    for prefix in (b'FRESLEST_LCD:', b'FRESLEST_VIDEO:VGA'):
+        expected = next((tag for tag in required if tag.startswith(prefix)), None)
+        pos = data.find(prefix)
+        if (pos >= 0) != (expected is not None):
+            return False
+        while pos >= 0:
+            if not data.startswith(expected + b'\0', pos):
+                return False
+            pos = data.find(prefix, pos + len(prefix))
+    return True
 
 ITEMS = [
     (0x000000, 'bootloader.bin',0x8000),
@@ -34,7 +43,13 @@ ITEMS = [
     (0xDB0000, 'littlefs.bin',0x50000),
 ]
 
-def validated_payload(firmware_root, language='tr', display='ili9488', expected_version=None):
+# The standalone Windows build can use a separately owned, matching flash image.
+# Never substitute DOOM.WAD here. The flash image uses the project's packed layout.
+WAD_SHA256 = '1fa18da619b869402c3079e6116c26adb35a21e5a389d80cda6f664015bf5ab2'
+
+
+def validated_payload(firmware_root, language='tr', display='ili9488', expected_version=None,
+                      *, external_assets=False, wad=None):
     if display not in DISPLAY_MODELS:
         raise ValueError('Unknown display model: ' + str(display))
     directory=Path(firmware_root)/display
@@ -46,8 +61,19 @@ def validated_payload(firmware_root, language='tr', display='ili9488', expected_
     manifest=json.loads((directory/'SHA256.json').read_text(encoding='utf-8'))
     result=[]
     for address,name,limit in ITEMS:
-        path=directory/name;data=path.read_bytes();digest=hashlib.sha256(data).hexdigest()
-        if not data or len(data)>limit or digest!=manifest.get('firmware/'+name):
+        path = directory / name
+        expected = manifest.get('firmware/' + name)
+        if external_assets and name == 'doom_flash.wad':
+            if expected is not None or path.exists() or not expected_version:
+                raise RuntimeError('Conflicting WAD deployment modes')
+            if wad is None:
+                continue
+            path, expected = Path(wad), WAD_SHA256
+        if not path.is_file() or not 0 < path.stat().st_size <= limit:
+            raise RuntimeError(translate('invalid_file',language,name=name))
+        data=path.read_bytes()
+        digest=hashlib.sha256(data).hexdigest()
+        if not data or len(data)>limit or digest!=expected:
             raise RuntimeError(translate('invalid_file',language,name=name))
         if name in ('freslest_os_s3.bin','freslest_doom_s3.bin'):
             matches = (not any(tag in data for tag in VGA_TAGS) if legacy
