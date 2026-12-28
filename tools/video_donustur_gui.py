@@ -28,7 +28,7 @@ class ConverterWindow:
         self.busy = False
         self.closing = False
 
-        root.title("Freslest 1.6.1 · Video dönüştürücü")
+        root.title("Freslest 1.6.2 · Video dönüştürücü")
         root.geometry("760x480")
         root.minsize(610, 460)
         root.protocol("WM_DELETE_WINDOW", self.close)

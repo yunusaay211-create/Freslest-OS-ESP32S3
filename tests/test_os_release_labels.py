@@ -19,7 +19,7 @@ class ReleaseLabelTests(unittest.TestCase):
     def test_current_documentation(self):
         for name in ('README.md', 'README_TR.md', 'docs/FMUI_FRES3PARTY_1_5_TR.md',
                      'docs/INSTALLER_GPIO_TR.md', 'docs/LOCAL_FIRMWARE_TR.md',
-                     'docs/MANAGER_COREBOOST_TR.md', 'docs/1_6_1_TR.md'):
+                     'docs/MANAGER_COREBOOST_TR.md', 'docs/1_6_2_TR.md'):
             text = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(path=name):
                 self.assertIn('Freslest OS ' + OS_VERSION, text.splitlines()[0])
