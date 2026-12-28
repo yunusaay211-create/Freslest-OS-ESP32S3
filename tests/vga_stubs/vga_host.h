@@ -27,7 +27,15 @@ static inline int nvs_set_u32(int h,const char *k,uint32_t id){(void)h;if(!strcm
 #define pdMS_TO_TICKS(x) (x)
 typedef struct {uint64_t pin_bit_mask;int mode,pull_up_en;} gpio_config_t;
 typedef void* esp_lcd_panel_handle_t;
-static inline int esp_lcd_rgb_panel_set_pclk(void *p,uint32_t hz){assert(p);requested_hz=hz;return 0;}
+// ESP-IDF v5.4.4 accepts a request now, then applies the last one after
+// on_vsync. The model tracks requested targets, not PLL rounding or time.
+static unsigned host_clock_requests,host_clock_hz;
+static bool host_clock_pending,host_clock_failure;
+static inline int esp_lcd_rgb_panel_set_pclk(void *p,uint32_t hz){
+ assert(p);host_clock_requests++;
+ if(host_clock_failure)return ESP_FAIL;
+ requested_hz=hz;host_clock_pending=true;return ESP_OK;
+}
 typedef struct {int dummy;} esp_lcd_rgb_panel_event_data_t;
 typedef struct {bool (*on_vsync)(esp_lcd_panel_handle_t,const esp_lcd_rgb_panel_event_data_t*,void*);bool (*on_frame_buf_complete)(esp_lcd_panel_handle_t,const esp_lcd_rgb_panel_event_data_t*,void*);} esp_lcd_rgb_panel_event_callbacks_t;
 typedef struct {int clk_src,data_width,bits_per_pixel,num_fbs;size_t bounce_buffer_size_px,dma_burst_size;int hsync_gpio_num,vsync_gpio_num,pclk_gpio_num,de_gpio_num,disp_gpio_num;int data_gpio_nums[16];struct {int pclk_hz,h_res,v_res,hsync_pulse_width,hsync_back_porch,hsync_front_porch,vsync_pulse_width,vsync_back_porch,vsync_front_porch;struct {int hsync_idle_low,vsync_idle_low;}flags;}timings;struct {int fb_in_psram;}flags;} esp_lcd_rgb_panel_config_t;
@@ -73,11 +81,15 @@ static void nvs_close(nvs_handle_t h){(void)h;}
 static int gpio_config(const gpio_config_t*c){pins|=c->pin_bit_mask;return 0;}
 static int gpio_get_level(int p){assert(p==16||p==7);return p==16?back:right;}
 static int gpio_set_level(int p,int v){assert(((p==41||p==8)&&v==0)||(p==10&&v==1));if(!v)low_pins|=1ULL<<p;return 0;}
-static void host_frame(void){
+static void host_complete(void){
  host_active=host_selected;memcpy(host_snapshot,host_active,sizeof(host_snapshot));
  if(callbacks.on_frame_buf_complete)callbacks.on_frame_buf_complete((void*)1,NULL,NULL);
- if(callbacks.on_vsync)callbacks.on_vsync((void*)1,NULL,NULL);
 }
+static void host_vsync(void){
+ if(callbacks.on_vsync)callbacks.on_vsync((void*)1,NULL,NULL);
+ if(host_clock_pending){host_clock_hz=requested_hz;host_clock_pending=false;}
+}
+static void host_frame(void){host_complete();host_vsync();}
 static void vTaskDelay(int ms){now_us+=ms*1000;if(host_events&&panels&&callbacks.on_vsync)host_frame();}
 static int64_t esp_timer_get_time(void){return now_us;}
 static void host_log(const char*t,const char*f,...){assert(t&&f);}
@@ -87,6 +99,7 @@ static int esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t*c,esp_lcd_pane
  creates++;saved_config=*c;
  if(driver_failure==1)return -1;
  if(low_memory&&c->bounce_buffer_size_px>640*20)return ESP_ERR_NO_MEM;
+ host_clock_hz=c->timings.pclk_hz;host_clock_pending=false;
  *p=(void*)1;panels++;stage=1;return 0;
 }
 static int esp_lcd_rgb_panel_get_frame_buffer(esp_lcd_panel_handle_t p,int n,void**a,void**b){assert(p&&n==2&&stage==1);if(driver_failure==2)return -1;*a=host_fb;*b=host_back;stage=2;return 0;}

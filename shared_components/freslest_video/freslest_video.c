@@ -40,7 +40,7 @@ static freslest_vga_wiring_t wiring;
 static bool boot_read,started,first_frame_ready;
 static esp_lcd_panel_handle_t panel;
 static uint8_t *fb[2];
-static unsigned front;
+static unsigned front,bounce_lines;
 static bool pending;
 static uint32_t queued_event;
 static int64_t queued_us;
@@ -51,7 +51,8 @@ static uint32_t tune=VGA_DEFAULT,saved_tune=VGA_DEFAULT;
 uint32_t freslest_vga_settings(void){return saved_tune;}
 bool freslest_vga_apply(uint32_t value,bool save){
  if(!vga_tune_valid(value) || !started || output!=FRESLEST_DISPLAY_VGA)return false;
- if(vga_clock(tune)!=vga_clock(value) && esp_lcd_rgb_panel_set_pclk(panel,vga_clock(value))!=ESP_OK)return false;
+ const bool clock_changed=vga_clock(tune)!=vga_clock(value);
+ if(clock_changed && esp_lcd_rgb_panel_set_pclk(panel,vga_clock(value))!=ESP_OK)return false;
  if(save){
   nvs_handle_t n;
   esp_err_t err=nvs_open("fl_video",NVS_READWRITE,&n);
@@ -61,7 +62,9 @@ bool freslest_vga_apply(uint32_t value,bool save){
    nvs_close(n);
   }
   if(err!=ESP_OK){
-   esp_lcd_rgb_panel_set_pclk(panel,vga_clock(tune));return false;
+   // A failed color-only save must not enqueue a clock change at VSYNC.
+   if(clock_changed)esp_lcd_rgb_panel_set_pclk(panel,vga_clock(tune));
+   return false;
   }
   saved_tune=value;
  }
@@ -175,6 +178,7 @@ bool freslest_video_begin(void){
   err=esp_lcd_new_rgb_panel(&c,&panel);
  }
  if(err!=ESP_OK)goto fail;
+ bounce_lines=c.bounce_buffer_size_px/VGA_WIDTH;
  if(esp_lcd_rgb_panel_get_frame_buffer(panel,2,(void**)&fb[0],(void**)&fb[1])!=ESP_OK||!fb[0]||!fb[1])goto fail;
  memset(fb[0],0,VGA_WIDTH*VGA_HEIGHT);memset(fb[1],0,VGA_WIDTH*VGA_HEIGHT);front=0;pending=false;
  if(esp_lcd_rgb_panel_register_event_callbacks(panel,&callbacks,NULL)!=ESP_OK)goto fail;
@@ -296,11 +300,18 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
  if(target&&vga_convert_doom(target,indices,cursor,x,y,fit_percent))publish_frame(target);
 }
 void freslest_video_diagnostics(void){
- ESP_LOGW("video","output=%s RGB332 640x480 started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
+ // Explicit diagnostics must remain available with the OS error-only log level.
+ printf("output=%s RGB332 640x480 started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d rows=%u at_us=%lu\n",
  output==FRESLEST_DISPLAY_LCD?"LCD":"VGA",started,(unsigned long)vsyncs,(unsigned long)presentations,
- (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS));
+ (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS),
+ bounce_lines,(unsigned long)(uint32_t)esp_timer_get_time());
 #ifdef ESP_PLATFORM
  if(started){
+  // Take one read-only snapshot. A requested PCLK may still await VSYNC.
+  const lcd_cam_lcd_clock_reg_t clk={.val=LCD_CAM.lcd_clock.val};
+  printf("VGA CLOCK: target_hz=%u N=%u B=%u A=%u MO=%u\n",vga_clock(tune),
+    (unsigned)clk.lcd_clkm_div_num,(unsigned)clk.lcd_clkm_div_b,(unsigned)clk.lcd_clkm_div_a,
+    clk.lcd_clk_equ_sysclk?1u:1u+clk.lcd_clkcnt_n);
   const int8_t *pins=&fl_board()->gpio[FP_D0];
   uint64_t mask=(1ULL<<FL_PIN(HS))|(1ULL<<FL_PIN(VS));
   for(unsigned bit=0;bit<8;++bit){

@@ -12,7 +12,9 @@ static bool one_blue;
 static uint8_t last_rgb[768];
 static bool palette_ready;
 void doom_rgb332_tune(uint32_t value,bool single_rg,bool single_blue){
- tune=vga_tune_valid(value)?value:VGA_DEFAULT;
+ // Validate the complete setting, then keep only mode and RGB gains.
+ // Bits 16..17 select PCLK and must never change palette quantization.
+ tune=vga_tune_valid(value)?(value & 0xffffu):VGA_DEFAULT;
  mode=tune&15;
  if(!mode)mode=single_rg?3:1;
  one_blue=single_blue && !(tune&15);

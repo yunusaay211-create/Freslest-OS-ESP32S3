@@ -20,7 +20,7 @@ static unsigned fit=90,fitSaves;
 static unsigned rawTests,invalidations;
 static uint32_t stored=0xaaa0,preview=0xaaa0;
 uint32_t freslest_vga_settings(){return stored;}
-bool freslest_vga_apply(uint32_t v,bool commit){if(commit)stored=v;preview=v;return true;}
+bool freslest_vga_apply(uint32_t v,bool commit){if(commit&&!saveOk)return false;if(commit)stored=v;preview=v;return true;}
 
 bool freslest_video_color_test(){++rawTests;return true;}
 void gfxInvalidate(){++invalidations;}
@@ -73,7 +73,30 @@ int main(){assert(fmui::prepareAtlas());
  bRight.edge=true;setDisplayLoop(0);edges();ok();assert(testing && preview==0x1aaa1);
  ok();assert(!testing && !tuning && stored==0x1aaa1);
  choose(5);ok();bRight.edge=true;setDisplayLoop(0);edges();ok();setDisplayExit();assert(preview==stored);
- puts("PASS: both LCD models listed; unavailable profile never falsely applied; LCD/VGA/Viewer switching, native/legacy bounds, TV size, NVS failure and restart");
+ const unsigned target[]={25175000,24000000,25000000,26000000};
+ for(unsigned slot=0;slot<4;slot++){
+  uint32_t saved=0x9cb1u|(slot<<16);
+  stored=preview=saved;
+  setDisplayEnter();choose(5);ok();
+  for(int i=0;i<4;i++){bDown.edge=true;setDisplayLoop(0);edges();}
+  assert(tuneRow==4 && draft==saved && vga_clock(draft)==target[slot]);
+  for(int step=1;step<=4;step++){
+   bRight.edge=true;setDisplayLoop(0);edges();
+   assert(vga_clock(draft)==target[(slot+step)%4] && (draft&0xffff)==0x9cb1u);
+  }
+  bLeft.edge=true;setDisplayLoop(0);edges();
+  assert(vga_clock(draft)==target[(slot+3)%4]);
+  // Preview across millis() wrap, then expire with OK on the boundary.
+  const uint32_t start=0xfffff000u;
+  bOk.edge=true;setDisplayLoop(start);edges();
+  setDisplayLoop(start+11999u);assert(testing && preview==draft && stored==saved);
+  bOk.edge=true;setDisplayLoop(start+12000u);edges();
+  assert(!testing && preview==saved && stored==saved);
+  ok();saveOk=false;ok();
+  assert(!testing && tuneError && stored==saved && preview==saved);
+  saveOk=true;ok();setDisplayExit();assert(!testing && preview==saved);
+ }
+ puts("PASS: four clock options, timeout, failed save, cancel, both LCD models listed; unavailable profile never falsely applied; LCD/VGA/Viewer switching, native/legacy bounds, TV size, NVS failure and restart");
 }
 '''
 if os.environ.get('FRESLEST_TEST_NATIVE_UI'):pre='#define FRESLEST_LCD_MODEL 9341\n'+pre.replace('int w=480;','int w=320;')

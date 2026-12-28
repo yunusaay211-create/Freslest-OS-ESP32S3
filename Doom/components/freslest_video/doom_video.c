@@ -41,7 +41,7 @@ static freslest_vga_wiring_t wiring;
 static bool boot_read,started,first_frame_ready;
 static esp_lcd_panel_handle_t panel;
 static uint16_t *fb[2];
-static unsigned front;
+static unsigned front,bounce_lines;
 static bool pending;
 static uint32_t queued_event;
 static volatile uint32_t frame_events,last_frame_us;
@@ -108,6 +108,7 @@ bool freslest_video_begin(void){
  c.timings.flags.hsync_idle_low=0;c.timings.flags.vsync_idle_low=0;c.flags.fb_in_psram=1;
  esp_lcd_rgb_panel_event_callbacks_t callbacks={.on_vsync=on_vsync,.on_frame_buf_complete=on_frame};
  if(esp_lcd_new_rgb_panel(&c,&panel)!=ESP_OK)goto fail;
+ bounce_lines=c.bounce_buffer_size_px/VGA_WIDTH;
  if(esp_lcd_rgb_panel_get_frame_buffer(panel,2,(void**)&fb[0],(void**)&fb[1])!=ESP_OK||!fb[0]||!fb[1])goto fail;
  memset(fb[0],0,VGA_WIDTH*VGA_HEIGHT*sizeof(*fb[0]));memset(fb[1],0,VGA_WIDTH*VGA_HEIGHT*sizeof(*fb[1]));front=0;pending=false;
  if(esp_lcd_rgb_panel_register_event_callbacks(panel,&callbacks,NULL)!=ESP_OK)goto fail;
@@ -204,11 +205,18 @@ void freslest_video_doom(const uint8_t *indices,bool cursor,int x,int y){
  (void)doom_vga_try_present(indices,cursor,x,y);
 }
 void freslest_video_diagnostics(void){
- ESP_LOGW("video","output=%s RGB332 640x480 started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d",
+ // Explicit diagnostics must remain available with the OS error-only log level.
+ printf("output=%s RGB332 640x480 started=%u syncs=%lu images=%lu sync-age=%lu us healthy=%u dropped=%lu frames=%lu fit=%u%% wiring=%d H=%d V=%d rows=%u at_us=%lu\n",
  output==FRESLEST_DISPLAY_LCD?"LCD":"VGA",started,(unsigned long)vsyncs,(unsigned long)presentations,
- (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS));
+ (unsigned long)((uint32_t)esp_timer_get_time()-last_vsync_us),freslest_video_healthy(),(unsigned long)dropped,(unsigned long)frame_events,fit_percent,(int)wiring,FL_PIN(HS),FL_PIN(VS),
+ bounce_lines,(unsigned long)(uint32_t)esp_timer_get_time());
 #ifdef ESP_PLATFORM
  if(started){
+  // Take one read-only snapshot. A requested PCLK may still await VSYNC.
+  const lcd_cam_lcd_clock_reg_t clk={.val=LCD_CAM.lcd_clock.val};
+  printf("VGA CLOCK: target_hz=%u N=%u B=%u A=%u MO=%u\n",vga_clock(tune),
+    (unsigned)clk.lcd_clkm_div_num,(unsigned)clk.lcd_clkm_div_b,(unsigned)clk.lcd_clkm_div_a,
+    clk.lcd_clk_equ_sysclk?1u:1u+clk.lcd_clkcnt_n);
   const int8_t *pins=&fl_board()->gpio[FP_D0];
   uint64_t mask=(1ULL<<FL_PIN(HS))|(1ULL<<FL_PIN(VS));
   for(unsigned bit=0;bit<8;++bit){
