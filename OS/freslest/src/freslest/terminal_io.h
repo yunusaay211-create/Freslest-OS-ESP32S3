@@ -4,6 +4,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <utime.h>
+#include <memory>
+#include <new>
 namespace termfs {
 enum Operation{List,Change,Read,Make,Touch,Copy,Move,Delete};
 struct Request{
@@ -23,8 +25,13 @@ template<class IO>int execute(Request &r,IO &io){
         return 0;
     }
     char a[Path+32],b[Path+32];
-    snprintf(a,sizeof(a),"%s%s",io.root(v),r.from+strlen(alias(v)));
-    if(dest>=0)snprintf(b,sizeof(b),"%s%s",io.root(dest),r.to+strlen(alias(dest)));
+    auto build=[&](int i,const char *path,char *out){
+        int n=snprintf(out,sizeof(a),"%s%s",io.root(i),path+strlen(alias(i)));
+        return n>0 && size_t(n)<sizeof(a);
+    };
+    if(!build(v,r.from,a)||(dest>=0&&!build(dest,r.to,b)))return ENAMETOOLONG;
+    if((r.op==Make||r.op==Touch||r.op==Delete||r.op==Move)&&!io.writable(v))return EROFS;
+    if((r.op==Copy||r.op==Move)&&dest>=0&&!io.writable(dest))return EROFS;
     if((r.op==Make||r.op==Touch||r.op==Delete||r.op==Move)&&!writable(r.from))return EACCES;
     if((r.op==Copy||r.op==Move)&&(dest<0||!writable(r.to)))return EACCES;
     if(r.op==Make)return mkdir(a,0700)?errno:0;
@@ -60,27 +67,56 @@ template<class IO>int execute(Request &r,IO &io){
     if(!unused())return errno;
     if(r.op==Move&&v==dest)return rename(a,b)?errno:0;
     if(!S_ISREG(st.st_mode))return EISDIR;
+    if(st.st_size<0)return EFBIG;
+    char tmp[Path+64];
+    int length=snprintf(tmp,sizeof(tmp),"%.*s/.fmui-copy-%08x",int(strrchr(b,'/')-b),b,io.nonce());
+    if(length<0||size_t(length)>=sizeof(tmp)||strlen(tmp+strlen(io.root(dest)))>255)return ENAMETOOLONG;
+    if(uint64_t(st.st_size)>io.freeBytes(dest))return ENOSPC;
+    // One allocation per operation. Keep the two data blocks off the task stack.
+    constexpr size_t block=8192;
+    std::unique_ptr<char[]> data(new(std::nothrow) char[block*2]);
+    if(!data)return ENOMEM;
     int in=open(a,O_RDONLY);if(in<0)return errno;
-    char tmp[Path+64];snprintf(tmp,sizeof(tmp),"%.*s/.fmui-copy-%08x",int(strrchr(b,'/')-b),b,io.nonce());
     int out=open(tmp,O_WRONLY|O_CREAT|O_EXCL,0600);
     if(out<0){error=errno;close(in);return error;}
-    char data[1024];off_t total=0;
-    while(!(error=check())){
-        ssize_t n=read(in,data,sizeof(data));if(n<=0){if(n<0)error=errno;break;}
-        for(ssize_t k=0;k<n;){ssize_t done=write(out,data+k,n-k);if(done<=0){error=errno?errno:EIO;break;}k+=done;}
-        if(error)break;
-        total+=n;
+    // Pass 1 copies. Pass 2 compares actual bytes read back after fsync and
+    // close. This also handles same-volume copies using only two open files.
+    for(unsigned pass=0;pass<2 && !error;++pass){
+        if(pass){
+            if(lseek(in,0,SEEK_SET)!=0){error=EIO;break;}
+            out=open(tmp,O_RDONLY);
+            if(out<0){error=errno;break;}
+        }
+        off_t total=0;
+        while(!(error=check())){
+            ssize_t n=read(in,data.get(),block);
+            if(n<=0){if(n<0)error=errno?errno:EIO;break;}
+            if(n>st.st_size-total){error=EBUSY;break;}
+            for(ssize_t k=0;k<n;){
+                ssize_t done=pass?read(out,data.get()+block+k,n-k):write(out,data.get()+k,n-k);
+                if(done<=0){error=done<0&&errno?errno:EIO;break;}
+                k+=done;
+            }
+            if(error)break;
+            if(pass && memcmp(data.get(),data.get()+block,n)){error=EIO;break;}
+            total+=n;
+        }
+        if(!error&&total!=st.st_size)error=EIO;
+        if(!error&&!pass&&fsync(out))error=errno?errno:EIO;
+        if(!error&&pass&&read(out,data.get(),1)!=0)error=EIO;
+        if(close(out)&&!error)error=errno?errno:EIO;
     }
-    if(!error&&total!=st.st_size)error=EIO;
-    if(!error&&fsync(out))error=errno;
-    if(close(out)&&!error)error=errno;
-    if(close(in)&&!error)error=errno;
+    if(close(in)&&!error)error=errno?errno:EIO;
     if(!error)error=check();
     struct stat current{};
     if(!error&&(stat(a,&current)||!same(st,current)))error=EBUSY;
-    if(!error&&(!unused()||rename(tmp,b)))error=errno;
+    if(!error&&(!unused()||rename(tmp,b)))error=errno?errno:EIO;
     if(error){if(io.valid(dest))unlink(tmp);return error;}
-    if(r.op==Move){if((error=check()))return error;if(!erase(a,st))return errno;}
+    if(r.op==Move){
+        if((error=check()))return error;
+        if(stat(b,&current)||!S_ISREG(current.st_mode)||current.st_size!=st.st_size)return EIO;
+        if(!erase(a,st))return errno;
+    }
     return 0;
 }
 }

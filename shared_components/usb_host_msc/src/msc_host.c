@@ -259,33 +259,36 @@ static esp_err_t extract_config_from_descriptor(const usb_config_desc_t *cfg_des
 
 static esp_err_t msc_deinit_device(msc_device_t *dev, bool install_failed)
 {
-    MSC_ENTER_CRITICAL();
-    MSC_RETURN_ON_FALSE_CRITICAL( dev, ESP_ERR_INVALID_STATE );
-    STAILQ_REMOVE(&s_msc_driver->devices_tailq, dev, msc_host_device, tailq_entry);
-    MSC_EXIT_CRITICAL();
-
+    if (!dev) return ESP_ERR_INVALID_STATE;
+    // Keep ownership on a failed normal release. A retry must not remove
+    // the same list node or free the completion semaphore twice.
+    if (dev->claimed) {
+        esp_err_t err = usb_host_interface_release(s_msc_driver->client_handle, dev->handle, dev->config.iface_num);
+        if (!install_failed && err != ESP_OK) return err;
+        dev->claimed = false;
+    }
+    if (dev->handle) {
+        esp_err_t err = usb_host_device_close(s_msc_driver->client_handle, dev->handle);
+        if (!install_failed && err != ESP_OK) return err;
+        MSC_ENTER_CRITICAL();
+        dev->handle = NULL;
+        MSC_EXIT_CRITICAL();
+    }
+    if (dev->xfer) {
+        esp_err_t err = usb_host_transfer_free(dev->xfer);
+        if (!install_failed && err != ESP_OK) return err;
+    }
+    if (dev->listed) {
+        MSC_ENTER_CRITICAL();
+        STAILQ_REMOVE(&s_msc_driver->devices_tailq, dev, msc_host_device, tailq_entry);
+        MSC_EXIT_CRITICAL();
+    }
 #ifdef MSC_HOST_BDL_API_SUPPORTED
-    /* Handle does not own the device; free it before the device itself. */
     if (dev->bdl != NULL && dev->bdl->ops != NULL && dev->bdl->ops->release != NULL) {
         (void)dev->bdl->ops->release(dev->bdl);
-        dev->bdl = NULL;
     }
-#endif // MSC_HOST_BDL_API_SUPPORTED
-
-    if (dev->transfer_done) {
-        vSemaphoreDelete(dev->transfer_done);
-    }
-    if (install_failed) {
-        // Error code is unchecked, as it's unknown at what point installation failed.
-        usb_host_interface_release(s_msc_driver->client_handle, dev->handle, dev->config.iface_num);
-        usb_host_device_close(s_msc_driver->client_handle, dev->handle);
-        usb_host_transfer_free(dev->xfer);
-    } else {
-        MSC_RETURN_ON_ERROR( usb_host_interface_release(s_msc_driver->client_handle, dev->handle, dev->config.iface_num) );
-        MSC_RETURN_ON_ERROR( usb_host_device_close(s_msc_driver->client_handle, dev->handle) );
-        MSC_RETURN_ON_ERROR( usb_host_transfer_free(dev->xfer) );
-    }
-
+#endif
+    if (dev->transfer_done) vSemaphoreDelete(dev->transfer_done);
     free(dev);
     return ESP_OK;
 }
@@ -316,26 +319,33 @@ static esp_err_t msc_wait_for_ready_state(msc_device_t *dev, size_t timeout_ms)
     return err;
 }
 
-static bool is_mass_storage_device(uint8_t dev_addr)
+esp_err_t msc_host_probe_device(uint8_t dev_addr)
 {
-    size_t dummy = 0;
-    bool is_msc_device = false;
+    if (!s_msc_driver || !dev_addr) return ESP_ERR_INVALID_STATE;
     usb_device_handle_t device;
-    const usb_config_desc_t *config_desc;
-
-    if ( usb_host_device_open(s_msc_driver->client_handle, dev_addr, &device) == ESP_OK) {
-        if ( usb_host_get_active_config_descriptor(device, &config_desc) == ESP_OK ) {
-            if ( find_msc_interface(config_desc, &dummy) ) {
-                is_msc_device = true;
-            } else {
-                ESP_LOGD(TAG, "Connected USB device is not MSC");
+    const usb_config_desc_t *config;
+    esp_err_t err = usb_host_device_open(s_msc_driver->client_handle, dev_addr, &device);
+    if (err != ESP_OK) return err;
+    err = usb_host_get_active_config_descriptor(device, &config);
+    if (err == ESP_OK) {
+        size_t offset = 0;
+        if (!find_msc_interface(config, &offset)) {
+            err = ESP_ERR_NOT_FOUND;
+            const usb_standard_desc_t *it = (const usb_standard_desc_t *)config;
+            offset = 0;
+            while ((it = next_interface_desc(it, config->wTotalLength, &offset))) {
+                const usb_intf_desc_t *intf = (const usb_intf_desc_t *)it;
+                if (intf->bInterfaceClass == USB_CLASS_MASS_STORAGE) {
+                    err = ESP_ERR_NOT_SUPPORTED;
+                    break;
+                }
             }
         }
-        usb_host_device_close(s_msc_driver->client_handle, device);
     }
-
-    return is_msc_device;
+    usb_host_device_close(s_msc_driver->client_handle, device);
+    return err;
 }
+
 
 esp_err_t msc_host_handle_events(TickType_t timeout)
 {
@@ -367,7 +377,7 @@ static void event_handler_task(void *arg)
     vTaskDelete(NULL);
 }
 
-static msc_device_t *find_msc_device(usb_device_handle_t device_handle)
+static msc_device_t *find_msc_device(usb_device_handle_t device_handle, bool removed)
 {
     msc_device_t *iter;
     msc_device_t *device_found = NULL;
@@ -375,6 +385,7 @@ static msc_device_t *find_msc_device(usb_device_handle_t device_handle)
     MSC_ENTER_CRITICAL();
     STAILQ_FOREACH(iter, &s_msc_driver->devices_tailq, tailq_entry) {
         if (device_handle == iter->handle) {
+            if (removed) __atomic_store_n(&iter->disconnected, true, __ATOMIC_RELEASE);
             device_found = iter;
             break;
         }
@@ -389,7 +400,7 @@ static void client_event_cb(const usb_host_client_event_msg_t *event, void *arg)
     switch (event->event) {
     case USB_HOST_CLIENT_EVENT_NEW_DEV:
         ESP_LOGD(TAG, "New device connected");
-        if (is_mass_storage_device(event->new_dev.address)) {
+        if (msc_host_probe_device(event->new_dev.address) == ESP_OK) {
             const msc_host_event_t msc_event = {
                 .event = MSC_DEVICE_CONNECTED,
                 .device.address = event->new_dev.address,
@@ -399,7 +410,7 @@ static void client_event_cb(const usb_host_client_event_msg_t *event, void *arg)
         break;
     case USB_HOST_CLIENT_EVENT_DEV_GONE:
         ESP_LOGD(TAG, "Device suddenly disconnected");
-        msc_device_t *msc_device_gone = find_msc_device(event->dev_gone.dev_hdl);
+        msc_device_t *msc_device_gone = find_msc_device(event->dev_gone.dev_hdl, true);
         if (msc_device_gone) {
             const msc_host_event_t msc_event = {
                 .event = MSC_DEVICE_DISCONNECTED,
@@ -412,7 +423,7 @@ static void client_event_cb(const usb_host_client_event_msg_t *event, void *arg)
 #ifdef MSC_HOST_SUSPEND_RESUME_API_SUPPORTED
     case USB_HOST_CLIENT_EVENT_DEV_SUSPENDED:
         ESP_LOGD(TAG, "Device suspended");
-        msc_device_t *msc_device_susp = find_msc_device(event->dev_suspend_resume.dev_hdl);
+        msc_device_t *msc_device_susp = find_msc_device(event->dev_suspend_resume.dev_hdl, false);
         if (msc_device_susp) {
             const msc_host_event_t msc_event = {
                 .event = MSC_DEVICE_SUSPENDED,
@@ -423,7 +434,7 @@ static void client_event_cb(const usb_host_client_event_msg_t *event, void *arg)
         break;
     case USB_HOST_CLIENT_EVENT_DEV_RESUMED:
         ESP_LOGD(TAG, "Device resumed");
-        msc_device_t *msc_device_res = find_msc_device(event->dev_suspend_resume.dev_hdl);
+        msc_device_t *msc_device_res = find_msc_device(event->dev_suspend_resume.dev_hdl, false);
         if (msc_device_res) {
             const msc_host_event_t msc_event = {
                 .event = MSC_DEVICE_RESUMED,
@@ -512,12 +523,12 @@ esp_err_t msc_host_uninstall(void)
     MSC_EXIT_CRITICAL();
 
     if (s_msc_driver->event_handling_started) {
-        ESP_ERROR_CHECK( usb_host_client_unblock(s_msc_driver->client_handle) );
+        MSC_RETURN_ON_ERROR(usb_host_client_unblock(s_msc_driver->client_handle));
         // In case the event handling started, we must wait until it finishes
         xSemaphoreTake(s_msc_driver->all_events_handled, portMAX_DELAY);
     }
+    MSC_RETURN_ON_ERROR(usb_host_client_deregister(s_msc_driver->client_handle));
     vSemaphoreDelete(s_msc_driver->all_events_handled);
-    ESP_ERROR_CHECK( usb_host_client_deregister(s_msc_driver->client_handle) );
     free(s_msc_driver);
     s_msc_driver = NULL;
     return ESP_OK;
@@ -536,6 +547,7 @@ esp_err_t msc_host_install_device(uint8_t device_address, msc_host_device_handle
     MSC_GOTO_ON_FALSE_CRITICAL( s_msc_driver, ESP_ERR_INVALID_STATE );
     MSC_GOTO_ON_FALSE_CRITICAL( s_msc_driver->client_handle, ESP_ERR_INVALID_STATE );
     STAILQ_INSERT_TAIL(&s_msc_driver->devices_tailq, msc_device, tailq_entry);
+    msc_device->listed = true;
     MSC_EXIT_CRITICAL();
 
     MSC_GOTO_ON_FALSE( msc_device->transfer_done = xSemaphoreCreateBinary(), ESP_ERR_NO_MEM);
@@ -548,6 +560,7 @@ esp_err_t msc_host_install_device(uint8_t device_address, msc_host_device_handle
                            msc_device->handle,
                            msc_device->config.iface_num, 0) );
 
+    msc_device->claimed = true;
     MSC_GOTO_ON_ERROR( scsi_cmd_inquiry(msc_device) );
     MSC_GOTO_ON_ERROR( msc_wait_for_ready_state(msc_device, WAIT_FOR_READY_TIMEOUT_MS) );
     MSC_GOTO_ON_ERROR( scsi_cmd_read_capacity(msc_device, &block_size, &block_count) );
@@ -680,15 +693,21 @@ static usb_transfer_status_t wait_for_transfer_done(usb_transfer_t *xfer)
 
 esp_err_t msc_bulk_transfer(msc_device_t *device, uint8_t *data, size_t size, msc_endpoint_t ep)
 {
+    if (__atomic_load_n(&device->disconnected, __ATOMIC_ACQUIRE)) return ESP_ERR_INVALID_STATE;
     esp_err_t ret = ESP_OK;
     usb_transfer_t *xfer = device->xfer;
     size_t transfer_size = (ep == MSC_EP_IN) ? usb_round_up_to_mps(size, device->config.bulk_in_mps) : size;
 
     if (xfer->data_buffer_size < transfer_size) {
-        // The allocated buffer is not large enough -> realloc
-        MSC_RETURN_ON_ERROR( usb_host_transfer_free(xfer) );
-        MSC_RETURN_ON_ERROR( usb_host_transfer_alloc(transfer_size, 0, &device->xfer) );
-        xfer = device->xfer;
+        // Keep the old transfer usable when the internal DMA heap is short.
+        usb_transfer_t *larger = NULL;
+        MSC_RETURN_ON_ERROR(usb_host_transfer_alloc(transfer_size, 0, &larger));
+        ret = usb_host_transfer_free(xfer);
+        if (ret != ESP_OK) {
+            usb_host_transfer_free(larger);
+            return ret;
+        }
+        device->xfer = xfer = larger;
     }
 
     if (ep == MSC_EP_IN) {
@@ -728,6 +747,7 @@ esp_err_t msc_bulk_transfer(msc_device_t *device, uint8_t *data, size_t size, ms
 
 esp_err_t msc_control_transfer(msc_device_t *device, size_t len)
 {
+    if (__atomic_load_n(&device->disconnected, __ATOMIC_ACQUIRE)) return ESP_ERR_INVALID_STATE;
     usb_transfer_t *xfer = device->xfer;
     xfer->device_handle = device->handle;
     xfer->bEndpointAddress = 0;

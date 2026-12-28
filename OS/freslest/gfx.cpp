@@ -378,7 +378,7 @@ void gfxPresent(){
 #ifdef ESP_PLATFORM
 #include "src/freslest/settings.h"
 #include "src/freslest/fmui_controls.h"
-// A single centered LCD transaction per frame. The player owns the source
+// Short LCD transactions leave the SPI bus available to SD. The player owns the source
 // until DMA has completed. VGA gets a complete aspect-correct 4:3 surface.
 bool gfxMovie(uint16_t *pixels,int width,int height,const char *hud){
  const bool vga=freslest_video_output()==FRESLEST_DISPLAY_VGA;
@@ -402,9 +402,14 @@ bool gfxMovie(uint16_t *pixels,int width,int height,const char *hud){
  bool sent=true;
  if(vga)sent=freslest_video_rgb565(pixels,width,height,false,false,0,0);
  else{
-   _tft.startWrite();
-   _tft.pushImageDMA((FRESLEST_LCD_WIDTH-width)/2,(FRESLEST_LCD_HEIGHT-height)/2,width,height,pixels);
-   _tft.waitDMA();_tft.endWrite();
+   // LovyanGFX checks S3 PSRAM DMA capability/alignment and uses CPU output
+   // when unavailable. Never yield the bus before the current DMA finishes.
+   for(int y=0;y<height;y+=16){
+     _tft.startWrite();
+     _tft.pushImageDMA((FRESLEST_LCD_WIDTH-width)/2,(FRESLEST_LCD_HEIGHT-height)/2+y,
+                       width,std::min(height-y,16),pixels+y*width);
+     _tft.waitDMA();_tft.endWrite();
+   }
  }
  if(hud)for(int y=0;y<16;++y)memcpy(pixels+y*width,saved+y*n,n*2);
  return sent;

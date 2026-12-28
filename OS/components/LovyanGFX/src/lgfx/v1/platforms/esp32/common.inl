@@ -836,7 +836,10 @@ namespace lgfx
 #if defined (ARDUINO) && __has_include (<SPI.h>) // Arduino ESP32
       if (spi_host == default_spi_host)
       {
+#if !defined(FRESLEST_LGFX_CORE_ONLY)
         SPI.end();
+#endif
+        // SPI.begin is idempotent. Keep the SD controller, pins and mutex.
         SPI.begin(spi_sclk, spi_miso, spi_mosi);
         _spi_handle[spi_host] = SPI.bus();
       }
@@ -1007,6 +1010,10 @@ namespace lgfx
         soft_spi_release(spi_host);
         return;
       }
+#if defined(FRESLEST_LGFX_CORE_ONLY) && defined(ARDUINO)
+      // SPI2 has board lifetime. Reuse its DMA device if the panel restarts.
+      if (spi_host == default_spi_host) return;
+#endif
 #if defined (ARDUINO) && __has_include (<SPI.h>) // Arduino ESP32
       if (_spi_handle[spi_host] != nullptr)
       {

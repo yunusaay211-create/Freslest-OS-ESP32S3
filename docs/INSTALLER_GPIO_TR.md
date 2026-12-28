@@ -1,6 +1,6 @@
-# Freslest OS 1.6 · Installer ve GPIO
+# Freslest OS 1.6.1 · Installer ve GPIO
 
-> [1.6 kaynak değişiklikleri ve doğrulama](1_6_TR.md) · Bu dal için derleme yapılmadı. 1.5.8 indirmeleri eski sürüme aittir.
+> [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 
 ## Kurulum ve bağlantı
 

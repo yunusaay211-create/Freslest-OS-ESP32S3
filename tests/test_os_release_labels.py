@@ -1,5 +1,7 @@
 """Keep the published source labels consistent with the built OS version."""
 import ast
+import json
+import re
 from pathlib import Path
 import sys
 import unittest
@@ -16,7 +18,8 @@ class ReleaseLabelTests(unittest.TestCase):
 
     def test_current_documentation(self):
         for name in ('README.md', 'README_TR.md', 'docs/FMUI_FRES3PARTY_1_5_TR.md',
-                     'docs/INSTALLER_GPIO_TR.md', 'docs/LOCAL_FIRMWARE_TR.md'):
+                     'docs/INSTALLER_GPIO_TR.md', 'docs/LOCAL_FIRMWARE_TR.md',
+                     'docs/MANAGER_COREBOOST_TR.md', 'docs/1_6_1_TR.md'):
             text = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(path=name):
                 self.assertIn('Freslest OS ' + OS_VERSION, text.splitlines()[0])
@@ -39,3 +42,10 @@ class ReleaseLabelTests(unittest.TestCase):
     def test_standalone_store_label(self):
         html = (ROOT / 'fres3party/web/index.html').read_text(encoding='utf-8')
         self.assertIn(f'>Freslest OS {OS_VERSION}</span>', html)
+
+    def test_store_examples(self):
+        examples = ROOT / 'frestore-server' / 'examples'
+        for name in ('merhaba.json', 'starter/welcome.json'):
+            with self.subTest(name=name):
+                card = json.loads((examples / name).read_text(encoding='utf-8'))
+                self.assertRegex(card['lines'][0], r'Freslest OS ' + re.escape(OS_VERSION) + r'(?![.0-9])')

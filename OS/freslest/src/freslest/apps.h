@@ -104,6 +104,7 @@ void videoPresented();
 void videoExit();
 bool videoFileName(const char *name);
 bool videoFromFiles(const char *file,unsigned volume,uint64_t id);
+bool musicFromFiles(const char *file,unsigned volume,uint64_t id);
 void musicEnter();
 void musicExit();
 void musicLoop(uint32_t now);

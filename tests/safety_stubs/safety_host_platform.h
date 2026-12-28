@@ -113,6 +113,7 @@ struct BleInfo{bool enabled=false;char status[76]="Bluetooth is off.";};inline B
 inline BleInfo freslestBleInfo(){return ble;}inline void freslestBleStop(){++radioCalls;ble.enabled=false;strlcpy(ble.status,"Bluetooth is off.",76);}
 inline uint32_t usbInputLastActivity(){return lastHid;}
 inline bool usbInputDeviceMode(){return deviceRole;}
+inline bool sdLeased=false;inline bool freslestSdBusy(){return sdLeased;}
 inline bool usbStoragePrepareSleep(){return storageSleepOk;}
 inline bool wifiPortalActive(){return portalActive;}
 struct BrowserStatus{bool busy;};inline BrowserStatus nativeBrowserStatus(){return {browserBusy};}

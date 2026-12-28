@@ -1,12 +1,12 @@
-# Freslest OS 1.6
+# Freslest OS 1.6.1
 
-> **1.6 kaynak önizlemesi** [1.5.8](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/commit/d8a7b05053f901371f3745661847da8bdd6010b3) üzerine hazırlandı. Masaüstündeki Video Player mevcut FSV1 çözücüsünü kullanır. FMUI, NES zamanlaması, müzik, depolama, FPM2, kurucu ve USB paketleme değişti. Yeni ikili dosya üretilmedi. Aşağıdaki indirmeler ve sağlama toplamları önceki sürümlere aittir. [Değişiklikler ve doğrulama](docs/1_6_TR.md)
+> **1.6.1 SD ve USB onarımı** [1.5.8 kaynaklarından](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/commit/d8a7b05053f901371f3745661847da8bdd6010b3) geliştirilen 1.6 tabanını kullanır. Üç ekran profili yerel olarak derlendi. Fiziksel kart testi yapılmadı. Aşağıdaki eski indirmeler ve sağlama toplamları önceki sürümlere aittir. [Değişiklikler ve doğrulama](docs/1_6_1_TR.md)
 
 **Mikrodenetleyicide masaüstü deneyimi.**
 
 Freslest OS, **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM) üzerinde çalışan pencere tabanlı bir gömülü sistemdir. Masaüstü, dosya yönetimi, DOOM ve NES oyun desteği, USB, Wi-Fi ve uygulama ekosistemi sunar.
 
-**Kaynak sürümü** [1.6](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
+**Kaynak sürümü** [1.6.1](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
 
 [Yayımlanmış kurucular ve USB paketleri](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) · [1.5.8 dosya özetleri](DOGRULAMA.txt) · [English](README.md) · [Hata bildir](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
 

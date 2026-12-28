@@ -9,6 +9,8 @@ struct Mounts {
     int remaining=-1;
     std::vector<std::string> lines;
     bool acquire(int v){return v!=2 || !unplugged;}
+    bool writable(int){return true;}
+    uint64_t freeBytes(int){return 1ULL<<34;}
     bool mounted(int v){return acquire(v);}
     bool valid(int v){return acquire(v);}
     int poll(int,int){return remaining>=0 && remaining--==0?ECANCELED:0;}

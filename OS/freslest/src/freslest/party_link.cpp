@@ -1,5 +1,6 @@
 #include "party_link.h"
 #include "party_storage.h"
+#include "storage_io.h"
 #include <Arduino.h>
 #include <esp_app_desc.h>
 #include <esp_attr.h>
@@ -15,6 +16,7 @@ using namespace party;
 struct Session {
     bool running=false;
     unsigned volume=0;
+    uint64_t generation=0;
     uint32_t size=0,asset=0,version=0,offset=0,last=0;
     char id[25]{};
     uint8_t digest[32]{};
@@ -50,7 +52,7 @@ const char *block(uint32_t offset,const uint8_t *data,unsigned n){
             uint8_t digest[32];
             if(mbedtls_sha256((const uint8_t*)envelope,session.size,digest,0) || memcmp(digest,session.digest,32))
                 return "Signed card checksum failed.";
-            auto error=transaction.begin(session.volume,envelope,session.size,session.id,session.version,session.asset);
+            auto error=transaction.begin(session.volume,envelope,session.size,session.id,session.version,session.asset,session.generation);
             if(error)return error;
         }
     }
@@ -115,6 +117,8 @@ void partyLinkCommand(const char *line,char *reply,size_t capacity){
            !frestore::validId(args[5]) || !integer(args[6],version)||!version || !decode(args[7],session.digest,32)){
             err("Invalid target, publisher, or transfer.");return;
         }
+        session.generation=storage::generation(volume);
+        if(!session.generation){err("Storage unavailable.");return;}
         session.running=true;session.volume=volume;session.size=size;session.asset=asset;session.version=version;
         session.offset=0;session.last=millis();strcpy(session.id,args[5]);ok("0");return;
     }

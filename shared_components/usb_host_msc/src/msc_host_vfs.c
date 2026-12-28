@@ -53,8 +53,18 @@ typedef struct msc_host_vfs {
     char drive[DRIVE_STR_LEN];
     char *base_path;
     uint8_t pdrv;
+    bool read_only;
 } msc_host_vfs_t;
 #endif // MSC_HOST_BDL_API_SUPPORTED
+
+bool msc_host_vfs_read_only(msc_host_vfs_handle_t vfs) {
+#ifdef MSC_HOST_BDL_API_SUPPORTED
+    (void)vfs;
+    return false;
+#else
+    return vfs && vfs->read_only;
+#endif
+}
 
 static const char *TAG = "MSC VFS";
 
@@ -185,9 +195,11 @@ esp_err_t msc_host_vfs_register(msc_host_device_handle_t device,
     bool diskio_registered = false;
     esp_err_t ret = ESP_ERR_MSC_MOUNT_FAILED;
     msc_device_t *dev = (msc_device_t *)device;
+#ifndef FRESLEST_MSC_NO_AUTOFMT
     size_t block_size = dev->disk.block_size;
     size_t alloc_size = mount_config->allocation_unit_size;
 
+#endif
     msc_host_vfs_t *vfs = calloc(1, sizeof(msc_host_vfs_t));
     MSC_RETURN_ON_FALSE(vfs != NULL, ESP_ERR_NO_MEM);
 
@@ -223,17 +235,23 @@ esp_err_t msc_host_vfs_register(msc_host_device_handle_t device,
     if(fresult==FR_NO_FILESYSTEM) {
         unsigned count=ff_diskio_msc_gpt_partitions(pdrv);
         for(unsigned i=0;i<count&&fresult!=FR_OK;i++) {
-            f_mount(NULL,drive,0);ff_diskio_msc_select_partition(pdrv,i);fresult=f_mount(fs,drive,1);
+            f_mount(NULL,drive,0);
+            if (!ff_diskio_msc_select_partition(pdrv,i)) continue;
+            vfs->read_only=true;
+            fresult=f_mount(fs,drive,1);
         }
     }
     last_mount_result=fresult;
 
     if (fresult != FR_OK) {
+#ifndef FRESLEST_MSC_NO_AUTOFMT
         if (mount_config->format_if_mount_failed &&
                 (fresult == FR_NO_FILESYSTEM || fresult == FR_INT_ERR)) {
             MSC_GOTO_ON_ERROR(msc_format_storage(block_size, alloc_size, drive));
             MSC_GOTO_ON_FALSE(f_mount(fs, drive, 0) == FR_OK, ESP_ERR_MSC_MOUNT_FAILED);
-        } else {
+        } else
+#endif
+        {
             ret=ESP_ERR_MSC_MOUNT_FAILED;goto fail;
         }
     }
@@ -242,13 +260,15 @@ esp_err_t msc_host_vfs_register(msc_host_device_handle_t device,
     return ESP_OK;
 
 fail:
+    // Keep the VFS-owned FATFS alive until it has been detached. Registration
+    // failures must never remove an existing path belonging to another user.
+    if (fs) {
+        f_mount(NULL, drive, 0);
+        esp_vfs_fat_unregister_path(base_path);
+    }
     if (diskio_registered) {
         ff_diskio_unregister_msc(pdrv);
     }
-    if (fs) {
-        f_mount(NULL, drive, 0);
-    }
-    esp_vfs_fat_unregister_path(base_path);
     dealloc_msc_vfs(vfs);
     return ret;
 }
@@ -258,9 +278,9 @@ esp_err_t msc_host_vfs_unregister(msc_host_vfs_handle_t vfs_handle)
     MSC_RETURN_ON_INVALID_ARG(vfs_handle);
     msc_host_vfs_t *vfs = (msc_host_vfs_t *)vfs_handle;
 
-    f_mount(NULL, vfs->drive, 0);
+    if (f_mount(NULL, vfs->drive, 0) != FR_OK) return ESP_ERR_INVALID_STATE;
+    MSC_RETURN_ON_ERROR(esp_vfs_fat_unregister_path(vfs->base_path));
     ff_diskio_unregister_msc(vfs->pdrv);
-    esp_vfs_fat_unregister_path(vfs->base_path);
     dealloc_msc_vfs(vfs);
     return ESP_OK;
 }

@@ -44,46 +44,40 @@ static DSTATUS usb_disk_initialize(BYTE pdrv) { return RES_OK; }
 
 static DSTATUS usb_disk_status(BYTE pdrv) { return RES_OK; }
 
-static DRESULT usb_disk_read(BYTE pdrv, BYTE *buff, DWORD sector, UINT count) {
-  assert(pdrv < FF_VOLUMES);
-  assert(s_disks[pdrv]);
+// Bound the DMA allocation for a large contiguous FAT read/write. Each
+// command uses complete sectors and stops on the first failure.
+static DRESULT usb_blocks(BYTE pdrv, BYTE *buff, DWORD sector, UINT count, bool write) {
+  if (pdrv >= FF_VOLUMES || !s_disks[pdrv]) return RES_NOTRDY;
+  if (write && s_readonly[pdrv]) return RES_WRPRT;
+  if (!count || sector >= s_count[pdrv] || count > s_count[pdrv] - sector) return RES_PARERR;
 
   usb_disk_t *disk = s_disks[pdrv];
-  size_t sector_size = disk->block_size;
   msc_device_t *dev = __containerof(disk, msc_device_t, disk);
-
-  if (!count || sector >= s_count[pdrv] || count > s_count[pdrv] - sector)
-    return RES_PARERR;
-  esp_err_t err =
-      scsi_cmd_read10(dev, buff, sector + s_base[pdrv], count, sector_size);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "scsi_cmd_read10 failed (%d)", err);
-    return RES_ERROR;
+  const size_t size = disk->block_size;
+  if (!size || size > 4096) return RES_PARERR;
+  const unsigned limit = 8192 / size;
+  sector += s_base[pdrv];
+  while (count) {
+    unsigned n = count < limit ? count : limit;
+    esp_err_t err = write ? scsi_cmd_write10(dev, buff, sector, n, size)
+                          : scsi_cmd_read10(dev, buff, sector, n, size);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "SCSI %s failed (%d)", write ? "write" : "read", err);
+      return RES_ERROR;
+    }
+    buff += n * size;
+    sector += n;
+    count -= n;
   }
-
   return RES_OK;
 }
 
-static DRESULT usb_disk_write(BYTE pdrv, const BYTE *buff, DWORD sector,
-                              UINT count) {
-  assert(pdrv < FF_VOLUMES);
-  assert(s_disks[pdrv]);
+static DRESULT usb_disk_read(BYTE pdrv, BYTE *buff, DWORD sector, UINT count) {
+  return usb_blocks(pdrv, buff, sector, count, false);
+}
 
-  usb_disk_t *disk = s_disks[pdrv];
-  size_t sector_size = disk->block_size;
-  msc_device_t *dev = __containerof(disk, msc_device_t, disk);
-
-  if (s_readonly[pdrv])
-    return RES_WRPRT;
-  if (!count || sector >= s_count[pdrv] || count > s_count[pdrv] - sector)
-    return RES_PARERR;
-  esp_err_t err =
-      scsi_cmd_write10(dev, buff, sector + s_base[pdrv], count, sector_size);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "scsi_cmd_write10 failed (%d)", err);
-    return RES_ERROR;
-  }
-  return RES_OK;
+static DRESULT usb_disk_write(BYTE pdrv, const BYTE *buff, DWORD sector, UINT count) {
+  return usb_blocks(pdrv, (BYTE *)buff, sector, count, true);
 }
 
 static DRESULT usb_disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {

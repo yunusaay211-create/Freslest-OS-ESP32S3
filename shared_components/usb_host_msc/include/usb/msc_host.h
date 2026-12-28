@@ -95,6 +95,10 @@ typedef struct {
     wchar_t iSerialNumber[MSC_STR_DESC_SIZE];  /*!< Serial number string. */
 } msc_host_device_info_t;
 
+/** Inspect an enumerated, unclaimed device without mounting it. Returns
+ * ESP_ERR_NOT_SUPPORTED for non-BOT storage, NOT_FOUND for other classes. */
+esp_err_t msc_host_probe_device(uint8_t address);
+
 /**
  * @brief Install the USB Host Mass Storage Class driver.
  *

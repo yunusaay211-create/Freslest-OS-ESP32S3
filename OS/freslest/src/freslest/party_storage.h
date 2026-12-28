@@ -34,7 +34,7 @@ uint64_t mediaIdentity(unsigned volume, bool create);
 class Install {
 public:
     const char *begin(unsigned volume, const char *envelope, size_t size, const char *expectedId,
-                      uint32_t expectedVersion, uint32_t expectedAsset);
+                      uint32_t expectedVersion, uint32_t expectedAsset, uint64_t expectedMount);
     const char *append(const uint8_t *data, size_t size);
     const char *commit();
     void cancel();

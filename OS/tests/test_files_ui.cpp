@@ -48,7 +48,24 @@ int main(){
  fileHeadroom=true;
  testSd=true;sdRoot=secondMount.c_str();filesEnter();click(115,54);assert(onSd&&!onUsb&&view==LIST&&browser.count()==1);
  click(25,125);assert(view==TEXT&&!strcmp(preview,"Second drive"));
- testSd=false;filesLoop(2000);assert(view==DISKS&&!onSd&&disk==0);
+ testSd=false;filesLoop(2000);assert(view==DISKS&&!onSd&&disk==2); // keep the removed card selected for rescan
+ // Drive the real action grid, including paste and mkdir inside empty directories.
+ testSd=true;hostUsbRoot=usbMount.c_str();hostUsb.state=UsbStorageState::Ready;hostUsb.revision++;
+ filesEnter();click(115,54);assert(onSd&&view==LIST);
+ auto grid=[&](unsigned i){bFire.pressedEdge=true;filesLoop(5000);clear();assert(view==ACTIONS);click(ax(i)+10,ay(i)+12);};
+ grid(Copy);assert(view==LIST&&clip.source[0]);
+ click(215,54);assert(onUsb&&view==LIST);grid(Paste);
+ assert(view==LIST&&std::filesystem::exists(usb/"second.txt")&&!usbLocks);
+ testTyped="new folder";grid(NewFolder);filesLoop(5001);assert(std::filesystem::is_directory(usb/"new folder"));
+ click(172,125);assert(!strcmp(browser.path(),"/new folder")&&!browser.count());
+ testTyped="alt";grid(NewFolder);filesLoop(5002);assert(std::filesystem::is_directory(usb/"new folder/alt"));
+ testTyped="Klasör";grid(Rename);filesLoop(5003);assert(std::filesystem::is_directory(usb/"new folder/Klasör"));
+ testTyped="../wrong";grid(NewFolder);filesLoop(5004);assert(view==ERROR_VIEW&&!std::filesystem::exists(usb/"wrong"));
+ filesEnter();click(115,54);grid(Move);click(215,54);click(172,125);grid(Paste);
+ assert(!std::filesystem::exists(usb2/"second.txt")&&std::filesystem::exists(usb/"new folder/second.txt"));
+ filesEnter();click(215,54);click(172,125);selected=1;grid(Copy);
+ click(115,54);hostUsb.revision++;filesLoop(5005);grid(Paste);
+ assert(view==ERROR_VIEW&&!std::filesystem::exists(usb2/"second.txt"));
  tft.w=320;filesEnter();click(18,55);assert(view==LIST);click(25,125);assert(view==LIST);
 
  auto big=root/"large";std::filesystem::create_directory(big);for(int i=0;i<311;++i)std::ofstream(big/("file"+std::to_string(i)))<<i;

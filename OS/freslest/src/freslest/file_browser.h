@@ -3,7 +3,7 @@
 #include "../../lcd_profile.h"
 class FileBrowser {
 public:
-  static constexpr unsigned MAX_ENTRIES = 128, NAME_SIZE = 65, PATH_SIZE = 256,
+  static constexpr unsigned MAX_ENTRIES = 128, NAME_SIZE = 256, PATH_SIZE = 256,
                             TEXT_PAGE = FRESLEST_LCD_MODEL==9341?552:768;
   struct Entry {
     char name[NAME_SIZE];

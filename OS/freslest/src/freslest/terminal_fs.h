@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 namespace termfs {
-constexpr int Path=192,Command=224;
+constexpr int Path=272,Command=224;
 struct Args { int count=0; char *v[3]{}; };
 inline bool parse(char *line,Args &a){
     a={};char *p=line,*w=line;
@@ -33,9 +33,10 @@ inline bool resolve(const char *cwd,const char *arg,char (&out)[Path]){
     if(n<0||n>=Path)return false;
     while(n>1&&out[n-1]=='/')out[--n]=0;
     if(!strcmp(out,"/"))return true;
-    if(volume(out)<0)return false;
+    int v=volume(out);
+    if(v<0 || strlen(out+strlen(alias(v)))>255)return false;
     for(char *p=out+1;*p;){char *end=strchr(p,'/');if(!end)end=p+strlen(p);
-        if(p==end||*p=='.'||end[-1]=='.'||end[-1]==' '||end-p>64)return false;
+        if(p==end||*p=='.'||end[-1]=='.'||end[-1]==' '||end-p>255)return false;
         for(char *s=p;s!=end;++s)if((unsigned char)*s<32||strchr("\\:*?\"<>|~",*s))return false;
         p=*end?end+1:end;
     }return true;

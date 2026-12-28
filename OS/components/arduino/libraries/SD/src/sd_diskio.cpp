@@ -99,7 +99,7 @@ const char *fferr2str[] = {
  * */
 
 bool sdWait(uint8_t pdrv, int timeout) {
-  char resp;
+  uint8_t resp;
   uint32_t start = millis();
 
   do {
@@ -119,6 +119,8 @@ void sdStop(uint8_t pdrv) {
 void sdDeselectCard(uint8_t pdrv) {
   ardu_sdcard_t *card = s_cards[pdrv];
   digitalWrite(card->ssPin, HIGH);
+  // Release MISO with eight trailing clocks before yielding the shared bus.
+  card->spi->transfer(0xFF);
 }
 
 bool sdSelectCard(uint8_t pdrv) {
@@ -175,14 +177,16 @@ char sdCommand(uint8_t pdrv, char cmd, unsigned int arg, unsigned int *resp) {
     if (token == 0xFF) {
       log_w("no token received");
       sdDeselectCard(pdrv);
-      delay(100);
-      sdSelectCard(pdrv);
+      // A missing card must not hold the LCD transaction for 300 ms.
+      delay(2);
+      if(!sdSelectCard(pdrv))break;
       continue;
     } else if (token & 0x08) {
       log_w("crc error");
       sdDeselectCard(pdrv);
-      delay(100);
-      sdSelectCard(pdrv);
+      // A missing card must not hold the LCD transaction for 300 ms.
+      delay(2);
+      if(!sdSelectCard(pdrv))break;
       continue;
     } else if (token > 1) {
       log_w("token error [%u] 0x%x", cmd, token);
@@ -440,6 +444,7 @@ unsigned long sdGetSectorsCount(uint8_t pdrv) {
 
 namespace {
 
+static uint32_t cardClock;
 struct AcquireSPI {
   ardu_sdcard_t *card;
   explicit AcquireSPI(ardu_sdcard_t *card) : card(card) {
@@ -449,6 +454,8 @@ struct AcquireSPI {
     card->spi->beginTransaction(SPISettings(frequency, MSBFIRST, SPI_MODE0));
   }
   ~AcquireSPI() {
+    // Read while holding the Arduino bus, before LGFX can set its clock.
+    __atomic_store_n(&cardClock,spiClockDivToFrequency(card->spi->getClockDivider()),__ATOMIC_RELAXED);
     card->spi->endTransaction();
   }
 
@@ -608,6 +615,7 @@ DRESULT ff_sd_read(uint8_t pdrv, uint8_t *buffer, DWORD sector, UINT count) {
   if (card->status & STA_NOINIT) {
     return RES_NOTRDY;
   }
+  if (movieClock > (uint32_t)card->frequency) movieClock = card->frequency;
   for (;;) {
     {
       AcquireSPI lock(card, movieClock ? movieClock : card->frequency);
@@ -681,15 +689,17 @@ bool sd_write_raw(uint8_t pdrv, uint8_t *buffer, DWORD sector) {
  * Public methods
  * */
 
+static int lastSdFault;
+int sdcard_last_error() { return lastSdFault; }
+uint32_t sdcard_clock_hz() { return __atomic_load_n(&cardClock,__ATOMIC_RELAXED); }
+
 uint8_t sdcard_uninit(uint8_t pdrv) {
-  ardu_sdcard_t *card = s_cards[pdrv];
-  if (pdrv >= FF_VOLUMES || card == NULL) {
+  ardu_sdcard_t *card = pdrv < FF_VOLUMES ? s_cards[pdrv] : nullptr;
+  if (!card) {
     return 1;
   }
-  {
-    AcquireSPI lock(card);
-    sdTransaction(pdrv, GO_IDLE_STATE, 0, NULL);
-  }  // lock is destructed here
+  // CS was released by the last transaction. Do not send CMD0 to a
+  // removed or newly inserted card, or end the display's shared SPI bus.
   ff_diskio_register(pdrv, NULL);
   s_cards[pdrv] = NULL;
   esp_err_t err = ESP_OK;
@@ -703,6 +713,7 @@ uint8_t sdcard_uninit(uint8_t pdrv) {
 
 uint8_t sdcard_init(uint8_t cs, SPIClass *spi, int hz, bool open_drain_cs) {
 
+  lastSdFault = ESP_ERR_INVALID_STATE;
   uint8_t pdrv = 0xFF;
   if (ff_diskio_get_drive(&pdrv) != ESP_OK || pdrv == 0xFF) {
     return pdrv;
@@ -710,6 +721,7 @@ uint8_t sdcard_init(uint8_t cs, SPIClass *spi, int hz, bool open_drain_cs) {
 
   ardu_sdcard_t *card = (ardu_sdcard_t *)malloc(sizeof(ardu_sdcard_t));
   if (!card) {
+    lastSdFault = ESP_ERR_NO_MEM;
     return 0xFF;
   }
 
@@ -738,77 +750,46 @@ uint8_t sdcard_init(uint8_t cs, SPIClass *spi, int hz, bool open_drain_cs) {
 }
 
 uint8_t sdcard_unmount(uint8_t pdrv) {
-  ardu_sdcard_t *card = s_cards[pdrv];
-  if (pdrv >= FF_VOLUMES || card == NULL) {
+  ardu_sdcard_t *card = pdrv < FF_VOLUMES ? s_cards[pdrv] : nullptr;
+  if (!card) {
     return 1;
   }
   card->status |= STA_NOINIT;
   card->type = CARD_NONE;
 
+  if (!card->base_path) return 0; // no VFS ownership
   char drv[3] = {(char)('0' + pdrv), ':', 0};
   f_mount(NULL, drv, 0);
   return 0;
 }
 
-bool sdcard_mount(uint8_t pdrv, const char *path, uint8_t max_files, bool format_if_empty) {
+bool sdcard_mount(uint8_t pdrv, const char *path, uint8_t max_files, bool /*format_if_empty*/) {
+  lastSdFault = ESP_ERR_INVALID_STATE;
+  if (pdrv >= FF_VOLUMES || !s_cards[pdrv] || !path || s_cards[pdrv]->base_path) return false;
   ardu_sdcard_t *card = s_cards[pdrv];
-  if (pdrv >= FF_VOLUMES || card == NULL) {
-    return false;
-  }
-
-  if (card->base_path) {
-    free(card->base_path);
-  }
-  card->base_path = strdup(path);
-
-  FATFS *fs;
+  char *owned = strdup(path);
+  if (!owned) { lastSdFault = ESP_ERR_NO_MEM; return false; }
   char drv[3] = {(char)('0' + pdrv), ':', 0};
-  esp_err_t err = esp_vfs_fat_register(path, drv, max_files, &fs);
-  if (err == ESP_ERR_INVALID_STATE) {
-    log_e("esp_vfs_fat_register failed 0x(%x): SD is registered.", err);
-    return false;
-  } else if (err != ESP_OK) {
-    log_e("esp_vfs_fat_register failed 0x(%x)", err);
+  FATFS *fs = nullptr;
+  esp_vfs_fat_conf_t cfg{};
+  cfg.base_path = path;
+  cfg.fat_drive = drv;
+  cfg.max_files = max_files;
+  lastSdFault = esp_vfs_fat_register_cfg(&cfg, &fs);
+  if (lastSdFault != ESP_OK) {
+    free(owned);
     return false;
   }
-
-  FRESULT res = f_mount(fs, drv, 1);
-  if (res != FR_OK) {
-    log_e("f_mount failed: %s", fferr2str[res]);
-    if (res == 13 && format_if_empty) {
-      BYTE *work = (BYTE *)malloc(sizeof(BYTE) * FF_MAX_SS);
-      if (!work) {
-        log_e("alloc for f_mkfs failed");
-        return false;
-      }
-      //FRESULT f_mkfs (const TCHAR* path, const MKFS_PARM* opt, void* work, UINT len);
-      const MKFS_PARM opt = {(BYTE)FM_ANY, 0, 0, 0, 0};
-      res = f_mkfs(drv, &opt, work, sizeof(BYTE) * FF_MAX_SS);
-      free(work);
-      if (res != FR_OK) {
-        log_e("f_mkfs failed: %s", fferr2str[res]);
-        esp_vfs_fat_unregister_path(path);
-        return false;
-      }
-      res = f_mount(fs, drv, 1);
-      if (res != FR_OK) {
-        log_e("f_mount failed: %s", fferr2str[res]);
-        esp_vfs_fat_unregister_path(path);
-        return false;
-      }
-    } else {
-      esp_vfs_fat_unregister_path(path);
-      return false;
-    }
-  }
-  AcquireSPI lock(card);
-  card->sectors = sdGetSectorsCount(pdrv);
-  return true;
+  // SDFS::begin calls unmount then uninit on failure. Only that pair may
+  // detach FATFS and free its owning VFS context, even for an invalid FAT.
+  card->base_path = owned;
+  lastSdFault = f_mount(fs, drv, 1);
+  return lastSdFault == FR_OK;
 }
 
 uint32_t sdcard_num_sectors(uint8_t pdrv) {
-  ardu_sdcard_t *card = s_cards[pdrv];
-  if (pdrv >= FF_VOLUMES || card == NULL) {
+  ardu_sdcard_t *card = pdrv < FF_VOLUMES ? s_cards[pdrv] : nullptr;
+  if (!card) {
     return 0;
   }
   return card->sectors;
@@ -822,8 +803,8 @@ uint32_t sdcard_sector_size(uint8_t pdrv) {
 }
 
 sdcard_type_t sdcard_type(uint8_t pdrv) {
-  ardu_sdcard_t *card = s_cards[pdrv];
-  if (pdrv >= FF_VOLUMES || card == NULL) {
+  ardu_sdcard_t *card = pdrv < FF_VOLUMES ? s_cards[pdrv] : nullptr;
+  if (!card) {
     return CARD_NONE;
   }
   return card->type;

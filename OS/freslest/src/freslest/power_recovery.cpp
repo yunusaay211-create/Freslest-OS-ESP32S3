@@ -14,6 +14,7 @@
 #include "wifi_manager.h"
 #include "ble_advertising.h"
 #include "usb_storage.h"
+#include "storage_init.h"
 #include "../../gfx.h"
 #include "../../screen_mirror.h"
 #include "../../input.h"
@@ -363,7 +364,7 @@ bool freslestPowerCanStop(){
   return !inRecovery && healthyBoot && !screenMirrorActive() && !usbInputDeviceMode() &&
     app!=APP_USB_TRANSFER && app!=APP_FRESLEST_UPDATE && app!=APP_NETWORK_UPDATE &&
     !wifiPortalActive() && !nativeBrowserStatus().busy && !frestoreBusy() && !filesBusy() &&
-    !terminalBusy() && !usbStorageInfo().present();
+    !terminalBusy() && !freslestSdBusy() && !usbStorageInfo().present();
 }
 bool freslestPowerExecute(bool sleep,bool resetPending){
   if(!resetPending && !freslestPowerCanStop())return false;

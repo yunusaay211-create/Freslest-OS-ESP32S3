@@ -1,4 +1,4 @@
-"""Run on Linux with the bundled five-second dikey.fsv audio sample."""
+"""Run on Linux with a five-second FSV1 fixture from storage.py."""
 from pathlib import Path
 import os,sys,tempfile,subprocess
 test=Path(__file__).resolve().parent
@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as temp:
     clip=Path(sys.argv[1]).resolve()
     data=clip.read_bytes()
     clips=[]
-    for i,damaged in enumerate((data[:7],data[:40],data[:20]+b'\xff'*4+data[24:120],data[:24]+b'XXXX'+data[28:])):
+    for i,damaged in enumerate((data[:7],data[:40],data[:20]+b'\xff'*4+data[24:120],data[:24]+b'XXXX'+data[28:],data+b'EXTRA',data[:16]+b'\xff'*4+data[20:])):
         bad=p/f'bad{i}.fsv'
         bad.write_bytes(damaged)
         clips.append(bad)

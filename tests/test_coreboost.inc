@@ -60,8 +60,15 @@ int main(){
             click(12,290);click(12,220);assert(page==Page::CpuTest);
             managerLoop(millis());click(12,290);assert(page==Page::Dashboard);
             click(width/2+20,255);assert(page==Page::Storage&&volumeCount==5);
-            click(width/2+20,290);assert(volumeOffset==4);
+            click(20,265);assert(volumeOffset==4);
             click(width-42,50);assert(volume==2&&volumeOffset==0);
+            click(width/2+20,290);assert(diagnostics);
+            unsigned last=rescans,usbBefore=usbEjects,sdBefore=sdEjects;
+            click(18,245);assert(rescans==last+1);
+            click(width/2+20,245);assert(usbEjects==usbBefore+1);
+            click(width/2,50);assert(volume==1);
+            click(width/2+20,245);assert(sdEjects==sdBefore+1 && storageHint);
+            click(width/2+20,290);assert(!diagnostics);
             click(12,290);assert(page==Page::Dashboard);
             click(12,254);assert(page==Page::Overview);
             click(12,156);assert(boost::selected()==Mode::Eco);

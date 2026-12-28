@@ -138,7 +138,9 @@ class Conversion(unittest.TestCase):
         self.addCleanup(w.destroy)
         self.src=self.source()
         app=ConverterWindow(w,str(self.src))
-        self.assertIn('1.6',w.title())
+        sys.path.insert(0,str(ROOT/'installer'))
+        from release_version import OS_VERSION
+        self.assertIn(f'Freslest {OS_VERSION} ·',w.title())
         w.geometry('610x460')
         app.bounds.set('192x128')
         app.fps.set('30')

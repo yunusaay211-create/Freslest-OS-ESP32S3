@@ -11,6 +11,12 @@ struct Header {
  uint32_t rate,frames;
  unsigned samples()const{return 24000/fps;}
  unsigned limit()const{return w<=256?32768:w<=320?49152:98304;}
+ bool fits(uint64_t bytes)const{
+  if(!valid() || bytes<sizeof(Header))return false;
+  const uint64_t overhead=4+2*samples();
+  const uint64_t payload=bytes-sizeof(Header);
+  return payload>=frames*(overhead+4) && payload<=frames*(overhead+limit());
+ }
  bool valid()const{
   return !memcmp(magic,"FSV1",4)&&!reserved&&w>=64&&h>=64&&w<=480&&h<=320&&!(w%16||h%16)&&
     fps>=6&&fps<=60&&rate==24000&&!(rate%fps)&&frames&&frames<=UINT32_MAX/samples();

@@ -49,6 +49,7 @@ typedef struct {
 typedef struct msc_host_device {
     STAILQ_ENTRY(msc_host_device) tailq_entry;
     SemaphoreHandle_t transfer_done;
+    bool disconnected, claimed, listed;
     usb_device_handle_t handle;
     usb_transfer_t *xfer;
     msc_config_t config;

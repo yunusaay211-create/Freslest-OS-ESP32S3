@@ -1,5 +1,5 @@
 #include "terminal.h"
-#include "terminal_io.h"
+#include "storage_io.h"
 #include "system_labels.h"
 #include "apps.h"
 #include "coreboost.h"
@@ -48,21 +48,6 @@ void emit(const char *msg){
 }
 void say(const char *fmt,...){char s[Line];va_list ap;va_start(ap,fmt);vsnprintf(s,sizeof(s),fmt,ap);va_end(ap);emit(s);}
 int lookup(const char *s){for(unsigned i=0;i<sizeof(registry)/sizeof(*registry);++i)if(!strcmp(registry[i].name,s))return i;return -1;}
-uint64_t identity(int v){return v==1?freslestSdIdentity():v==2?usbStorageInfo().revision:1;}
-struct Mounts{
- bool held[3]{};
- bool mounted(int v){return fres3Volume(v).mounted;}
- bool acquire(int v){
-    if(v<0||held[v])return true;
-    return held[v]=v==0?mounted(0):v==1?freslestSdAcquire():usbStorageLock();
- }
- bool valid(int v){return v<0 || (held[v]&&(v==0||(v==1?freslestSdVerify(state.req.media[1]):usbStorageInfo().state==UsbStorageState::Ready&&identity(2)==state.req.media[2])));}
- int poll(int a,int b){vTaskDelay(1);return cancel.load()?ECANCELED:!valid(a)||!valid(b)?ENODEV:0;}
- const char *root(int v){return v==0?"/littlefs":v==1?freslestSdRoot():usbStorageRoot();}
- unsigned nonce(){return esp_random();}
- void emit(const char *s){::emit(s);}
- ~Mounts(){if(held[2])usbStorageUnlock();if(held[1])freslestSdRelease();}
-};
 void reportTasks(){
     unsigned cap=uxTaskGetNumberOfTasks()+8;
     auto *list=static_cast<TaskStatus_t*>(heap_caps_calloc(cap,sizeof(TaskStatus_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
@@ -86,13 +71,7 @@ void worker(void*){
         if(s.mounted&&(!s.total||s.readOnly))say("%s %s",termfs::alias(v),uiLabel(s.readOnly?"Read only":"Space unknown"));
         else if(s.mounted)say("%s %llu / %llu KiB",termfs::alias(v),(unsigned long long)(s.free/1024),(unsigned long long)(s.total/1024));
         else say("%s --",termfs::alias(v));}}
-    else{
-        Mounts mounts;
-        const auto &r=state.req;
-        bool writesSd=(termfs::volume(r.from)==1 && (r.op==termfs::Make || r.op==termfs::Touch || r.op==termfs::Delete || r.op==termfs::Move)) ||
-                      (termfs::volume(r.to)==1 && (r.op==termfs::Move || r.op==termfs::Copy));
-        error=writesSd && freslestSdReadOnly()?EROFS:termfs::execute(state.req,mounts);
-    }
+    else error=storage::run(state.req,cancel,emit);
     finished.store(true);busy.store(false);vTaskDelete(nullptr);
 }
 void start(Cmd c){
@@ -153,7 +132,7 @@ void execute(){
     if(c==Cd&&!strcmp(p,"..")){strcpy(r.from,state.cwd);char *s=strrchr(r.from,'/');if(s==r.from)r.from[1]=0;else if(s)*s=0;}
     else if(!termfs::resolve(state.cwd,n?p:c==Cd?"/":state.cwd,r.from)){emit(tr("Invalid path","Geçersiz yol"));return;}
     if(n==2&&!termfs::resolve(state.cwd,a.v[2],r.to)){emit(tr("Invalid destination","Geçersiz hedef"));return;}
-    for(int k=0;k<3;++k)r.media[k]=identity(k);
+    for(int k=0;k<3;++k)r.media[k]=storage::generation(k);
     start(c);
 }
 void draw(){

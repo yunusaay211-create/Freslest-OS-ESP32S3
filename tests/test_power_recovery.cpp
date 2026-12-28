@@ -4,7 +4,7 @@ void resetGlobals(bool erase=true){
  if(erase)nv.clear();handles.clear();logger=defaultLogger;record={};logRing={};storeOk=false;healthyBoot=false;inRecovery=false;stable=false;stableAt=0;
  idle.begin(0);fakeNow=100;resetReason=ESP_RST_POWERON;pinLevels.clear();script.clear();scriptAt=0;onPoll={};drawn.clear();
  radioCalls=restarts=sleeps=settingsWrites=otaSelects=rtcDeinits=0;wifiEnabled=btEnabled=true;
- nvsOk=commitOk=available=correctProject=hashOk=verifyOk=storageSleepOk=true;portalActive=browserBusy=deviceRole=storeBusy=false;
+ nvsOk=commitOk=available=correctProject=hashOk=verifyOk=storageSleepOk=true;portalActive=browserBusy=deviceRole=storeBusy=false;sdLeased=false;
  running={0x100000,0x1b0000,16};previousPart={0x2b0000,0x1b0000,17};previousState=ESP_OTA_IMG_VALID;
  wakeResult=btStopResult=wifiStopResult=selectResult=otaStateResult=ESP_OK;btHost=btController=0;ble={};disk={};app=APP_MENU;lastHid=0;
  for(Button*b:{&bUp,&bDown,&bLeft,&bRight,&bOk,&bBack,&bFire}){b->stable=HIGH;b->lastRead=HIGH;b->pressedEdge=false;}
@@ -75,6 +75,8 @@ void sleepTests(){
  bOk.stable=HIGH;fakeNow=599999;freslestIdleUpdate(fakeNow);assert(!sleeps);
  lastHid=fakeNow;fakeNow++;freslestIdleUpdate(fakeNow);assert(!sleeps);
  resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;wakeResult=ESP_FAIL;freslestIdleUpdate(fakeNow);assert(!sleeps&&rtcDeinits==2&&radioCalls==0);
+ resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;sdLeased=true;
+ freslestIdleUpdate(fakeNow);assert(!sleeps&&!freslestPowerCanStop()&&!radioCalls);
  resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;storageSleepOk=false;freslestIdleUpdate(fakeNow);assert(!sleeps&&rtcDeinits==2&&radioCalls==0);
  resetGlobals();freslestSafetyBegin();healthyBoot=true;idle.begin(0);fakeNow=300000;btHost=btController=2;ble.enabled=true;
  try{freslestIdleUpdate(fakeNow);assert(false);}catch(Slept&){}assert(btHost==0&&btController==0&&radioCalls==4);

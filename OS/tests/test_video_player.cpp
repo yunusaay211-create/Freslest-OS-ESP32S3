@@ -17,7 +17,7 @@ static void gfxDamage(int x,int y,int w,int h){
     assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=tft.width()&&y+h<=tft.height());
 }
 static bool desktopOpenApp(int){return false;}
-static uint64_t freslestSdIdentity(){return testSd?testIdentity:0;}
+
 constexpr unsigned MALLOC_CAP_SPIRAM=1,MALLOC_CAP_8BIT=2;
 constexpr int APP_VIDEO=100;
 static void *heap_caps_malloc(size_t n,unsigned){

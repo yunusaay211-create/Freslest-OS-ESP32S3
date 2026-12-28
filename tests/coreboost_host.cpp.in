@@ -120,3 +120,21 @@ struct Canvas {
     void fillTriangle(int,int,int,int,int,int,int){++triangles;}
 } tft;
 void gfxDamage(int x,int y,int w,int h){++damageCalls;tft.rect(x,y,w,h);}
+
+#include "storage_init.h"
+#include "usb_storage.h"
+#include "storage_stats.h"
+static unsigned rescans=0,usbEjects=0,sdEjects=0;
+PartyVolume fres3Snapshot(unsigned i){return fres3Volume(i);}
+SdInfo freslestSdInfo(){return {};}
+UsbStorageInfo usbStorageInfo(){return {};}
+const char* freslestStorageStatus(){return "Ready";}
+void partyRefreshRegistry(){++rescans;}
+bool usbStorageRetry(){return true;}
+bool usbStorageEject(){++usbEjects;return true;}
+bool freslestSdRetry(){return true;}
+bool freslestSdEject(){++sdEjects;return false;}
+namespace storage {
+Counters counters(unsigned){return {65536,32768,2};}
+const char* path(int i){return i==1?"/sd":i==2?"/usb":"/littlefs";}
+}

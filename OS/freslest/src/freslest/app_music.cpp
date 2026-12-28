@@ -5,6 +5,13 @@
 #include "../../usb_input.h"
 #include "fmui_controls.h"
 #include "ui_layout.h"
+#include "desktop.h"
+#include "coreboost.h"
+#include "storage_io.h"
+#include "wave_pcm.h"
+#include "movie_audio.h"
+#include <new>
+#include <esp_attr.h>
 
 namespace {
 MusicInfo shown{};
@@ -16,6 +23,110 @@ fmui::Rect key(int i){
     if(i>=4){i-=4;n=2;y+=34;}
     int cell=(w-2*x)/n;
     return {x+i*cell,y,cell-4,28};
+}
+// WAV files use the board's PWM output. The DFPlayer has its own microSD
+// and is never asked to open an ESP VFS path.
+struct WaveSource {
+    char name[320];
+    unsigned volume;
+    uint64_t generation;
+    int16_t block[2048];
+};
+EXT_RAM_BSS_ATTR WaveSource source;
+std::atomic<bool> workerDone{true},cancelWave{false};
+std::atomic<unsigned> samples{0};
+const char *workerError=nullptr;
+movie::Audio *pwm=nullptr;
+bool queuedWave=false,waveMode=false,paused=false;
+unsigned previousTime=0;
+void waveReader(void*){
+    {
+        termfs::Request request{};
+        const auto v=source.volume;
+        request.media[v]=source.generation;
+        storage::Mounts mounts{request,cancelWave,nullptr};
+        FILE *file=mounts.acquire(v)&&mounts.valid(v)?fopen(source.name,"rb"):nullptr;
+        auto *pcm=new(std::nothrow) WavePcm;
+        if(!file || !pcm || !pcm->open(file))workerError="Cannot read PCM WAV";
+        else{
+            unsigned checked=millis();
+            while(!cancelWave){
+                if(v==2 || millis()-checked>=500){
+                    checked=millis();
+                    if(!mounts.valid(v)){workerError="Storage changed";break;}
+                }
+                if(!samples){
+                    int n=pcm->read(source.block,2048);
+                    if(n<0){workerError="WAV read failed";break;}
+                    if(!n)break;
+                    samples=n;
+                }
+                vTaskDelay(pdMS_TO_TICKS(5)+1);
+            }
+        }
+        if(file)fclose(file);
+        delete pcm;
+    }
+    workerDone=true;
+    vTaskDelete(nullptr);
+}
+void closeWave(){
+    cancelWave=true;
+    if(pwm){pwm->end();delete pwm;pwm=nullptr;}
+}
+void waveScreen(const char *error=nullptr){
+    using namespace fmui;
+    const auto &th=TH();
+    int w=tft.width(),y=uiHeaderHeight(w)+8;
+    tft.fillScreen(th.bg);drawHeader("Music Player");drawFooter("OK Pause  U/D Volume","BACK Files");
+    char text[64];
+    snprintf(text,sizeof(text),"PCM WAV  /  PWM     %s",storage::path(source.volume));
+    label({12,y,w-24,18},text,th.dim,th.bg);
+    auto *base=strrchr(source.name,'/');
+    label({12,y+23,w-24,20},base?base+1:source.name,th.text,th.bg);
+    if(error)label({12,y+54,w-24,22},uiLabel(error),TFT_RED,th.bg);
+    else{
+        unsigned seconds=pwm->pos/24000;
+        previousTime=seconds;
+        snprintf(text,sizeof(text),"%u:%02u    %s %d%%",seconds/60,seconds%60,uiLabel("Volume"),soundVolume*100/255);
+        label({12,y+50,w-24,20},text,th.text,th.bg);
+        for(int i=1;i<6;i++)if(i!=2)button(key(i),uiLabel(i==1?(paused?"Play":"Pause"):i==3?"Stop":i==4?"Volume -":"Volume +"),i==1);
+    }
+}
+void startWave(){
+    queuedWave=false;waveMode=true;paused=false;
+    workerError=nullptr;samples=0;cancelWave=false;
+    if(!soundEnabled || !FL_HAS(PWM)){
+        waveScreen("Enable sound and PWM output");return;
+    }
+    pwm=new(std::nothrow) movie::Audio;
+    if(pwm && pwm->begin() && pwm->pwm && boost::ioHeadroom(6144)){
+        workerDone=false;
+        if(xTaskCreatePinnedToCore(waveReader,"wav_io",6144,nullptr,2,nullptr,boost::ioCore())==pdPASS){
+            waveScreen();return;
+        }
+        workerDone=true;
+    }
+    closeWave();waveScreen("PWM or memory unavailable");
+}
+void playWave(){
+    int k=bOk.pressed()?1:bFire.pressed()?3:bDown.pressed()?4:bUp.pressed()?5:-1;
+    for(int i=1;i<6;i++)if(i!=2){auto r=key(i);if(usbInputHit(r.x,r.y,r.w,r.h))k=i;}
+    if(bBack.pressed()||k==3){enterApp(desktopHasWindow()?APP_APPS:APP_FILES);return;}
+    if(!pwm)return;
+    const bool done=workerDone.load();
+    if((done&&workerError)||storage::generation(source.volume)!=source.generation){
+        closeWave();waveScreen(done&&workerError?workerError:"Storage changed");return;
+    }
+    if(k==1)paused=!paused;
+    if(k>=4){soundVolume=constrain(soundVolume+(k==4?-9:9),0,255);volumeChanged=true;}
+    unsigned n=samples;
+    if(n && pwm->feed(source.block,n,soundVolume))samples=0;
+    pwm->playing=!paused && (pwm->written>=4096 || done);
+    if(done && !samples && pwm->pos==pwm->written){
+        closeWave();waveScreen("Stopped");return;
+    }
+    if(k>=0 || previousTime!=pwm->pos/24000)waveScreen();
 }
 void paint(){
     using namespace fmui;
@@ -41,16 +152,28 @@ void paint(){
         bool enabled=i==3?shown.status!=MusicStatus::Disabled:i>=4?soundEnabled&&shown.status!=MusicStatus::Disabled:usable;
         button(key(i),uiLabel(keys[i]),!enabled?State::Disabled:i==pressed?State::Pressed:i==1?State::Focused:State::Normal);
     }
+    label({12,top+140,w-24,18},"WAV / PWM: Files",th.dim,th.bg);
 }
+}
+bool musicFromFiles(const char *file,unsigned volume,uint64_t id){
+    if(queuedWave||!workerDone||volume>=3||!id||strlen(file)>=sizeof(source.name))return false;
+    strcpy(source.name,file);source.volume=volume;source.generation=id;queuedWave=true;
+    if(desktopHasWindow()){
+        if(!desktopOpenApp(APP_MUSIC)){queuedWave=false;return false;}
+    }else enterApp(APP_MUSIC);
+    return true;
 }
 void musicEnter(){
-    musicOwn(true);pressed=-1;volumeChanged=false;paint();
+    musicOwn(true);pressed=-1;volumeChanged=false;
+    if(queuedWave)startWave();else paint();
 }
 void musicExit(){
+    if(waveMode){closeWave();waveMode=false;}
     musicOwn(false);
     if(volumeChanged){settingsSave();volumeChanged=false;}
 }
 void musicLoop(uint32_t now){
+    if(waveMode){playWave();return;}
     if(bBack.pressed()){enterApp(APP_APPS);return;}
     int k=bLeft.pressed()?0:bOk.pressed()?1:bRight.pressed()?2:bFire.pressed()?3:bDown.pressed()?4:bUp.pressed()?5:-1;
     for(int i=0;i<6;++i){auto r=key(i);if(usbInputHit(r.x,r.y,r.w,r.h))k=i;}

@@ -1,6 +1,8 @@
 // Linux simulation. Player, decoder, PCM producer and ISR bodies are pulled
 // directly from OS sources. Only FreeRTOS, clock, GPIO and display are mocked.
 #include <chrono>
+#include <sys/stat.h>
+#define MALLOC_CAP_SPIRAM 4
 #include <thread>
 #include <vector>
 #include <atomic>
@@ -11,7 +13,8 @@
 using namespace std;
 static int mode,lcd;
 static bool vga;
-static unsigned msec,displayed,pulses,volume,slowed;
+static atomic<unsigned> msec;
+static unsigned displayed,pulses,volume,slowed;
 static bool pause_seen,info_seen,sd_fast;
 static thread::id ui;
 static vector<thread> workers;
@@ -106,7 +109,7 @@ bool gfxMovie(uint16_t *px,int w,int h,const char *hud){
  return true;
 }
 static uint64_t freslestSdIdentity(){return 100;}
-static bool freslestSdVerify(uint64_t id){return id==100;}
+static bool freslestSdVerify(uint64_t id){return id==100 && !(mode==22 && msec>1200);}
 static int64_t esp_timer_get_time(){
  return chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -120,7 +123,7 @@ void run(const char *file,int test,bool sd=true,int width=480,bool useVga=false)
  for(auto &w:workers)w.join();
  workers.clear();
  assert(!clockActive);
- printf("%2d  %s %u ms %u presentations  %s\n",test,sd?"SD":"USB",msec,displayed,err?err:"OK");fflush(stdout);
+ printf("%2d  %s %u ms %u presentations  %s\n",test,sd?"SD":"USB",msec.load(),displayed,err?err:"OK");fflush(stdout);
  if((test>=5&&test<=12&&test!=7)||test>=16){assert(err);return;}
  if(test==7)assert(allocs==6);
  assert(!err&&displayed&&fast==sd);
@@ -133,8 +136,9 @@ void run(const char *file,int test,bool sd=true,int width=480,bool useVga=false)
  if(test!=14)assert(pulses>0);
 }
 int main(int argc,char **argv){
- assert(argc==6&&movie::isMovie("a.FSV")&&!movie::isMovie("file.mp4"));
+ assert(argc==8&&movie::isMovie("a.FSV")&&!movie::isMovie("file.mp4"));
  for(int i=0;i<16;i++)run(argv[1],i,i%2==0,i%3?320:480,i%4==3);
- for(int i=2;i<6;i++)run(argv[i],i+14);
- puts("PASS 20 playback cases");
+ for(int i=2;i<8;i++)run(argv[i],i+14);
+ run(argv[1],22);
+ puts("PASS 23 playback cases");
 }

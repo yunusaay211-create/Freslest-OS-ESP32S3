@@ -19,6 +19,9 @@
 #include "sd_defines.h"
 // #include "diskio.h"
 
+// Last lifecycle result (FR_* or esp_err_t) and the programmed clock, Hz.
+int sdcard_last_error();
+uint32_t sdcard_clock_hz();
 uint8_t sdcard_init(uint8_t cs, SPIClass *spi, int hz, bool open_drain_cs);
 uint8_t sdcard_uninit(uint8_t pdrv);
 

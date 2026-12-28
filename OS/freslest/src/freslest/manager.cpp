@@ -6,6 +6,9 @@
 #include "coreboost.h"
 #include "frestore.h"
 #include "party_storage.h"
+#include "storage_io.h"
+#include "storage_stats.h"
+#include "party_link.h"
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
 #include "../../gfx.h"
@@ -234,11 +237,35 @@ void dashboard(uint32_t now,bool full){
 unsigned volume=0,volumeOffset=0,volumeCount=0;
 constexpr unsigned VolumeRows=4;
 const char *const volumes[]={"Internal","SD Card","USB"};
+bool diagnostics=false;
+const char *storageHint=nullptr;
+void storageDetails(){
+    auto sd=freslestSdInfo();
+    auto usb=usbStorageInfo();
+    auto io=storage::counters(volume);
+    const bool card=volume==1;
+    const bool busy=card?(sd.users||sd.probing):volume?usb.busy:io.open;
+    char text[84];
+    snprintf(text,sizeof(text),"%s  g%lu  %s  open %u",storage::path(volume),
+        (unsigned long)(card?sd.generation:volume?usb.revision:1),busy?"BUSY":"",io.open);
+    label(8,Y(120),text,TH().accent);
+    if(card)snprintf(text,sizeof(text),"SPI %u kHz   leases %u",unsigned(sd.clockHz/1000),sd.users);
+    else if(volume)snprintf(text,sizeof(text),"MSC %04x:%04x   LUN 0",usb.vendor,usb.product);
+    else strcpy(text,"LittleFS");
+    label(8,Y(140),text);
+    snprintf(text,sizeof(text),"I/O KiB   R %llu   W %llu",(unsigned long long)(io.read>>10),(unsigned long long)(io.written>>10));
+    label(8,Y(160),text);
+    snprintf(text,sizeof(text),"Error %d   retries %u",card?sd.error:volume?usb.error:0,card?sd.retries:volume?unsigned(usb.retries):0);
+    label(8,Y(180),text);
+    label(8,Y(200),storageHint?storageHint:card?sd.message:volume?usb.message:freslestStorageStatus(),TH().dim);
+    tile(-1,8,Y(234),half()-14,Y(28),"OK Rescan");
+    if(volume)tile(-1,half()+3,Y(234),half()-12,Y(28),"UP Eject");
+}
 void storagePage(){
     clear();title("Storage Manager");
     int w=(tft.width()-16)/3;
     for(unsigned i=0;i<3;++i){int x=8+i*w;key(x,Y(38),w-2,Y(28),volumes[i],TH().text,volume==i?TH().selbg:TH().panel);}
-    auto v=fres3Volume(volume);char text[80];
+    auto v=fres3Snapshot(volume);char text[80];
     if(volume==0){
         if(uint32_t bytes=systemFlashBytes())snprintf(text,sizeof(text),uiLabel("Physical flash: %u MiB"),unsigned(bytes>>20));
         else strcpy(text,"Physical flash: unavailable");
@@ -249,6 +276,12 @@ void storagePage(){
     else if(v.mounted){
         snprintf(text,sizeof(text),uiLabel("Files: %llu KiB free of %llu KiB"),(unsigned long long)(v.free/1024),(unsigned long long)(v.total/1024));label(8,Y(98),text);
     }else if(volume==0)label(8,Y(98),uiLabel("File storage unavailable"),TH().dim);
+    tile(-1,8,Y(279),half()-14,Y(28),uiLabel("Back"));
+    if(diagnostics){
+        storageDetails();
+        tile(-1,half()+3,Y(279),half()-12,Y(28),"FIRE Apps");
+        return;
+    }
     snprintf(text,sizeof(text),"Fres3Party: %.28s",fres3Connection());label(8,Y(119),text);
     snprintf(text,sizeof(text),"%.30s   %u%%",fres3Activity(),fres3Progress());label(8,Y(138),text,TH().dim);
     party::Item items[VolumeRows+1]{};
@@ -259,8 +292,8 @@ void storagePage(){
         snprintf(text,sizeof(text),"%.32s  v%u",items[n].name,unsigned(items[n].where.version));label(8,Y(181+n*18),text);
     }
     if(!volumeCount)label(8,Y(181),v.mounted?"No verified apps":"Storage unavailable",TH().dim);
-    tile(-1,8,Y(279),half()-14,Y(28),uiLabel("Back"));
-    tile(-1,half()+3,Y(279),half()-12,Y(28),volumeCount>VolumeRows?"Next apps":"First page");
+    if(volumeCount>VolumeRows || volumeOffset)tile(-1,8,Y(257),half()-14,Y(20),"Next apps");
+    tile(-1,half()+3,Y(279),half()-12,Y(28),"FIRE Diagnostics");
 }
 void beginTest(Page target){
     releaseTest();page=target;testStep=0;testUs=0;checksum=1;testResult="";
@@ -330,7 +363,8 @@ void managerLoop(uint32_t now) {
             case 2:beginTest(Page::RamTest);break;
             case 3:enterApp(APP_SYSINFO);break;
             case 4:switchPage(Page::Overview);break;
-            case 5:page=Page::Storage;volume=volumeOffset=0;storagePage();break;
+            case 5:page=Page::Storage;volume=volumeOffset=0;diagnostics=false;storageHint=nullptr;
+                partyRefreshRegistry();storagePage();break;
             }
         }else if(now-refreshAt>=1000){refreshAt=now;dashboard(now,false);}
         return;
@@ -341,8 +375,28 @@ void managerLoop(uint32_t now) {
         if(bLeft.pressed()||bRight.pressed()){volume=(volume+(bLeft.pressed()?2:1))%3;volumeOffset=0;redraw=true;}
         int w=(tft.width()-16)/3;
         for(unsigned i=0;i<3;++i)if(hit(8+i*w,Y(38),w-2,Y(28))){volume=i;volumeOffset=0;redraw=true;}
-        if(bDown.pressed()||bOk.pressed()||hit(half()+3,Y(279),half()-12,Y(28))){volumeOffset=volumeCount>VolumeRows?volumeOffset+VolumeRows:0;redraw=true;}
-        if(bUp.pressed()){volumeOffset=volumeOffset>=VolumeRows?volumeOffset-VolumeRows:0;redraw=true;}
+        if(bFire.pressed()||hit(half()+3,Y(279),half()-12,Y(28))){
+            diagnostics=!diagnostics;redraw=true;
+        }
+        if(redraw)storageHint=nullptr;
+        if(diagnostics){
+            if(bOk.pressed()||hit(8,Y(234),half()-14,Y(28))){
+                bool ok=!volume || (volume==1?freslestSdRetry():
+                    usbStorageInfo().state==UsbStorageState::Ready || usbStorageRetry());
+                storageHint=ok?nullptr:"Storage busy. Retry.";
+                if(ok)partyRefreshRegistry();
+                redraw=true;
+            }
+            if(volume && (bUp.pressed()||hit(half()+3,Y(234),half()-12,Y(28)))){
+                bool ok=volume==1?freslestSdEject():usbStorageEject();
+                storageHint=ok?nullptr:"Storage busy. Retry.";redraw=true;
+            }
+        }else{
+            if(bDown.pressed()||bOk.pressed()||hit(8,Y(257),half()-14,Y(20))){
+                volumeOffset=volumeCount>VolumeRows?volumeOffset+VolumeRows:0;redraw=true;
+            }
+            if(bUp.pressed()){volumeOffset=volumeOffset>=VolumeRows?volumeOffset-VolumeRows:0;redraw=true;}
+        }
         if(redraw||now-refreshAt>=2000){refreshAt=now;storagePage();}
         return;
     }

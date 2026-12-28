@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-set(PROJECT_VER "1.6")
+set(PROJECT_VER "1.6.1")
 set(EXTRA_COMPONENT_DIRS "../shared_components")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(freslest_os_s3)
@@ -25,3 +25,12 @@ target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--wrap=siscanf,--defs
 # File decoding is owned by the OS, no include-order-dependent FS extension.
 target_compile_definitions(__idf_main PRIVATE FRESLEST_LGFX_CORE_ONLY=1)
 target_compile_definitions(__idf_LovyanGFX PRIVATE FRESLEST_LGFX_CORE_ONLY=1)
+# strftime's integer-only sniprintf has snprintf's ABI. Share the existing
+# formatter so storage diagnostics and UTF-8 paths fit the same A/B slots.
+target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--wrap=sniprintf,--defsym=__wrap_sniprintf=snprintf")
+foreach(storage_lib __idf_usb_host_msc __idf_fatfs __idf_esp_http_client __idf_json)
+    target_compile_options(${storage_lib} PRIVATE -flto=auto)
+endforeach()
+target_compile_definitions(__idf_usb_host_msc PRIVATE FRESLEST_MSC_NO_AUTOFMT=1)
+# Count completed regular-file I/O, including stdio, for Storage Manager.
+target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--wrap=_open_r,--wrap=_close_r,--wrap=_read_r,--wrap=_write_r")

@@ -75,6 +75,7 @@ void setup() {
   if(freslestUpdateRunRequested())return;
   freslestSafetyStage(FreslestBootStage::Usb);
   usbInputBegin();
+  if(usbInputHostMode())usbStorageBegin();
   systemStatusBegin();audioInit();audioBootMelody();
   desktopBegin();
   boost::begin();

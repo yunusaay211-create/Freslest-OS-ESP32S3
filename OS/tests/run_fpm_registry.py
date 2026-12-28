@@ -62,7 +62,7 @@ static Item *published=nullptr;
 static unsigned registered=0;
 static std::atomic<uint32_t> generation{0};
 static std::atomic_flag installing=ATOMIC_FLAG_INIT;
-'''+cut('bool makeDir','void directory(')+cut('struct Scan','bool scanDir')+cut('constexpr unsigned LocalOwner','\n}\nPartyVolume fres3Volume')+r'''
+'''+cut('bool makeDir','void directory(')+cut('struct Scan','bool scanDir')+cut('constexpr unsigned LocalOwner','\n}\nuint64_t fres3LockedFree')+r'''
 namespace party {
 '''+cut('unsigned registryPage','bool readInstalled')+cut('bool readInstalled','    char dir[70];directory(dir,where.volume')+r'''
     (void)out;return false;

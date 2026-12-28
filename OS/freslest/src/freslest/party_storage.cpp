@@ -5,6 +5,8 @@
 #include <nvs.h>
 #include "frestore_starter.h"
 #include "storage_init.h"
+#include "storage_guard.h"
+#include "storage_io.h"
 #include "usb_storage.h"
 #include "../../usb_input.h"
 #include <Arduino.h>
@@ -37,7 +39,7 @@ portMUX_TYPE registryLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint32_t> generation{0};
 std::atomic_flag installing = ATOMIC_FLAG_INIT;
 const char *root(unsigned v) {
-    return v == Internal ? FRESLEST_INTERNAL_ROOT : v == Sd ? freslestSdRoot() : usbStorageRoot();
+    return storage::path(v);
 }
 bool present(unsigned v) {
     return (v == Internal && esp_littlefs_mounted("spiffs")) || (v == Sd && freslestSdMounted()) ||
@@ -47,13 +49,14 @@ PartyVolume volumeUnlocked(unsigned v) {
     PartyVolume result{};
     if (!present(v)) return result;
     result.mounted=true;
-    result.readOnly=v==Sd && freslestSdReadOnly();
+    result.readOnly=v==Sd?freslestSdReadOnly():v==Usb && usbStorageInfo().readOnly;
     if (v == Internal) {
         size_t total=0, used=0;
         if (esp_littlefs_info("spiffs",&total,&used)==ESP_OK && used<=total)
             result={total,total-used,true};
     } else {
         uint64_t total=0,available=0;
+        storage::FatLifecycle lifecycle; // Protect IDF's global VFS context lookup.
         if(esp_vfs_fat_info(root(v),&total,&available)==ESP_OK && available<=total){
             result.total=total;result.free=available;
         }
@@ -69,6 +72,18 @@ struct Disk {
         if(ok && v==Sd)freslestSdRelease();
     }
 };
+// f_getfree may scan a large FAT. Populate capacity only in a worker;
+// never keep the registry critical section across a filesystem call.
+PartyVolume capacity[Volumes]{};
+uint64_t capacityId[Volumes]{};
+PartyVolume measure(unsigned v){
+    uint64_t id=storage::generation(v);
+    auto value=volumeUnlocked(v);
+    portENTER_CRITICAL(&registryLock);
+    capacityId[v]=id;capacity[v]=value;
+    portEXIT_CRITICAL(&registryLock);
+    return value;
+}
 bool makeDir(const char *p) { return mkdir(p,0777)==0 || errno==EEXIST; }
 bool eraseFile(const char *p) { return unlink(p)==0 || errno==ENOENT; }
 bool finish(FILE *f,bool ok) {
@@ -175,12 +190,24 @@ bool matchesMedia(const Location &item) {
     return present(item.volume) && (item.volume==Internal || mediaIdentity(item.volume,false)==item.media);
 }
 }
+uint64_t fres3LockedFree(unsigned index){
+    return measure(index).free;
+}
+PartyVolume fres3Snapshot(unsigned index){
+    if(index>=party::Volumes || !present(index))return {};
+    uint64_t id=storage::generation(index);
+    portENTER_CRITICAL(&registryLock);
+    auto result=capacityId[index]==id?capacity[index]:PartyVolume{};
+    portEXIT_CRITICAL(&registryLock);
+    result.mounted=true;result.readOnly=index==Sd?freslestSdReadOnly():index==Usb && usbStorageInfo().readOnly;
+    return result;
+}
 PartyVolume fres3Volume(unsigned index) {
     if(index>=party::Volumes) return {};
     Disk lock(index);
-    if(lock.ok)return volumeUnlocked(index);
+    if(lock.ok)return measure(index);
     // A background CID probe temporarily excludes leases, not the mounted drive.
-    return {0,0,present(index),index==Sd && freslestSdReadOnly()};
+    return {0,0,present(index),index==Sd?freslestSdReadOnly():index==Usb && usbStorageInfo().readOnly};
 }
 namespace party {
 static bool validServer(const FreStoreTrust &server){
@@ -255,6 +282,7 @@ bool scanRegistry() {
             if(present(v))ok=false;
             continue;
         }
+        measure(v);
         ok=scanLocal(scanned,v);
         for(unsigned i=0;i<4 && ok;++i){
             if(!owners[i].fingerprint[0])continue;
@@ -347,7 +375,7 @@ bool removeInstalled(const Location &where) {
 }
 const char *Install::fail(const char *reason){cancel();return reason;}
 const char *Install::begin(unsigned volume,const char *envelope,size_t size,const char *id,
-                           uint32_t version,uint32_t assetBytes) {
+                           uint32_t version,uint32_t assetBytes,uint64_t expectedMount) {
     if(staged || volume>=Volumes || !frestore::validId(id) || !size || size>frestore::PackageBytes)
         return "Invalid installation request.";
     if(!publisher(0).fingerprint[0] || !frestore::parseCard(envelope,size,publisher(0).key,card)
@@ -361,6 +389,9 @@ const char *Install::begin(unsigned volume,const char *envelope,size_t size,cons
     staged=true;target=volume;
     if(volume==Usb && !(locked=usbStorageLock()))return fail("USB Storage is busy.");
     if(volume==Sd && !(locked=freslestSdAcquire()))return fail("SD Card is unavailable.");
+    // A package can take minutes to download. Bind the user selection before
+    // touching even the staging directory of a replacement medium.
+    if(!expectedMount || storage::generation(volume)!=expectedMount)return fail("Storage changed. Select again.");
     char dir[70],base[70];directory(dir,volume,0);directory(base,volume,0,true);
     if(!present(volume) || (volume==Sd && (freslestSdReadOnly() || !freslestSdVerify(freslestSdIdentity()))) ||
        !makeDir(base) || !makeDir(dir) || !(media=mediaIdentity(volume,true)))

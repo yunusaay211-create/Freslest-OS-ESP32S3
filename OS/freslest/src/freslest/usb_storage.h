@@ -1,10 +1,14 @@
 #pragma once
 #include <stdint.h>
-enum class UsbStorageState : uint8_t { Disabled, Absent, Mounting, Ready, Error, Ejected };
+enum class UsbStorageState : uint8_t { Disabled, Absent, Mounting, Ready, Error, Ejected, Ejecting };
 struct UsbStorageInfo {
   UsbStorageState state=UsbStorageState::Disabled;
   uint32_t revision=0;
   uint64_t bytes=0;
+  uint16_t vendor=0, product=0;
+  int error=0;
+  uint8_t retries=0;
+  bool busy=false,readOnly=false;
   char message[80]="USB storage not started";
   bool present() const { return state!=UsbStorageState::Disabled&&state!=UsbStorageState::Absent; }
 };

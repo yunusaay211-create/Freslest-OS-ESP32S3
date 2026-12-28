@@ -29,7 +29,7 @@ bool FileBrowser::fullPath(const char *name, char *out, size_t size) const {
     return false;
   int n = snprintf(out, size, "%s%s%s%s", mount_, path_,
                    name && strcmp(path_, "/") ? "/" : "", name ? name : "");
-  return n >= 0 && (size_t)n < size;
+  return n>=0 && size_t(n)<size && size_t(n)-strlen(mount_)<PATH_SIZE;
 }
 bool FileBrowser::refresh() {
   endPreview();
@@ -43,7 +43,11 @@ bool FileBrowser::refresh() {
   DIR *d = opendir(full);
   if (!d)
     return fail("Cannot read folder. Files kept.");
-  while (auto *item = readdir(d)) {
+  int error=0;
+  for(;;){
+    errno=0;
+    auto *item=readdir(d);
+    if(!item){error=errno;break;}
     if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, ".."))
       continue;
     if (strlen(item->d_name) >= NAME_SIZE) {
@@ -65,7 +69,10 @@ bool FileBrowser::refresh() {
     e.directory = S_ISDIR(st.st_mode);
     e.bytes = e.directory ? 0 : st.st_size;
   }
-  closedir(d);
+  if(closedir(d) || error){
+    count_=0;
+    return fail("Folder read failed. Retry.");
+  }
   for (unsigned i = 1; i < count_; ++i) {
     Entry value = entries_[i];
     unsigned j = i;

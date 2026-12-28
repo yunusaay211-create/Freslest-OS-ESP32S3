@@ -71,6 +71,8 @@ esp_err_t msc_host_vfs_register(msc_host_device_handle_t device,
 esp_err_t msc_host_vfs_unregister(msc_host_vfs_handle_t vfs_handle);
 
 int msc_host_vfs_get_last_mount_result(void);
+/** True for a GPT partition exported by the read-only FatFs mapping. */
+bool msc_host_vfs_read_only(msc_host_vfs_handle_t vfs);
 #ifdef __cplusplus
 }
 #endif

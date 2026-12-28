@@ -64,5 +64,22 @@ inline bool freslestSdAcquire(){return testSd;}
 inline void freslestSdRelease(){}
 inline bool freslestSdVerify(uint64_t id){return testSd && id==testIdentity;}
 struct PartyVolume{uint64_t total,free;bool mounted;bool readOnly=false;};
-inline PartyVolume fres3Volume(unsigned){return {0,0,testSd};}
+inline PartyVolume fres3Volume(unsigned v){return {0,0,v==0 || (v==1?testSd:hostUsb.state==UsbStorageState::Ready)};}
 namespace party{inline uint64_t mediaIdentity(unsigned,bool){return testIdentity;}}
+
+#include "../../freslest/src/freslest/storage_init.h"
+#include "../../freslest/src/freslest/text_entry.h"
+inline uint64_t freslestSdIdentity(){return testSd?testIdentity:0;}
+inline SdInfo freslestSdInfo(){SdInfo s{};s.state=testSd?SdState::Ready:SdState::Absent;s.message=testSd?"SD ready":"SD missing";return s;}
+inline bool freslestSdEject(){testSd=false;return true;}
+inline bool freslestSdRetry(){return true;}
+inline bool freslestSdProbing(){return false;}
+inline uint64_t fres3LockedFree(unsigned){return 1ULL<<34;}
+inline unsigned esp_random(){return 9;}
+inline void vTaskDelay(int){}
+inline std::string testTyped;
+inline void textEntryBegin(const char*,const char*,unsigned,bool){}
+inline TextEntryResult textEntryTakeResult(char *out,size_t cap){
+    snprintf(out,cap,"%s",testTyped.c_str());return TextEntryResult::Accepted;
+}
+inline PartyVolume fres3Snapshot(unsigned i){return fres3Volume(i);}

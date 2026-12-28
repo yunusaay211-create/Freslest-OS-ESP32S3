@@ -11,6 +11,7 @@
 #include "coreboost.h"
 #include "system_status.h"
 #include "storage_init.h"
+#include "storage_io.h"
 #include "text_entry.h"
 #include "usb_storage.h"
 #include <WiFi.h>
@@ -24,7 +25,7 @@
 
 namespace {
 using namespace frestore;
-enum class Job { Idle, Scan, Catalog, Install, Open, Remove };
+enum class Job { Idle, Scan, Catalog, Install, Open, Remove, Capacity };
 enum class View { List, Detail, Destination, Card, ConfirmRemove, Usb, Trust };
 EXT_RAM_BSS_ATTR FreStoreTrust candidate;
 char candidateId[17];
@@ -41,6 +42,7 @@ App choice{};
 party::Item local{};
 party::Plan placement{};
 PartyVolume volumes[3]{};
+uint64_t selectionMount[3]{};
 unsigned count=0,page=0,pages=0,category=0,selected=0,top=0,lineTop=0;
 bool pendingCatalog=false;
 std::atomic<bool> catalogVerified{false};
@@ -71,6 +73,9 @@ bool download(const char *route,size_t limit,size_t &received,bool asset=false){
         else{
             ok=true;
             while(ok && received<(size_t)bytes && !cancelled.load()){
+                if(job==Job::Install && storage::generation(dest)!=selectionMount[dest]){
+                    ok=fail("Storage removed. Installation cancelled.");break;
+                }
                 char *buffer=asset?payload:payload+received;
                 size_t block=std::min<size_t>(boost::ioBlock(),bytes-received);
                 int n=esp_http_client_read(h,buffer,block);
@@ -111,7 +116,7 @@ void wifiInstall(){
     size_t n;
     if(!download(route,choice.size,n))return;
     if(!matches(payload,n,choice)){workerMessage="Invalid package checksum.";return;}
-    workerMessage=installer.begin(dest,payload,n,choice.id,choice.version,choice.assetSize);
+    workerMessage=installer.begin(dest,payload,n,choice.id,choice.version,choice.assetSize,selectionMount[dest]);
     if(workerMessage)return;
     if(choice.assetSize){
         strcat(route,"/asset");
@@ -123,6 +128,13 @@ void wifiInstall(){
 }
 void work(void*){
     switch(job){
+    case Job::Capacity:
+        for(unsigned i=0;i<3;++i){
+            selectionMount[i]=storage::generation(i);
+            volumes[i]=fres3Volume(i);
+            if(selectionMount[i]!=storage::generation(i))volumes[i]={};
+        }
+        break;
     case Job::Scan: workerMessage=party::scanRegistry()?"":"Cannot read installed applications.";break;
     case Job::Catalog: fetchPage(); break;
     case Job::Install: wifiInstall();break;
@@ -142,9 +154,11 @@ bool start(Job next){
     }
     dirty=true;return true;
 }
+void destination();
 void finishJob(){
     if(job==Job::Idle || !done.load(std::memory_order_acquire))return;
     auto last=job;job=Job::Idle;message=workerMessage?workerMessage:"";
+    if(last==Job::Capacity)destination();
     if(last==Job::Open && !*message){
         if(fpm::store.image.size)fpm::store.open(local.where.owner!=4);
         view=View::Card;lineTop=0;
@@ -248,7 +262,6 @@ void draw(){
 }
 void catalog(unsigned next){page=next;selected=top=0;count=0;start(Job::Catalog);}
 void destination(){
-    for(unsigned i=0;i<3;++i)volumes[i]=fres3Volume(i);
     placement=party::plan(choice.size,choice.assetSize,choice.targetMask,volumes,!usbInputHostMode());
     dest=placement.preferred;
     if(frestore::newerOsVersion(choice.minimumOs,esp_app_get_description()->version)){
@@ -285,7 +298,7 @@ bool partyLocalBusy(){return job!=Job::Idle || view==View::Trust;}
 bool frestoreBusy(){return partyLocalBusy() || partyLinkBusy();}
 const char *fres3Activity(){
     if(partyLinkBusy())return "USB transfer";
-    constexpr const char *states[]={"Idle","Reading storage","Loading catalog","Installing via Wi-Fi","Opening app","Removing app"};
+    constexpr const char *states[]={"Idle","Reading storage","Loading catalog","Installing via Wi-Fi","Opening app","Removing app","Reading storage"};
     return states[(unsigned)job];
 }
 unsigned fres3Progress(){return partyLinkBusy()?partyLinkProgress():progress.load();}
@@ -293,20 +306,22 @@ void partyRefreshRegistry(){refreshRequested=true;}
 void partyStoreTick(uint32_t now){
     finishJob();
     if(queuedId[0] && job==Job::Idle && !refreshRequested){char id[25];strcpy(id,queuedId);showLocal(id);}
-    if(now-mediaAt>=3000 || !initialized){
+    if(now-mediaAt>=300 || !initialized){
         mediaAt=now;bool sd=freslestSdMounted();
         uint64_t id=sd?party::mediaIdentity(party::Sd,false):0;
         auto revision=usbStorageInfo().revision;
         if(sd!=sdOnline || revision!=usbRevision || id!=sdId)refreshRequested=true;
         sdOnline=sd;sdId=id;usbRevision=revision;initialized=true;
         if(view==View::Card && ((local.where.volume==party::Sd && (!sd || id!=local.where.media)) ||
-           (local.where.volume==party::Usb && !fres3Volume(party::Usb).mounted))){
+           (local.where.volume==party::Usb && usbStorageInfo().state!=UsbStorageState::Ready))){
             view=View::List;message="Application storage was disconnected.";dirty=true;
         }
     }
     if(pendingCatalog && !frestoreBusy() && start(Job::Catalog))pendingCatalog=false;
-    if(refreshRequested && !freslestSdProbing() && !frestoreBusy() && start(Job::Scan))refreshRequested=false;
-    if(!refreshRequested && !frestoreBusy() && !filesBusy() && app!=APP_DOOM)freslestSdPoll(now);
+    if(refreshRequested && !freslestSdBusy() && !usbStorageInfo().busy &&
+       !frestoreBusy() && start(Job::Scan))refreshRequested=false;
+    // The SD service protects active leases, including Doom and Files.
+    freslestSdPoll(now);
 }
 unsigned frestoreInstalledPage(bool games,unsigned offset,char names[][35],char ids[][25],unsigned capacity){
     unsigned n=0;
@@ -372,6 +387,10 @@ void frestoreLoop(){
         if(ok || usbInputHit(12,h-74,100,20))start(Job::Remove);
         else if(usbInputHit(120,h-74,84,20))view=View::Detail;else changed=false;
     }else if(view==View::Destination){
+        for(int i=1;i<3;++i)if((placement.enabled&(1u<<i)) && selectionMount[i]!=storage::generation(i)){
+            placement.enabled&=~(1u<<i);volumes[i]={};dirty=true;
+            if(dest==i){dest=-1;message="Storage changed. Select again.";}
+        }
         if(step && placement.enabled)for(int i=0;i<3;++i){dest=(dest+step+3)%3;if(placement.enabled&(1u<<dest))break;}
         for(unsigned i=0;i<3;++i)if((placement.enabled&(1u<<i)) && usbInputHit(12,65+i*23,w-24,20))dest=i;
         if(usbInputHit(99,h-74,80,20))view=View::Detail;
@@ -380,7 +399,7 @@ void frestoreLoop(){
     }else if(view==View::Detail){
         if(local.where.version && (bFire.pressed() || usbInputHit(92,h-74,80,20)))view=View::ConfirmRemove;
         else if(!installedOnly && local.where.version && (bRight.pressed() || usbInputHit(180,h-74,70,20)))start(Job::Open);
-        else if(ok || usbInputHit(12,h-74,74,20)){if(installedOnly)start(Job::Open);else destination();}
+        else if(ok || usbInputHit(12,h-74,74,20)){if(installedOnly)start(Job::Open);else start(Job::Capacity);}
         else changed=false;
     }else if(!installedOnly && (usbInputHit(8,44,64,20) || (bFire.pressed() && bRight.down()))){
         textEntryBegin("Search Fres3Party",query,sizeof(query)-1);edit=true;return;

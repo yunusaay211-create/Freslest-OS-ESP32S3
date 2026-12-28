@@ -50,8 +50,11 @@ static void exportDoomSaves(int choice) {
   const bool usb=choice==2;
   if (usb) usbStorageBegin();
   if (usb ? !usbStorageLock() : !freslestSdAcquire()) {
-    doomStatus(usb?"Connect a FAT USB drive and try again.":"Insert the SD card and restart Freslest.",true);
+    doomStatus(usb?"Connect a FAT USB drive and try again.":"Insert the SD card and retry.",true);
     return;
+  }
+  if(usb && usbStorageInfo().readOnly){
+    usbStorageUnlock();doomStatus("USB read only",true);return;
   }
   if(!usb && (freslestSdReadOnly() || !freslestSdVerify(freslestSdIdentity()))){
     freslestSdRelease();doomStatus("Card identity unavailable. Saves kept.",true);return;
