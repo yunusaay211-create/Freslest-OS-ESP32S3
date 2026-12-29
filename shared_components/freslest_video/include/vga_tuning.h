@@ -3,6 +3,9 @@
 #include <stdint.h>
 // Mode, red, green, blue and clock preset are stored as one validated NVS value.
 #define VGA_DEFAULT 0x0AAA0u
+// Native 640x480 desktop and integer 2x Doom on a fresh VGA installation.
+// LCD startup profiles retain their existing safe area. Saved sizes win.
+#define VGA_INITIAL_FIT(preset) ((preset) == 25175 ? 100u : 90u)
 static inline unsigned vga_part(uint32_t v,unsigned i){return (v>>(4*i))&15u;}
 static inline int vga_tune_valid(uint32_t v){
  if(v>=0x40000u || (v&15)>3)return 0;

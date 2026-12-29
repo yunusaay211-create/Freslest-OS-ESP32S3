@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'installer'))
-from release_version import OS_VERSION
+from release_version import OS_VERSION, DOOM_VERSION
 
 
 class ReleaseLabelTests(unittest.TestCase):
@@ -16,10 +16,16 @@ class ReleaseLabelTests(unittest.TestCase):
         source = (ROOT / 'OS/CMakeLists.txt').read_text(encoding='utf-8')
         self.assertIn(f'set(PROJECT_VER "{OS_VERSION}")', source)
 
+    def test_doom_release(self):
+        source = (ROOT / 'Doom/CMakeLists.txt').read_text(encoding='utf-8')
+        self.assertIn(f'set(PROJECT_VER "{DOOM_VERSION}")', source)
+        for name in ('README.md', 'README_TR.md', 'docs/1_6_3_TR.md'):
+            self.assertIn('Doom ' + DOOM_VERSION, (ROOT / name).read_text(encoding='utf-8'))
+
     def test_current_documentation(self):
         for name in ('README.md', 'README_TR.md', 'docs/FMUI_FRES3PARTY_1_5_TR.md',
                      'docs/INSTALLER_GPIO_TR.md', 'docs/LOCAL_FIRMWARE_TR.md',
-                     'docs/MANAGER_COREBOOST_TR.md', 'docs/1_6_2_TR.md'):
+                     'docs/MANAGER_COREBOOST_TR.md', 'docs/1_6_3_TR.md'):
             text = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(path=name):
                 self.assertIn('Freslest OS ' + OS_VERSION, text.splitlines()[0])

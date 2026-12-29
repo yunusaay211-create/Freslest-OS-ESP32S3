@@ -51,7 +51,13 @@ bool doom_rgb332_frame(uint16_t *dest,const uint8_t *src,bool cursor,int cx,int 
   uint16_t *out=row+view.x;
   const uint8_t *indices=src+sy*320;
   const uint16_t *a=palette_words[(y&1)*2],*b=palette_words[(y&1)*2+1];
-  for(int x=0;x<view.w;x+=2){
+  if(view.w==640){
+   // Integer 2x uses one index per pair. Keep each phase for reduced DACs.
+   for(int sx=0;sx<320;sx++){
+    uint8_t index=indices[sx];
+    out[2*sx]=a[index];out[2*sx+1]=b[index];
+   }
+  }else for(int x=0;x<view.w;x+=2){
    out[x]=a[indices[columns[x]]];
    out[x+1]=b[indices[columns[x+1]]];
   }

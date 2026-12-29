@@ -46,7 +46,7 @@ static uint32_t queued_event;
 static int64_t queued_us;
 static volatile uint32_t frame_events,last_frame_us;
 static uint32_t dropped;
-static unsigned fit_percent=90;
+static unsigned fit_percent=VGA_INITIAL_FIT(FRESLEST_VGA_PRESET_ID);
 static uint32_t tune=VGA_DEFAULT,saved_tune=VGA_DEFAULT;
 uint32_t freslest_vga_settings(void){return saved_tune;}
 bool freslest_vga_apply(uint32_t value,bool save){
@@ -111,7 +111,7 @@ freslest_display_t freslest_video_boot_output(void){
 #endif
  if(nvs_open("fl_video",NVS_READONLY,&n)==ESP_OK){video_read_output(n,&value);
   if(nvs_get_u32(n,"vga_rgb1",&tune)!=ESP_OK || !vga_tune_valid(tune))tune=VGA_DEFAULT;
-  uint8_t fit=90;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
+  uint8_t fit=0;if(nvs_get_u8(n,"fit_pct",&fit)==ESP_OK&&fit>=80&&fit<=100&&fit%5==0)fit_percent=fit;
 #if FRESLEST_VGA_PRESET_ID != 0
   uint8_t seen=0;preset_seen=nvs_get_u8(n,VGA_PRESET_KEY,&seen)==ESP_OK&&seen==1;
 #endif

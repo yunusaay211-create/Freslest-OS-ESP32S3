@@ -52,6 +52,12 @@ static inline uint16_t blend565(uint16_t a,uint16_t b,unsigned weight){
  uint32_t q=((lo*(32-weight)+hi*weight+0x02008010u)>>5)&mask;
  return (uint16_t)(q|(q>>16));
 }
+// Use identical direct addressing for complete and damaged native frames.
+// Keep the existing color tables and wire byte order in both paths.
+static void native_desktop(uint8_t *dest,const uint16_t *src,int count,bool swap){
+ if(swap){for(int i=0;i<count;i++)dest[i]=from_wire565(src[i]);}
+ else{for(int i=0;i<count;i++)dest[i]=from565(src[i]);}
+}
 static int cached_width;
 static void reduce_desktop(uint8_t *dest,const uint16_t *src,vga_viewport_t v,
                            int x0,int y0,int x1,int y1,bool swap){
@@ -122,6 +128,11 @@ bool vga_convert_fit(uint8_t *dest,const void *source,int w,int h,const uint32_t
  memset(dest,0,(size_t)view.y*VGA_WIDTH);
  memset(dest+(size_t)(view.y+view.h)*VGA_WIDTH,0,(size_t)view.y*VGA_WIDTH);
 #ifdef FRESLEST_FMUI_VGA
+ if(!pal && w==VGA_WIDTH && h==VGA_HEIGHT && view.w==VGA_WIDTH){
+  native_desktop(dest,source,VGA_WIDTH*VGA_HEIGHT,swap);
+  if(cursor)draw_cursor(dest,view,w,h,cx,cy);
+  return true;
+ }
  if(!pal && w==VGA_WIDTH && h==VGA_HEIGHT && view.w<VGA_WIDTH){
   for(int y=0;y<view.h;y++){
    uint8_t *row=dest+(view.y+y)*VGA_WIDTH;
@@ -169,6 +180,13 @@ void vga_convert_regions(uint8_t *dest,const uint16_t *src,int w,int h,const fl_
   int top=r.top<0?0:r.top, bottom=r.bottom>h?h:r.bottom;
   if(left>=right||top>=bottom)continue;
 #ifdef FRESLEST_FMUI_VGA
+  if(w==VGA_WIDTH && h==VGA_HEIGHT && v.w==VGA_WIDTH){
+   for(int y=top;y<bottom;y++){
+    int pos=y*VGA_WIDTH+left;
+    native_desktop(dest+pos,src+pos,right-left,true);
+   }
+   continue;
+  }
   if(w==VGA_WIDTH && h==VGA_HEIGHT && v.w<VGA_WIDTH){
    // Include pixels whose second tap, rather than their first, changed.
    int x0=left?(left-1)*v.w/w:0,y0=top?(top-1)*v.h/h:0;

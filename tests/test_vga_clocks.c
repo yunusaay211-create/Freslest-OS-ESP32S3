@@ -135,9 +135,46 @@ static void check_stall(void) {
     assert(host_selected != selected && host_active == selected);
 }
 
+// Check the entire native raster, including single-pixel edges and all corners.
+static void check_native_pixels(void) {
+#ifdef DOOM_RGB332_WORDS
+    static uint8_t indices[320*240], rgb[768];
+    for (unsigned i=0; i<256; ++i) {
+        rgb[3*i] = i & 0xe0;
+        rgb[3*i+1] = (i & 0x1c) << 3;
+        rgb[3*i+2] = (i & 3) << 6;
+    }
+    for (unsigned y=0; y<240; ++y)
+        for (unsigned x=0; x<320; ++x)
+            indices[320*y+x] = (uint8_t)(x*37 + y*59);
+    doom_rgb332_palette(rgb);
+    assert(doom_rgb332_frame(host_back,indices,false,0,0,100));
+    for (unsigned y=0; y<480; ++y)
+        for (unsigned x=0; x<640; ++x)
+            assert(host_back[640*y+x] == indices[320*(y/2) + x/2]);
+#else
+    static uint16_t pixels[640*480];
+    for (unsigned swap=0; swap<2; ++swap) {
+        for (unsigned y=0; y<480; ++y)
+            for (unsigned x=0; x<640; ++x) {
+                uint16_t c = (x&1 ? 0xf800 : 0) | (y&1 ? 0x07e0 : 0) |
+                             (x==y || x==639-y ? 0x001f : 0);
+                pixels[640*y+x] = swap ? __builtin_bswap16(c) : c;
+            }
+        assert(vga_convert_fit(host_back,pixels,640,480,NULL,swap,false,0,0,100));
+        for (unsigned y=0; y<480; ++y)
+            for (unsigned x=0; x<640; ++x) {
+                unsigned expected = (x&1 ? 0xe0 : 0) | (y&1 ? 0x1c : 0) |
+                                    (x==y || x==639-y ? 3 : 0);
+                assert(host_back[640*y+x] == expected);
+            }
+    }
+#endif
+}
+
 // The clock nibble must never affect color gains, mode, or limited wiring.
 // Compare all pixels, including the high byte on Doom and the safe-area border.
-static void check_color_modes(void) {
+static void check_color_modes(unsigned fit) {
     static host_pixel_t baseline[640*480], frame[640*480];
     static uint8_t indices[320*240], rgb[768];
     static uint32_t pal[256];
@@ -161,10 +198,10 @@ static void check_color_modes(void) {
                     bool single_rg=wiring==2, single_blue=wiring!=0;
 #ifdef DOOM_RGB332_WORDS
                     doom_rgb332_tune(setting,single_rg,single_blue);
-                    assert(doom_rgb332_frame(frame,indices,false,0,0,90));
+                    assert(doom_rgb332_frame(frame,indices,false,0,0,fit));
 #else
                     vga_os_tune(setting,single_rg,single_blue);
-                    assert(vga_convert_fit(frame,indices,320,240,pal,false,false,0,0,90));
+                    assert(vga_convert_fit(frame,indices,320,240,pal,false,false,0,0,fit));
 #endif
                     if (!slot) memcpy(baseline,frame,sizeof(frame));
                     else assert(!memcmp(baseline,frame,sizeof(frame)));
@@ -172,7 +209,7 @@ static void check_color_modes(void) {
 }
 
 int main(int argc,char **argv) {
-    assert(argc == 3);
+    assert(argc == 3 || argc == 4);
     unsigned slot = atoi(argv[1]), lines = atoi(argv[2]);
     assert(slot < 4 && (lines == 24 || lines == 20));
 #ifndef DOOM_RGB332_WORDS
@@ -180,10 +217,18 @@ int main(int argc,char **argv) {
 #endif
     stored_v2 = 2;
     stored_preset25175 = 1;
-    stored_fit = 100;
+    stored_fit = argc == 4 ? atoi(argv[3]) : -1;
     stored_rgb = preset(slot);
     assert(freslest_video_begin() && output == FRESLEST_DISPLAY_VGA);
     check_panel(slot,lines);
+    if (argc == 4) {
+        unsigned expected = stored_fit >= 80 && stored_fit <= 100 && stored_fit%5 == 0
+                            ? (unsigned)stored_fit : 100u;
+        assert(freslest_video_fit() == expected && stored_fit == atoi(argv[3]));
+        return 0;
+    }
+    assert(freslest_video_fit() == 100 && stored_fit == -1);
+    check_native_pixels();
     raw_test_pattern(host_back);
     check_pattern(host_back);
     check_palette();
@@ -192,7 +237,7 @@ int main(int argc,char **argv) {
     for (unsigned to = 0; to < 4; ++to) check_transition(slot,to);
 #endif
     check_stall();
-    if (!slot) check_color_modes();
+    if (!slot) { check_color_modes(90); check_color_modes(100); }
     freslest_video_diagnostics();
     printf("PASS %d-bit DMA, %u rows, %u Hz\n",saved_config.data_width,lines,hz[slot]);
 }

@@ -1,4 +1,4 @@
-# Freslest OS 1.6.2 · ESP32-S3 için yerel derleme
+# Freslest OS 1.6.3 · ESP32-S3 için yerel derleme
 
 > [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 

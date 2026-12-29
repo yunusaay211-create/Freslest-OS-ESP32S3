@@ -10,7 +10,7 @@ import zipfile
 
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'installer'))
-from release_version import OS_VERSION
+from release_version import OS_VERSION, DOOM_VERSION
 from make_update_zip import NAMES, profile_for_image, OS_PROJECT, OS_SLOT_SIZE, checked_image, _manifest
 def image(name,version,limit):
     b=(root/'firmware'/name).read_bytes()
@@ -31,7 +31,7 @@ def image(name,version,limit):
 
 def verify(baseline=None):
     if not __debug__:raise RuntimeError("Run verification without python -O")
-    apps={'OS':image('freslest_os_s3.bin',OS_VERSION,0x1b0000),'Doom':image('freslest_doom_s3.bin','6.11',0xe0000)}
+    apps={'OS':image('freslest_os_s3.bin',OS_VERSION,0x1b0000),'Doom':image('freslest_doom_s3.bin',DOOM_VERSION,0xe0000)}
     for name,expected in json.loads((root/'firmware/SHA256.json').read_text()).items():
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected,name
     path=root/'firmware'/(OS_PROJECT+'.bin')
@@ -61,7 +61,7 @@ def verify(baseline=None):
                 if keep:
                     assert (root/rel).read_bytes()==z.read(name),str(rel)
                     retained+=1
-    print(f'PASS: OS {OS_VERSION} and Doom 6.11 descriptors/chip/flash/limits/XOR/SHA; all manifest entries; update v2 bytes; five flasher maps; retained baseline files:',retained)
+    print(f'PASS: OS {OS_VERSION} and Doom {DOOM_VERSION} descriptors/chip/flash/limits/XOR/SHA; all manifest entries; update v2 bytes; five flasher maps; retained baseline files:',retained)
     print(json.dumps(apps,indent=2))
     return apps,retained
 

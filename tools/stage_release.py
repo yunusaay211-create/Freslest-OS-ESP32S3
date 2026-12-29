@@ -21,6 +21,7 @@ from make_doom_update_zip import (DOOM_PROJECT, OS_PROJECT, DOOM_SLOT_SIZE, chec
 from make_update_zip import NAMES, make_package
 from payload import ITEMS, validated_payload
 from board_config import ADDRESS
+from release_version import DOOM_VERSION
 
 GUIDE = """Freslest OS {version} · USB üzerinden güncelleme
 
@@ -105,7 +106,8 @@ def stage(build, output):
             # not an installation address. Use the verified OS partition table.
             doom = checked_image(doom_dir/(DOOM_PROJECT+'.bin'), DOOM_PROJECT, DOOM_SLOT_SIZE, model)
             doom_version = doom[48:80].split(b'\0',1)[0].decode('ascii')
-            require(doom_version==doom_desc['project_version'], 'Doom descriptor mismatch')
+            require(doom_version == doom_desc['project_version'] == DOOM_VERSION,
+                    f'Expected Doom {DOOM_VERSION} in the descriptor and build metadata')
             files = {'bootloader.bin':raw['bootloader.bin'], 'partition-table.bin':raw['partitions.bin'],
                      'ota_data_initial.bin':ota, OS_PROJECT+'.bin':raw['firmware.bin'],
                      DOOM_PROJECT+'.bin':doom, 'littlefs.bin':little.read_bytes()}

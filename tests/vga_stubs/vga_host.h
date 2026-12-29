@@ -60,6 +60,7 @@ static esp_err_t nvs_open(const char*n,int m,nvs_handle_t*h){
 }
 static esp_err_t nvs_get_u8(nvs_handle_t h,const char*k,uint8_t*v){
  (void)h;
+ if(!strcmp(k,"fit_pct")&&stored_fit<0)return ESP_FAIL;
  if(!strcmp(k,"preset25175")){if(!stored_preset25175)return ESP_FAIL;*v=stored_preset25175;}
  else if(!strcmp(k,"vga_wiring")){if(stored_wiring<0)return ESP_FAIL;*v=stored_wiring;}
  else *v=!strcmp(k,"fit_pct")?stored_fit:!strcmp(k,"output_v2")?stored_v2:legacy_output;
