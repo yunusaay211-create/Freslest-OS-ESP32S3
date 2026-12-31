@@ -27,7 +27,7 @@ from flash_layout import V3, identify
 GUIDE = """Freslest OS {version} · USB üzerinden güncelleme
 
 Yalnız Freslest A/B v3 kartlar içindir. A/B v2 kartlarda önce
-Freslest_Installer.exe içinden yedekli v2 → v3 geçişi yap. Bölüm düzenini
+kurucudaki Baslat.pyw ile yedekli v2 → v3 geçişi yap. Bölüm düzenini
 USB veya Wi-Fi güncellemesiyle değiştirme. Gerçek cihaz testi bekliyor.
 
 Bu dış arşivi bilgisayarda çıkar. Yalnız kurulu ekran profiline uygun OS ZIP dosyasını

@@ -11,6 +11,10 @@ Bu işlem altı firmware'i derler. Her profil için doğrulanmış `build/instal
 
     py -3.11 -m pip install -r requirements-build.txt
     py -3.11 tests/check_local_installer.py build/installer
+    py -3.11 tools/package_source_installer.py --output dist/Freslest-1.6.6-Kurulum.zip
+
+EXE içermeyen ZIP için bu kadarı yeterlidir. İsteğe bağlı Windows ikilisini ayrıca derlemek için aşağıdaki adımları kullan.
+
     py -3.11 build_windows.py --installer-only
     py -3.11 tests/smoke_exes_windows.py --installer-only
     py -3.11 tools/package_fmui_release.py --output dist/1.6.6-local

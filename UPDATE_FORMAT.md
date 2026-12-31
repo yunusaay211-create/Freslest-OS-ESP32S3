@@ -14,7 +14,7 @@ output to the root of a FAT16/FAT32 USB drive.
 
 Only an existing **A/B v3** board can use these six packages. A/B v2 boards
 need the [backup and migration operation](docs/1_6_6_TR.md) in
-`Freslest_Installer.exe` first. Do not use USB or Wi-Fi to change layouts.
+the installer (`Baslat.pyw` or `Freslest_Installer.exe`) first. Do not use USB or Wi-Fi to change layouts.
 Wait for a healthy OS reboot before starting a Doom update. Doom has one
 slot. Maintain power until verification and reboot finish.
 

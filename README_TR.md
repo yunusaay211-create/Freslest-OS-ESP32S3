@@ -14,7 +14,7 @@ Freslest OS, **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM) üzerinde çalışan p
 
 ## Hızlı başlangıç
 
-- Boş kartta `Freslest_Installer.exe` içinde 1.6.6 sürümünü doğrula. Ekran profilini, GPIO bağlantılarını ve COM portunu seç.
+- Kurucu ZIP dosyasını çıkar. Python 3.11 ile `Baslat.pyw` dosyasını aç ve 1.6.6 sürümünü doğrula. Ekran profilini, GPIO bağlantılarını ve COM portunu seç.
 - A/B v2 kurulu kartta [yedekli geçişi](docs/1_6_6_TR.md) kullan. Yeni USB paketleri yalnız A/B v3 içindir.
 - [Donanım ve bağlantılar](README.md#pin-connections) · [Kurulum ve güncelleme](docs/1_6_6_TR.md) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
 

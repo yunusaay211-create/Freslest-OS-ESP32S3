@@ -30,7 +30,7 @@ Game data and additional hardware may be required. See [hardware requirements](#
 
 1. Check that your board is ESP32-S3 N16R8 and choose an ILI9488, ILI9341 or VGA display.
 2. Follow the [hardware and pin wiring guide](#pin-connections).
-3. Use the x64 `Freslest_Installer.exe` for OS 1.6.6. Follow the [installation steps](#windows-installer).
+3. Extract the installer ZIP and open `Baslat.pyw` with Python 3.11 and Tk, or use the x64 installer for OS 1.6.6. Follow the [installation steps](#windows-installer).
 4. On an existing A/B v2 board, select the explicit backup and migration operation. Only A/B v3 boards can use the new [USB updates](#usb-update).
 
 Back up your files and game saves before flashing. Keep power connected while writing firmware.
@@ -193,7 +193,7 @@ An SD module that pulls GPIO46 high during reset can block ROM download mode. [E
 
 ### Windows installer
 
-1. Save a separate copy of important files and game saves. Close serial applications. Open `Freslest_Installer.exe` for OS 1.6.6 and choose **Türkçe** or **English**.
+1. Save a separate copy of important files and game saves. Close serial applications. Open `Baslat.pyw` or `Freslest_Installer.exe` for OS 1.6.6 and choose **Türkçe** or **English**.
 2. Select **ILI9488**, **ILI9341** or **VGA**, re-enter any custom GPIO assignments and choose the ESP32-S3 COM port.
 3. On A/B v2 choose **A/B v2 → v3 migration with full backup**. Choose a private folder for the 16 MiB backup. The unencrypted file may contain Wi-Fi settings and commercial game data. Keep the original file offline. Use normal setup on an empty board or a verified v3 board. Keep power connected. The migration is not atomic.
 
