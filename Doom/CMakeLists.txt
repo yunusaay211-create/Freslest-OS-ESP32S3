@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-set(PROJECT_VER "6.15")
+set(PROJECT_VER "6.16")
 set(IDF_TARGET "esp32s3" CACHE STRING "Target chip")
 set(COMPONENTS main)
 set(EXTRA_COMPONENT_DIRS "../shared_components")

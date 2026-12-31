@@ -153,8 +153,8 @@ std::atomic<unsigned> percent;
 unsigned drawnPercent;
 const char *Profile=FRESLEST_LCD_MODEL==9341?"ili9341":"ili9488",*error="Update failed";
 bool doom=false;
-const char *doomVersion="6.15";
-struct Offer{const char *version="1.6.5";char notes[121];unsigned size=1768000;}offer;
+const char *doomVersion="6.16";
+struct Offer{const char *version="1.6.6";char notes[121];unsigned size=1768000;}offer;
 const Offer *esp_app_get_description(){return &offer;}
 ''' + version_fn + network[network.index('void text(int y,'):network.index('void start(bool installing')]
  cases['ota'+str(model)]=(body,r'''
@@ -165,11 +165,11 @@ int main(){
   tft.w=w;
   for(Page v:{Page::Checking,Page::Installing,Page::Ready,Page::Available,Page::Current,Page::Error}){
    for(bool game:{false,true}){
-    doom=game;offer.version=game?"6.15":"1.6.5";page=v;draw();
+    doom=game;offer.version=game?"6.16":"1.6.6";page=v;draw();
    }
   }
-  assert(fmui::textWidth("FRESLEST OS 1.6.5")<w-40);
-  assert(fmui::textWidth("DOOM 6.15")<w-40);
+  assert(fmui::textWidth("FRESLEST OS 1.6.6")<w-40);
+  assert(fmui::textWidth("DOOM 6.16")<w-40);
   assert(fmui::textWidth("Güncelle")<w-46);
  }
  puts("PASS OTA card fits between the system bars");
