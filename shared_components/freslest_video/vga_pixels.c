@@ -72,7 +72,7 @@ static inline uint16_t filtered_row(const uint16_t *p,unsigned fx,bool swap){
  if(!(fx&THIRD_TAP))return blend565(b,a,fx&WEIGHT_MASK);
  return blend3(a,b,swap?__builtin_bswap16(p[2]):p[2],fx&WEIGHT_MASK);
 }
-static uint16_t filter_three(const uint16_t *p,unsigned fx,unsigned fy,bool swap){
+static uint16_t filter_85(const uint16_t *p,unsigned fx,unsigned fy,bool swap){
  uint16_t a=filtered_row(p,fx,swap),b=filtered_row(p+VGA_WIDTH,fx,swap);
  if(!(fy&THIRD_TAP))return blend565(b,a,fy&WEIGHT_MASK);
  return blend3(a,b,filtered_row(p+2*VGA_WIDTH,fx,swap),fy&WEIGHT_MASK);
@@ -94,12 +94,17 @@ static void reduce_desktop(uint8_t *dest,const uint16_t *src,vga_viewport_t v,
   unsigned fy=coverage(y,VGA_HEIGHT,v.h);
   const uint16_t *top=src+(fy>>INDEX_SHIFT)*VGA_WIDTH,*bottom=top+VGA_WIDTH;
   uint8_t *row=dest+(v.y+y)*VGA_WIDTH+v.x;
+  // Only 85% can span three input samples. Choose the kernel once per
+  // row so 80%, 90% and 95% never test for a third tap inside the loop.
+  if(v.w==VGA_WIDTH*85/100){
+   for(int x=x0;x<x1;x++){
+    unsigned fx=columns[x];
+    row[x]=from565(filter_85(top+(fx>>INDEX_SHIFT),fx,fy,swap));
+   }
+   continue;
+  }
   for(int x=x0;x<x1;x++){
    unsigned fx=columns[x],i=fx>>INDEX_SHIFT;
-   if((fx|fy)&THIRD_TAP){
-    row[x]=from565(filter_three(top+i,fx,fy,swap));
-    continue;
-   }
    uint16_t a=top[i],b=top[i+1],c=bottom[i],d=bottom[i+1];
    // Flat panels keep exactly their original bus code. No temporal or
    // spatial dithering is introduced on backgrounds or at glyph edges.
