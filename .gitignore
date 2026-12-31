@@ -17,3 +17,6 @@ audio_pack/
 build-audio/
 native_update/payload/
 native_update/reused/
+# Private game data and device backups must stay local.
+*.WAD
+*.fresbak
