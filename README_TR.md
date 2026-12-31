@@ -1,6 +1,6 @@
-# Freslest OS 1.6.5
+# Freslest OS 1.6.6
 
-[Freslest OS 1.6.5 ve Doom 6.15](docs/1_6_5_TR.md) · VGA renkleri, ölçekleme, Doom kapanışı ve RAM Monitor güncellendi. Kaynaklar ESP-IDF 5.4.4 ile yerelde derlenir. [Önceki VGA ölçümleri](docs/vga-mhz/README.md) ve indirmeler kendi sürümlerine aittir.
+[Freslest OS 1.6.6 ve Doom 6.16](docs/1_6_6_TR.md) · İki adet 4 MiB OS yuvası, Episode 1 ve yedekli Windows geçişi. **A/B v2 kurulu cihazda 1.6.6 USB veya Wi-Fi güncellemesini kullanma.** Fiziksel doğrulama bekliyor. [Önceki VGA çalışması](docs/1_6_5_TR.md) ve indirmeler kendi sürümlerine aittir.
 
 > **1.6.1 SD ve USB onarımı** [1.5.8 kaynaklarından](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/commit/d8a7b05053f901371f3745661847da8bdd6010b3) geliştirilen 1.6 tabanını kullanır. Üç ekran profili yerel olarak derlendi. Fiziksel kart testi yapılmadı. Aşağıdaki eski indirmeler ve sağlama toplamları önceki sürümlere aittir. [Değişiklikler ve doğrulama](docs/1_6_1_TR.md)
 
@@ -8,15 +8,15 @@
 
 Freslest OS, **ESP32-S3 N16R8** (16 MB flash, 8 MB PSRAM) üzerinde çalışan pencere tabanlı bir gömülü sistemdir. Masaüstü, dosya yönetimi, DOOM ve NES oyun desteği, USB, Wi-Fi ve uygulama ekosistemi sunar.
 
-**Kaynak sürümü** [1.6.2](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
+**Kaynak sürümü** [1.6.6](OS/CMakeLists.txt) · **Firmware** C/C++ · **SDK** ESP-IDF 5.4.4
 
 [Yayımlanmış kurucular ve USB paketleri](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) · [1.5.8 dosya özetleri](DOGRULAMA.txt) · [English](README.md) · [Hata bildir](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/issues)
 
 ## Hızlı başlangıç
 
-- Yeni kartta Windows kurucusunun sürümünü kontrol et, ekran profilini ve COM portunu seç.
-- A/B v2 kurulu kartta ekran profiline uyan USB paketini seç. Onaylamadan önce cihazın gösterdiği sürümü kontrol et.
-- [Donanım ve bağlantılar](README.md#pin-connections) · [Kurulum ve güncelleme](#158-kurulumu-ve-usb-güncellemesi) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
+- Boş kartta `Freslest_Installer.exe` içinde 1.6.6 sürümünü doğrula. Ekran profilini, GPIO bağlantılarını ve COM portunu seç.
+- A/B v2 kurulu kartta [yedekli geçişi](docs/1_6_6_TR.md) kullan. Yeni USB paketleri yalnız A/B v3 içindir.
+- [Donanım ve bağlantılar](README.md#pin-connections) · [Kurulum ve güncelleme](docs/1_6_6_TR.md) · [Yerel derleme](docs/LOCAL_FIRMWARE_TR.md)
 
 Tam kurulumdan önce dosyalarını ve kayıtlarını yedekle. Güncelleme sırasında gücü kesme.
 
@@ -39,13 +39,13 @@ Masaüstündeki **Manager** simgesinden veya Start menüsünden açılır. CoreB
 - **Wi-Fi Update.** Wi-Fi ve saat hazır olduğunda kart güncellemeleri denetler. **FIRE** ile OS ve Doom arasında geçiş yapabilirsin. Kurulum kartta onay verdiğinde başlar.
 - **VGA ve USB.** Geciken VGA kareleri yeniden eşitlenir. USB klavye veya fare ayrılınca basılı girişler bırakılır. NES, Doom, ses ve Recovery yolları korunur.
 
-## 1.5.8 kurulumu ve USB güncellemesi
+## 1.6.6 kurulumu ve USB güncellemesi
 
-**İlk kurulum** için [yayımlanmış sürümlerden](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) Windows kurucusunu seç. Tam kurulum dahili dosya sistemini yeniden yazar. Önce dosyalarını ve oyun kayıtlarını yedekle. Ekranı, [GPIO bağlantılarını](docs/INSTALLER_GPIO_TR.md) ve COM portunu kontrol et.
+**İlk kurulum veya geçiş** için [kurulum kılavuzunu](docs/1_6_6_TR.md) oku. Kurucu mevcut NVS, LittleFS ve kayıtları korur. Özel [GPIO bağlantılarını](docs/INSTALLER_GPIO_TR.md) tekrar gir. Oyun verisi, ROM ve ses paketi dağıtıma dahil değildir. Kurucu, uyumlu v2 oyun verisini karttan dönüştürür. Boş kartta Doom için kendi uyumlu `doom_flash.wad` dosyanı EXE yanına koy.
 
-**Mevcut A/B v2 kurulumunda** `Freslest_1.5.8_USB.zip` dış arşivini bilgisayarda çıkar. İçinden yalnızca kurulu profile uyan ZIP’i açmadan FAT16/FAT32 USB belleğin ana dizinine kopyala. **USB Update** menüsünde OS hedefini ve 1.5.8 sürümünü kontrol edip onayla. Kart yeniden açılana kadar gücü kesme. Doom paketleri ayrı dağıtılır.
+**A/B v3 kurulumunda** dış arşivi bilgisayarda çıkar. Kurulu profile uyan ZIP’i açmadan FAT16/FAT32 USB belleğin ana dizinine kopyala. **Freslest Update** menüsünde hedefi ve sürümü kontrol et. Kart yeniden açılana kadar gücü kesme.
 
-| Ekran | Çözünürlük | OS 1.5.8 | Doom 6.11 |
+| Ekran | Çözünürlük | OS 1.6.6 | Doom 6.16 |
 | --- | --- | --- | --- |
 | ILI9488 | 480 × 320 | `OS88.ZIP` | `DOOM88.ZIP` |
 | ILI9341 | 320 × 240 | `OS41.ZIP` | `DOOM41.ZIP` |

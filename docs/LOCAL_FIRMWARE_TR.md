@@ -1,8 +1,26 @@
-# Freslest OS 1.6.5 · ESP32-S3 için yerel derleme
+# Freslest OS 1.6.6 · ESP32-S3 için yerel derleme
 
 > [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 
 Freslest OS, ESP32-S3 N16R8 kartını 16 MiB DIO flash ve octal PSRAM ile hedefler. Her üç profili yerel olarak derle. ESP-IDF 5.4.4 ortamını yerel bilgisayarda etkinleştir ve depo kökünde aşağıdaki komutları çalıştır.
+
+    python -m pip install littlefs-python==0.19.2
+    python tools/build_lcd_profiles.py
+
+Bu işlem altı firmware'i derler. Her profil için doğrulanmış `build/installer/firmware` klasörünü oluşturur. `OS/freslest/data` altında kişisel dosya ve ROM bulundurma. Windows x64 Python 3.11 ortamında aynı klasörle devam et.
+
+    py -3.11 -m pip install -r requirements-build.txt
+    py -3.11 tests/check_local_installer.py build/installer
+    py -3.11 build_windows.py --installer-only
+    py -3.11 tests/smoke_exes_windows.py --installer-only
+    py -3.11 tools/package_fmui_release.py --output dist/1.6.6-local
+
+`dist/Freslest_Installer.exe` ve altı USB paketi oyun verisi içermez. USB paketleri v2 kartlar için uygun değildir. [Geçiş kılavuzu](1_6_6_TR.md). Kendi uyumlu v2 verinle dizin, bağımlılık ve 32 bit motor denetimleri için aşağıdaki komutları kullan. İkinci test 32 bit GCC, AddressSanitizer ve uyumlu bir çalışma ortamı gerektirir. Eski kayıt kontrolü için ikinci komuta `--legacy-root` ile 1.6.5 kaynak dizinini ekle.
+
+    python Doom/tests/run_episode1_tests.py /özel/doom_flash.wad
+    python Doom/tests/run_episode1_runtime_tests.py /özel/doom_flash.wad
+
+## Yalnız OS imajlarını hazırlama
 
     python tools/local_firmware_release.py
 
@@ -37,7 +55,7 @@ Başarılı işlem `dist/<sürüm>/` içinde tek bir ZIP, beş ham dosya ve `SHA
 | `bootloader.bin` | Üç profil | `0x000000` |
 | `partitions.bin` | Üç profil | `0x008000` |
 
-Adresler Freslest A/B v2 düzeninde OS A için geçerlidir. `0x010000` OTA seçim verilerine ayrılmıştır. Bu üç imaj bir ilk kurulum için gerekli tüm içeriği sağlamaz. Yeni kartta tam kurucuyu, mevcut kartta uygun A/B güncellemesini kullan. Ham ZIP’i USB güncelleme menüsüne yükleme.
+Adresler Freslest A/B v3 düzeninde OS A için geçerlidir. `0x010000` OTA seçim verilerine ayrılmıştır. Bu üç imaj bir ilk kurulum için gerekli tüm içeriği sağlamaz. Boş kartta ve v2 geçişinde kurucuyu, v3 kartta uygun A/B güncellemesini kullan. Ham ZIP’i USB güncelleme menüsüne yükleme.
 
 ## Kaynak kodu ve teslim
 

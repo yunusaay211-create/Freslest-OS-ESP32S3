@@ -1,5 +1,16 @@
 # Third-party source provenance
 
+## Episode 1 data and local builds
+
+The [PrBoom code license](Doom/components/prboom/COPYING) applies to the engine.
+There is no redistribution grant here for commercial IWAD data, extracted
+graphics, sound, songs or recordings. Restricting content to one episode
+does not establish a shareware license. The 1.6.6 installer and update tools
+build without those files. Supply a compatible, lawfully held copy locally.
+Keep converted WADs, private SD files, ROMs and full flash backups out of
+source control and distribution packages. Retain the applicable notices and
+supply corresponding source with redistributions of GPL-covered binaries.
+
 The PrBoom/ESP32 Doom project and modified dependency sources are included here.
 Game ROMs, WADs and recorded audio are runtime data supplied separately from this
 source checkout. Historical notes below describe the complete release package.

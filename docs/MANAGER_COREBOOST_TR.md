@@ -1,4 +1,4 @@
-# Freslest OS 1.6.5 · Manager ve CoreBoost
+# Freslest OS 1.6.6 · Manager ve CoreBoost
 
 > [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 

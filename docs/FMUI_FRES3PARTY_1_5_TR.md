@@ -1,12 +1,12 @@
-# Freslest OS 1.6.5 kurulumu ve Fres3Party
+# Freslest OS 1.6.6 kurulumu ve Fres3Party
 
 > [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 
 ## Hangi paketi kullanmalıyım?
 
-Boş bir ESP32-S3 N16R8 için [yayımlanmış kurucunun](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/releases) sürümünü kontrol et. Veri kablosunu programlama/UART portuna tak. **Freslest Installer.exe** içinde COM portunu ve ekran profilini seç. Tam kurulum dahili dosya sistemini ve Doom bölümünü de yazar. Koruyacağın dosyalar veya kayıtlar varsa önce dışarı aktar.
+Boş kartta `Freslest_Installer.exe` üzerinden ekranı ve programlama portunu seç. A/B v2 kurulu kartta önce [yedekli v3 geçişini](1_6_6_TR.md) uygula. Kurucu mevcut NVS, dosyalar ve kayıtları korur. Kendi WAD ve ses verilerini sakla.
 
-Mevcut Freslest A/B v2 kurulumunda `Freslest_1.5.8_USB.zip` dosyasını bilgisayarda çıkar. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala. Cihazı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. **Freslest Update → OS Update** ile güncelle ve normal açılışı bekle. Bu işlem pasif OS yuvasına yazar. Kartındaki Doom, WAD ve kayıtlar korunur.
+**Yalnız mevcut A/B v3 kurulumunda** dış arşivi bilgisayarda çıkar. Kurulu profiline ait OS ZIP’ini açmadan FAT16/FAT32 USB belleğin köküne kopyala. Cihazı UART portundan besle ve belleği USB Host modundaki native USB/OTG portuna tak. **Freslest Update → OS Update** ile güncelle ve normal açılışı bekle. Bu işlem pasif OS yuvasına yazar. Kartındaki Doom, WAD ve kayıtlar korunur.
 
 | Ekran | Masaüstü | OS Update | Doom Update |
 | --- | --- | --- | --- |

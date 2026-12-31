@@ -1,10 +1,10 @@
-# Freslest OS 1.6.5 · Installer ve GPIO
+# Freslest OS 1.6.6 · Installer ve GPIO
 
 > [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 
 ## Kurulum ve bağlantı
 
-Özel bağlantılar için Windows x64 Installer ile tam kurulum yap. Tam kurulum dahili LittleFS dosyalarının üzerine yazar. Önce dosyalarını ve oyun kayıtlarını yedekle. USB ve Wi-Fi ile OS güncellemesi mevcut atamaları korur, GPIO bölümü oluşturmaz. 1.5.2'deki özel VGA kablo seçimi artık NVS üzerinden okunmaz. Bu bağlantıyı kullanıyorsan doğrudan tam kurulum yap.
+Özel bağlantılar için Windows x64 Installer ile tam kurulum yap. V2 kartta [yedekli v3 geçişi](1_6_6_TR.md) gerekir. Yalnız tamamen boş karta başlangıç LittleFS imajı yazılır. Önce dosyalarını ve oyun kayıtlarını yedekle. USB ve Wi-Fi ile OS güncellemesi mevcut atamaları korur, GPIO bölümü oluşturmaz. 1.5.2'deki özel VGA kablo seçimi artık NVS üzerinden okunmaz. Bu bağlantıyı kullanıyorsan doğrudan tam kurulum yap.
 
 1. **Ekranlar** bölümünde ILI9488, ILI9341 veya VGA'yı seç. VGA profilinin ikinci ekranı ILI9341'dir.
 2. Varsayılan bağlantılar için **Devam** seç. Farklı kablolama için **Özel** seç. Üç renk hattı R39, G40, B42 ise VGA grubunda **RGB111 · 39 / 40 / 42** seç. Sekiz renk hattı için varsayılan RGB332 düzenini kullan.
@@ -14,7 +14,7 @@
 
 ## Kayıt ve kurtarma
 
-Installer yedi standart yükün yanında 0x12000 adresindeki 4096 baytlık fl_board bölümüne 48 baytlık FLGP v1 kaydını yazar. Normal kurulum da önceki özel kaydın yerine varsayılan kaydı yazar. Format, özellik bitleri, ekran modu, 30 hat, ilk ekran, kurulum kimliği ve CRC32 iki uygulamada aynı şekilde yorumlanır. Kurulum kimliği eski ekran seçiminin yeni kurulumun üzerine geçmesini önler.
+Kurucu altı temel imajı ve varsa kişisel WAD dosyasını doğrular. Tam kurulumda 0x12000 adresindeki 4096 baytlık fl_board bölümüne 48 baytlık FLGP v1 kaydını yazar. Normal kurulum da önceki özel kaydın yerine varsayılan kaydı yazar. Format, özellik bitleri, ekran modu, 30 hat, ilk ekran, kurulum kimliği ve CRC32 iki uygulamada aynı şekilde yorumlanır. Kurulum kimliği eski ekran seçiminin yeni kurulumun üzerine geçmesini önler.
 
 OS ve Doom açılırken kaydı bir kez okur. Kayıt yoksa, konumu veya boyutu hatalıysa, pinler geçersizse ya da CRC uyuşmuyorsa varsayılanlar kullanılır. Görüntü çıkışını seçmek pinleri değiştirmez. Fabrika sıfırlaması özel kaydı, kullanıcı dosyalarını, oyun kayıtlarını ve kullanıcı ayarlarını siler. İşlemi başlatmadan önce varsayılan kablolamaya dönebileceğinden emin ol.
 

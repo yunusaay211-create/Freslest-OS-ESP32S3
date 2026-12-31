@@ -75,7 +75,10 @@ viewer by the diagnostic capture.
 
 ## OTA safety
 
-The original A/B layout, ZIP v2 format, SHA/image checks, 45-second trial
+This release requires the A/B v3 layout. Migrate v2 boards with the
+Windows installer before using USB or Wi-Fi. Recovery only selects
+an OS with the expected layout marker. OS ZIP format 2, the A/B
+selection policy, SHA/image checks, the 45-second trial
 watchdog, 10-second/60-frame health confirmation, and bootloader rollback
 remain intact. A failed unconfirmed OTA trial rolls back immediately on the
 next reset; it does not wait for three failures. Recovery does not confirm a
