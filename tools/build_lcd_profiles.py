@@ -38,13 +38,14 @@ def build(doom_updates=None):
     idf = Path(os.environ.get('IDF_PATH', '')) / 'tools/idf.py'
     if not idf.is_file():
         raise SystemExit('Run in an ESP-IDF v5.4.4 environment; all LCD/VGA profiles require a source build.')
-    # Restore common WAD/LittleFS assets from the preserved release payload.
-    sys.path.insert(0, str(ROOT))
-    from prepare_firmware import prepare
-    prepare()
+    if os.environ.get('GITHUB_ACTIONS'):
+        raise SystemExit('Build locally with ESP-IDF 5.4.4')
+    firmware = ROOT / 'build' / 'installer' / 'firmware'
+    firmware.mkdir(parents=True,exist_ok=True)
     sys.path.insert(0, str(ROOT / 'installer'))
     from payload import ITEMS, validated_payload, firmware_matches_profile
     from release_version import OS_VERSION
+    (firmware/'external-assets-v1').write_text(OS_VERSION+'\n',encoding='ascii')
     previous = preserved_doom(doom_updates) if doom_updates else {}
     for profile,model,video in (('ili9488',9488,'lcd'),('ili9341',9341,'lcd'),('vga',9341,'vga')):
         builds = {}
@@ -57,9 +58,12 @@ def build(doom_updates=None):
                             f'-DFRESLEST_LCD_MODEL={model}', f'-DFRESLEST_VGA_PROFILE={video}', 'build'], cwd=directory,
                            env={**os.environ, 'IDF_COMPONENT_MANAGER':'0', 'IDF_TARGET':'esp32s3'}, check=True)
             builds[project] = output
-        with tempfile.TemporaryDirectory(dir=ROOT / 'firmware') as temp:
+        with tempfile.TemporaryDirectory(dir=firmware.parent) as temp:
             stage = Path(temp)
+            little = stage / 'littlefs.bin'
+            subprocess.run([sys.executable, str(ROOT/'tools/make_filesystem.py'), '--output', str(little)], check=True)
             sources = {
+                'littlefs.bin': little,
                 'bootloader.bin': builds['OS'] / 'bootloader/bootloader.bin',
                 'partition-table.bin': builds['OS'] / 'partition_table/partition-table.bin',
                 'ota_data_initial.bin': builds['OS'] / 'ota_data_initial.bin',
@@ -75,7 +79,9 @@ def build(doom_updates=None):
             sources['freslest_doom_s3.bin'] = doom_path
             manifest = {}
             for _, name, limit in ITEMS:
-                source = sources.get(name, ROOT / 'firmware' / name)
+                if name == 'doom_flash.wad':
+                    continue
+                source = sources[name]
                 data = source.read_bytes()
                 if not data or len(data) > limit:
                     raise ValueError(f'{profile}: {name} does not fit its partition')
@@ -88,9 +94,9 @@ def build(doom_updates=None):
                     shutil.copyfile(source, stage / name)
                 manifest['firmware/' + name] = hashlib.sha256(data).hexdigest()
             (stage / 'SHA256.json').write_text(json.dumps(manifest, indent=2) + '\n')
-            shutil.copytree(stage, ROOT / 'firmware' / profile, dirs_exist_ok=True)
-        validated_payload(ROOT / 'firmware', 'en', profile, expected_version=OS_VERSION)
-        print(f'Built and verified {profile}: OS, Doom and all seven installer segments.')
+            shutil.copytree(stage, firmware / profile, dirs_exist_ok=True)
+        validated_payload(firmware, 'en', profile, expected_version=OS_VERSION, external_assets=True)
+        print(f'Built and verified {profile}: OS, Doom and six asset-free installer segments.')
 
 
 if __name__ == '__main__':

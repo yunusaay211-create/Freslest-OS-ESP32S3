@@ -13,7 +13,7 @@ import zlib
 
 from check_windows_archive import check_archive
 from make_doom_update_zip import OS_PROJECT, OS_SLOT_SIZE, checked_image
-from repack_doom_installer import Entry, read_archive, write_archive
+from repack_doom_installer import Entry, read_archive, write_archive, require_v3_template
 
 PROFILES = ('ili9488', 'ili9341', 'vga')
 REPORT = 'firmware\\VERSION_REPORT.json'
@@ -91,6 +91,7 @@ def repack(base, profiles, source_commit, output):
     if not ALLOWED.issubset(before):
         raise ValueError('Base installer lacks all three OS profiles and metadata')
     hashes = _verify_payload(before)
+    require_v3_template(before)
     report = _json(before[REPORT])
     if not isinstance(report.get('profiles'), dict) or not isinstance(report.get('changes'), list):
         raise ValueError('Base installer has an invalid version report')

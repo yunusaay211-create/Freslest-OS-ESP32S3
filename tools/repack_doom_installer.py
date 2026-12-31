@@ -4,10 +4,26 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import sys
 import struct
 import zlib
 
 from check_windows_archive import check_archive
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'installer'))
+from flash_layout import identify, MARKER, V3
+
+
+def require_v3_template(entries):
+    for profile in ('vga','ili9341','ili9488'):
+        base = f'firmware\\{profile}\\'
+        table = entries.get(base+'partition-table.bin')
+        if not table or identify(table.unpack()) != V3:
+            raise ValueError('Replacement requires an A/B v3 installer')
+        for project in ('os','doom'):
+            item = entries.get(base+f'freslest_{project}_s3.bin')
+            if not item or not item.unpack().startswith(MARKER,288):
+                raise ValueError('Existing firmware needs A/B v3')
+
 
 COOKIE = struct.Struct('!8sIIII64s')
 TOC = struct.Struct('!iIIIBc')
@@ -82,6 +98,7 @@ def repack(base, payload, manifest_path, output, changes=None, os_payload=None):
     check_archive(base, require_sd_audio=True)
     prefix, pyver, pylib, entries = read_archive(base)
     before = {entry.name: entry for entry in entries}
+    require_v3_template(before)
     allowed = ALLOWED | {OS} if os_payload is not None else ALLOWED
     if not allowed.issubset(before):
         raise ValueError('Base installer lacks the VGA profile')
@@ -90,6 +107,8 @@ def repack(base, payload, manifest_path, output, changes=None, os_payload=None):
     digest = hashlib.sha256(binary).hexdigest()
     if not (288 <= len(binary) <= 0xE0000 and binary[0] == 0xE9 and struct.unpack_from('<H', binary, 12)[0] == 9):
         raise ValueError('Doom image is not ESP32-S3 or exceeds its partition')
+    if not binary.startswith(MARKER, 288):
+        raise ValueError('Doom requires A/B v3')
     if binary[80:112].split(b'\0')[0] != b'freslest_doom_s3':
         raise ValueError('Expected the Doom application image')
     for marker in (b'DOOM_VGA:PRIVATE_320x240', b'FRESLEST_VIDEO:VGA25175_25175000',
@@ -103,7 +122,7 @@ def repack(base, payload, manifest_path, output, changes=None, os_payload=None):
     os_binary = None
     if os_payload is not None:
         from make_doom_update_zip import checked_image
-        os_binary = checked_image(os_payload, 'freslest_os_s3', 0x1b0000)
+        os_binary = checked_image(os_payload, 'freslest_os_s3', 0x400000)
     hashes = json.loads(before[HASHES].unpack())
     hashes['firmware/freslest_doom_s3.bin'] = digest
     if os_binary is not None:

@@ -9,7 +9,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'installer'))
 from payload import validated_payload
-from board_config import SECTOR
+from flash_fixtures import payload_file
 from release_version import OS_VERSION
 
 
@@ -30,14 +30,16 @@ class BuilderTests(unittest.TestCase):
             outputs = []
             configs = []
 
-            def fake_compiler(command, cwd, **kwargs):
+            def fake_compiler(command, cwd=None, **kwargs):
+                if '--output' in command:
+                    Path(command[-1]).write_bytes(bytes(0x50000))
+                    return
                 output = Path(command[command.index('-B') + 1])
                 outputs.append(output)
                 model = next(value.split('=')[1] for value in command if value.startswith('-DFRESLEST_LCD_MODEL='))
                 preset = next((v.split('=')[1] for v in command if v.startswith('-DFRESLEST_VGA_PROFILE=')), 'lcd')
                 configs.append((Path(cwd).name,model,preset))
-                marker = ('FRESLEST_LCD:ILI' + model).encode()+b'\0'
-                if preset == 'vga':marker += b'FRESLEST_VIDEO:VGA25175_25175000\0'
+                display = 'vga' if preset == 'vga' else 'ili'+model
                 if Path(cwd).name == 'OS':
                     files = ['freslest_os_s3.bin', 'bootloader/bootloader.bin',
                              'partition_table/partition-table.bin', 'ota_data_initial.bin']
@@ -46,17 +48,7 @@ class BuilderTests(unittest.TestCase):
                 for name in files:
                     file = output / name
                     file.parent.mkdir(parents=True, exist_ok=True)
-                    # Staging validates the app descriptor as well as its LCD tag.
-                    data = bytearray(80) if name == 'freslest_os_s3.bin' else bytearray()
-                    if data:
-                        data[0x20:0x24] = b'\x32\x54\xcd\xab'
-                        data[0x30:0x50] = OS_VERSION.encode('ascii').ljust(32, b'\0')
-                    if name.endswith('s3.bin'):
-                        data += b'fl_board\0'
-                    if name == 'partition_table/partition-table.bin':
-                        data += SECTOR
-                    file.write_bytes(data + marker)
-
+                    file.write_bytes(payload_file(display,file.name))
             old_path = list(sys.path)
             try:
                 with mock.patch.object(builder, 'ROOT', root), mock.patch.dict(builder.os.environ, {'IDF_PATH':str(sdk.parent)}), \
@@ -69,8 +61,9 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(configs, [(app,str(model),preset) for model,preset in ((9488,"lcd"),(9341,"lcd"),(9341,"vga")) for app in ("OS","Doom")])
             self.assertEqual(len(set(outputs)), 2, 'Common OS/Doom dependencies should be compiled once')
             for model in ('ili9488', 'ili9341', 'vga'):
-                segments = validated_payload(root / 'firmware', 'en', model, expected_version=OS_VERSION)
-                self.assertEqual(len(segments), 7)
+                segments = validated_payload(root / 'build/installer/firmware', 'en', model, expected_version=OS_VERSION, external_assets=True)
+                self.assertEqual(len(segments), 6)
+                self.assertEqual((root/'firmware/doom_flash.wad').read_bytes(), b'preserved data')
                 for _, path, _, _ in segments:
                     if path.name in ('freslest_os_s3.bin', 'freslest_doom_s3.bin'):
                         tag = {'ili9488':b'FRESLEST_LCD:ILI9488','ili9341':b'FRESLEST_LCD:ILI9341','vga':b'FRESLEST_VIDEO:VGA25175_25175000'}[model]

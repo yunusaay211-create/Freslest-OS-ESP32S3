@@ -30,10 +30,11 @@ VGA 640×480, ILI9341 320×240 veya ILI9488 480×320 klasörünü seç.
 Her klasörde aynı derlemenin ham dosyaları ve SHA-256 özetleri var.
 Bootloader 0x000000, bölüm tablosu 0x008000, OS A 0x100000.
 0x010000 OTA seçim verilerine ayrılmıştır. OS imajını buraya yazma.
-16 MiB flash, octal PSRAM, Freslest A/B v2. Bu arşiv tam kurucu veya
-USB güncelleme paketi değildir. Yeni kartta tam kurucuyu kullan.
-Mevcut kurulumda A/B güncellemesini tercih et. Ham yazma öncesi
-verilerini yedekle ve etkin yuvayı kontrol et. Fiziksel kart testi bekliyor.
+16 MiB Flash, 8 MiB Octal PSRAM, Freslest A/B v3.
+A/B v2 cihazlara bu BIN dosyalarını yazma. Geçiş için Freslest_Installer.exe
+içindeki v2 → v3 işleminde tam yedek al. NVS, LittleFS ve kayıtlar yerinde kalır.
+Yeni kart için tam kurucuyu kullan. USB ve Wi-Fi güncellemesi yalnız aynı
+düzende çalışır. Fiziksel kart testi bekliyor.
 """
 
 

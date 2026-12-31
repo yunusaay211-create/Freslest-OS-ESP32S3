@@ -16,6 +16,8 @@ import zlib
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'installer'))
+from flash_layout import MARKER, V2, V3, partition_table
 REPACK = ROOT / 'tools/repack_doom_installer.py'
 COOKIE = struct.Struct('!8sIIII64s')
 TOC = struct.Struct('!iIIIBc')
@@ -37,7 +39,7 @@ def esp_image(project, markers, tag=b'new', chip=9, flash=0x40):
     descriptor[16:16 + len(b'7.0.0\0')] = b'7.0.0\0'
     encoded = project.encode('ascii') + b'\0'
     descriptor[48:48 + len(encoded)] = encoded
-    segment = descriptor + b'\0'.join(markers) + b'\0' + tag + bytes(range(256))
+    segment = descriptor + MARKER + b'\0'.join(markers) + b'\0' + tag + bytes(range(256))
     header = bytearray(24)
     header[:4] = bytes([0xe9, 1, 2, flash])
     struct.pack_into('<H', header, 12, chip)
@@ -56,7 +58,7 @@ def encode_json(value):
     return (json.dumps(value, indent=2) + '\n').encode()
 
 
-def write_fixture(path):
+def write_fixture(path, layout=V3):
     records = []
 
     def add(name, data, compressed=1, kind=b'x'):
@@ -71,7 +73,7 @@ def write_fixture(path):
     for profile in ('ili9341', 'ili9488', 'vga'):
         images = {
             'bootloader.bin': b'preserved bootloader ' + profile.encode(),
-            'partition-table.bin': b'preserved partition table ' + profile.encode(),
+            'partition-table.bin': partition_table(layout),
             'freslest_os_s3.bin': esp_image('freslest_os_s3', OS_MARKERS[:2],
                                           tag=('old-' + profile).encode()),
             'freslest_doom_s3.bin': esp_image('freslest_doom_s3', DOOM_MARKERS,
@@ -231,6 +233,13 @@ class NativeInstallerTests(unittest.TestCase):
         result = self.repack()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('FRESLEST_UPDATE:OS_AND_DOOM_V3', result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_no_v3_repack_over_v2_tables(self):
+        write_fixture(self.base, V2)
+        result = self.repack()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('A/B v3', result.stderr)
         self.assertFalse(self.output.exists())
 
     def test_rejects_corrupt_os_checksum_before_writing_output(self):

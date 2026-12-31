@@ -32,14 +32,14 @@ def main():
             f'-DSDKCONFIG={build/"sdkconfig"}',f'-DFRESLEST_LCD_MODEL={model}',
             f'-DFRESLEST_VGA_PROFILE={preset}','-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','build'],
             cwd=ROOT/'OS',env={**os.environ,'IDF_COMPONENT_MANAGER':'0','IDF_TARGET':'esp32s3'},check=True)
-        image=checked_image(build/'freslest_os_s3.bin','freslest_os_s3',0x1b0000,profile=profile)
+        image=checked_image(build/'freslest_os_s3.bin','freslest_os_s3',0x400000,profile=profile)
         if b'FRESLEST_UPDATE:SELECT_OS_AND_DOOM' not in image:
             raise ValueError('OS lacks independent OS/Doom selection')
         if image[48:80].split(b'\0',1)[0]!=OS_VERSION.encode('ascii'):raise ValueError(f'OS version differs from release {OS_VERSION}')
         stage=output/profile;stage.mkdir(exist_ok=True)
         (stage/'freslest_os_s3.bin').write_bytes(image)
         metadata['profiles'][profile]={'lcd_model':model,'default_output':preset,
-            'os_bytes':len(image),'os_remaining':0x1b0000-len(image),
+            'os_bytes':len(image),'os_remaining':0x400000-len(image),
             'os_sha256':hashlib.sha256(image).hexdigest()}
     (output/'release.json').write_text(json.dumps(metadata,indent=2)+'\n')
     print(json.dumps(metadata,indent=2))

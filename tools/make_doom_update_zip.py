@@ -1,4 +1,4 @@
-"""Build checked LCD/VGA native USB packages, retaining legacy OS bootstrap."""
+"""Build checked LCD/VGA native USB packages, for A/B v3 only."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -30,10 +30,8 @@ ve 5V VBUS ile native USB/OTG portuna takin.
 Ana Menu > Freslest Update menusunden bu ZIP'i secin. BACK yazmadan once
 iptal eder; OK dogrulanmis guncellemeyi baslatir. Gucu kesmeyin.
 
-Eski OS kullaniliyorsa bu ZIP'i ilk kez secmek yalnizca OS'u gunceller.
-Kartin yeniden baslamasini, saglikli OS acilisini tamamlamasini ve normal
-menuye donmesini bekleyin. Sonra Freslest Update > Doom Update secenegini
-acip AYNI ZIP'I secin. Yeni OS'ta OS Update ve Doom Update bagimsizdir;
+Yalnizca A/B v3. A/B v2 kartta once Freslest_Installer.exe ile yedekli
+gecis yapin. OS Update ve Doom Update bagimsizdir. Bu paketten
 guncellemek istediginiz hedefi secin. OS guncellemesi ekran ayarini korur.
 Doom yazimi yarida kalirsa onayli OS kullanilabilir. OS'u acip AYNI ZIP'I
 yeniden uygulayin. Tam PC kurulumu ek bir kurtarma secenegidir.
@@ -45,11 +43,9 @@ the native USB/OTG port with a suitable OTG connection and 5V VBUS.
 Open Main Menu > Freslest Update and select this ZIP. BACK cancels before
 writing; OK starts the verified update. Keep power connected.
 
-On an older OS, selecting this ZIP first updates OS only. Let the board
-reboot, finish healthy OS startup, and return to the normal menu. Then open
-Freslest Update > Doom Update and select this SAME ZIP to update Doom.
-On the updated OS, OS Update and Doom Update are independent: choose the
-target you intend to update. Updating OS preserves the display setting.
+A/B v3 only. For A/B v2 use the backup and migration feature of
+Freslest_Installer.exe first. OS Update and Doom Update are independent.
+Select the target you intend to update. Updating OS preserves the display setting.
 
 The Doom update replaces only its dedicated 0xE0000 application slot.
 WAD, filesystem, NVS settings and saves are retained. A Doom write does
@@ -158,9 +154,7 @@ def _readme(profile, doom_only=False, reuse_doom=False):
         body = '''Doom native USB update / Doom USB guncellemesi
 
 ENGLISH
-This package requires the updated OS with independent OS Update and Doom
-Update targets. Bootstrap an older OS with the matching OS + Doom package
-first, and let it reboot into a healthy OS before continuing.
+A/B v3 only. Migrate v2 boards with Freslest_Installer.exe first.
 Copy this ZIP UNEXTRACTED to the root of a FAT16/FAT32 USB drive. Connect
 the drive to the native USB/OTG port with 5V VBUS and power the board from
 the programming/UART port. Open Freslest Update > Doom Update and select
@@ -169,9 +163,8 @@ This package replaces only the Doom application slot. WAD, filesystem,
 NVS settings, saves and the selected OS boot slot are retained.
 
 TURKCE
-Bu paket yeni OS'taki bagimsiz Doom Update hedefini gerektirir. Eski OS'u
-once uygun OS + Doom paketiyle guncelleyin ve normal acilisin bitmesini
-bekleyin. Bu ZIP'i ACMADAN FAT16/FAT32 USB bellegin kok dizinine kopyalayin.
+Yalnizca A/B v3. A/B v2 kartta once Freslest_Installer.exe ile gecis yapin.
+Bu ZIP'i ACMADAN FAT16/FAT32 USB bellegin kok dizinine kopyalayin.
 Native USB/OTG portunda 5V VBUS kullanin; karti programlama/UART portundan
 besleyin. Freslest Update > Doom Update icinde bu ZIP'i secin ve OK'a basin.
 Gucu kesmeyin. WAD, dosya sistemi, NVS ayarlari ve kayitlar korunur.

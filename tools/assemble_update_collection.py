@@ -3,15 +3,16 @@ from pathlib import Path
 import argparse,hashlib,json,shutil,tempfile,zipfile
 from check_windows_archive import check_archive
 from make_update_zip import OS_VERSION
-from repack_doom_installer import read_archive
+from repack_doom_installer import read_archive,require_v3_template
 from make_doom_update_zip import checked_image,make_package,make_doom_package
 
 def sha(data):return hashlib.sha256(data).hexdigest()
 
 def assemble(base,profiles,output,packages_dir,source_commit):
     base,profiles,output,packages_dir=map(Path,(base,profiles,output,packages_dir))
-    check_archive(base,require_sd_audio=True)
+    check_archive(base)
     entries={e.name:e for e in read_archive(base)[3]}
+    require_v3_template(entries)
     games={};os_images={}
     for profile in ('ili9488','ili9341','vga'):
         prefix='firmware\\'+profile+'\\'
@@ -20,7 +21,7 @@ def assemble(base,profiles,output,packages_dir,source_commit):
         if sha(data)!=hashes['firmware/freslest_doom_s3.bin']:
             raise ValueError('Installer Doom checksum mismatch: '+profile)
         games[profile]=data
-        os_images[profile]=checked_image(profiles/profile/'freslest_os_s3.bin','freslest_os_s3',0x1b0000,profile=profile)
+        os_images[profile]=checked_image(profiles/profile/'freslest_os_s3.bin','freslest_os_s3',0x400000,profile=profile)
         if os_images[profile][48:80].split(b'\0',1)[0]!=OS_VERSION.encode('ascii'):
             raise ValueError('Wrong OS version: '+profile)
         if b'FRESLEST_UPDATE:SELECT_OS_AND_DOOM' not in os_images[profile]:
@@ -41,9 +42,9 @@ def assemble(base,profiles,output,packages_dir,source_commit):
             make_package(stage/'freslest_os_s3.bin',stage/'freslest_doom_s3.bin',temp/name,profile=profile,reuse_doom=True)
         make_doom_package(temp/'vga/freslest_doom_s3.bin',temp/'DOOMVGA.ZIP',profile='vga',reuse_doom=True)
         names=('UPD88.ZIP','UPD41.ZIP','DOOMVGA.ZIP')
-        instructions=('Freslest OS + Doom Update\n\nTURKCE\nBu DIS ZIP dosyasini acin.\n'
+        instructions=('Freslest OS + Doom Update (A/B v3 only)\n\nTURKCE\nA/B v2 icin once Freslest_Installer.exe ile gecis yapin.\nBu DIS ZIP dosyasini acin.\n'
             'UPD88.ZIP, UPD41.ZIP ve DOOMVGA.ZIP dosyalarini ACMADAN USB bellegin kokune kopyalayin.\n'
-            'Eski OS ekranina uygun OS paketini listeler. Onu uygulayin.\n'
+            'A/B v3 cihazi ekranina uygun OS paketini listeler. Onu uygulayin.\n'
             'OS yeniden acildiktan sonra en az 10 saniye bekleyin. Freslest Update artik\n'
             'OS ve Doom seceneklerini ayri listeler. Panel tipi ve kayitli LCD/VGA cikisi korunur.\n\n'
             'ENGLISH\nExtract this OUTER ZIP. Copy UPD88.ZIP, UPD41.ZIP and DOOMVGA.ZIP\n'

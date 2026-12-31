@@ -34,7 +34,7 @@ def main():
          '-DFRESLEST_LCD_MODEL=9341', '-DFRESLEST_VGA_PROFILE=vga',
          '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', 'build'], ROOT / 'OS')
     os_path = output / 'freslest_os_s3.bin'
-    os_binary = checked_image(os_path, 'freslest_os_s3', 0x1B0000)
+    os_binary = checked_image(os_path, 'freslest_os_s3', 0x400000)
     if os_binary[48:80].split(b'\0', 1)[0] != OS_VERSION.encode('ascii'):
         raise ValueError(f'OS version differs from installer release {OS_VERSION}')
     run([sys.executable, str(ROOT / 'doom_updater/build_firmware.py')])
@@ -57,7 +57,7 @@ def main():
         'source_commit': commit,
         'idf_version': '5.4.4',
         'board': 'esp32s3-n16r8-ili9341-buttons',
-        'layout': 'freslest-s3-ab-v2',
+        'layout': 'freslest-s3-ab-v3',
         'native_doom_format': 3,
         'bootstrap_os_format': 2,
         'old_os_selections': 2,
@@ -70,7 +70,7 @@ def main():
         'physical_hardware_test': False,
         'files': {},
     }
-    for path, limit in ((os_staged, 0x1B0000), (doom_staged, 0xE0000), (bundle, None)):
+    for path, limit in ((os_staged, 0x400000), (doom_staged, 0xE0000), (bundle, None)):
         data = path.read_bytes()
         info = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         if limit is not None:

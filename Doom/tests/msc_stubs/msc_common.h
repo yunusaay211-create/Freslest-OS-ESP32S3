@@ -15,3 +15,4 @@ typedef struct {usb_disk_t disk;} msc_device_t;
 #define MSC_RETURN_ON_FALSE(x,e) do {if(!(x))return (e);}while(0)
 #define MSC_GOTO_ON_ERROR(x) do {ret=(x);if(ret!=ESP_OK)goto fail;}while(0)
 #define MSC_GOTO_ON_FALSE(x,e) do {if(!(x)){ret=(e);goto fail;}}while(0)
+#define MSC_RETURN_ON_ERROR(x) do {esp_err_t e_=(x);if(e_!=ESP_OK)return e_;}while(0)

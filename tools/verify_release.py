@@ -11,9 +11,11 @@ import zipfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'installer'))
 from release_version import OS_VERSION, DOOM_VERSION
+from flash_layout import V3, identify, validate_image
 from make_update_zip import NAMES, profile_for_image, OS_PROJECT, OS_SLOT_SIZE, checked_image, _manifest
 def image(name,version,limit):
     b=(root/'firmware'/name).read_bytes()
+    validate_image(b,Path(name).stem,version)
     assert 288 <= len(b) <= limit and b[0] == 0xe9
     assert struct.unpack_from('<H',b,12)[0] == 9 and b[3]>>4 == 4 and b[23] == 1
     assert struct.unpack_from('<I',b,32)[0] == 0xabcd5432
@@ -31,7 +33,9 @@ def image(name,version,limit):
 
 def verify(baseline=None):
     if not __debug__:raise RuntimeError("Run verification without python -O")
-    apps={'OS':image('freslest_os_s3.bin',OS_VERSION,0x1b0000),'Doom':image('freslest_doom_s3.bin',DOOM_VERSION,0xe0000)}
+    assert identify((root/'firmware/partition-table.bin').read_bytes()) == V3
+    validate_image((root/'firmware/bootloader.bin').read_bytes())
+    apps={'OS':image('freslest_os_s3.bin',OS_VERSION,0x400000),'Doom':image('freslest_doom_s3.bin',DOOM_VERSION,0xe0000)}
     for name,expected in json.loads((root/'firmware/SHA256.json').read_text()).items():
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected,name
     path=root/'firmware'/(OS_PROJECT+'.bin')
@@ -46,7 +50,7 @@ def verify(baseline=None):
             raise ValueError('Update does not match the verified OS image or manifest')
         assert z.testzip() is None
         m=json.loads(z.read('freslest-update.json'))
-        assert m['format_version']==2 and m['layout']=='freslest-s3-ab-v2' and m['version']==OS_VERSION
+        assert m['format_version']==2 and m['layout']=='freslest-s3-ab-v3' and m['version']==OS_VERSION
         assert z.read(m['image']['file'])==(root/m['image']['file']).read_bytes()
         assert m['image']['sha256']==apps['OS']['sha256'] and m['image']['size']==apps['OS']['size']
     for args in [[],['--os-only'],['--doom-only'],['--files-only'],['--with-files']]:
@@ -61,7 +65,7 @@ def verify(baseline=None):
                 if keep:
                     assert (root/rel).read_bytes()==z.read(name),str(rel)
                     retained+=1
-    print(f'PASS: OS {OS_VERSION} and Doom {DOOM_VERSION} descriptors/chip/flash/limits/XOR/SHA; all manifest entries; update v2 bytes; five flasher maps; retained baseline files:',retained)
+    print(f'PASS: OS {OS_VERSION} and Doom {DOOM_VERSION} descriptors/chip/flash/limits/XOR/SHA; all manifest entries; OS format 2 on layout v3; five flasher maps; retained baseline files:',retained)
     print(json.dumps(apps,indent=2))
     return apps,retained
 

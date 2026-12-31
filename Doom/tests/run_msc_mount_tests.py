@@ -3,7 +3,7 @@ from pathlib import Path
 import os,struct,subprocess,tempfile,zlib
 root=Path(__file__).resolve().parents[1];idf=Path(os.environ['IDF_PATH']);msc=root.parent/'shared_components/usb_host_msc'
 build=root/'tests/host_build';build.mkdir(exist_ok=True)
-inc=[root/'tests/msc_stubs',root.parent/'OS/build/config',msc/'private_include',idf/'components/fatfs/src',idf/'components/fatfs/diskio',idf/'components/esp_common/include']
+inc=[root/'tests/msc_stubs',root.parent/'build/local/OS/config',root.parent/'OS/build/config',msc/'private_include',idf/'components/fatfs/src',idf/'components/fatfs/diskio',idf/'components/esp_common/include']
 exe=build/'test_msc_mount'
 subprocess.run(['gcc','-std=gnu17','-g','-O1','-fsanitize=address,undefined','-Wno-discarded-qualifiers','-include','assert.h',*['-I'+str(p) for p in inc],str(root/'tests/test_msc_mount.c'),str(msc/'src/diskio_usb.c'),str(msc/'src/msc_host_vfs.c'),str(idf/'components/fatfs/src/ff.c'),str(idf/'components/fatfs/src/ffunicode.c'),str(idf/'components/fatfs/diskio/diskio.c'),'-o',str(exe)],check=True)
 checks=0
