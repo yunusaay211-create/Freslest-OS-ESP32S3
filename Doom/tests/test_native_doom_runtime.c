@@ -78,6 +78,7 @@ static void expect_restart_on_key(unsigned key) {
   int reason = setjmp(mock_restart);
   if (!reason) {
     press(key);
+    fprintf(stderr,"Key %u did not restart the updater, target %d, error %s\n", key, active_target, error_text);
     assert(!"The updater must restart");
   }
   assert(reason == 1);
@@ -249,6 +250,11 @@ static void test_doom_writer_preconditions(void) {
 }
 
 static void test_os_b_regression(const char *os_path) {
+  reset_confirmed_os("vga-os.zip", 1);
+  select_package();
+  press(2);
+  assert(failed && !strcmp(error_text, "Wrong OS display profile."));
+  assert(!mock_erases && !mock_writes && !mock_allocations && !mock_boot_selections);
   free(original);
   load_original(os_path);
   reset_confirmed_os("update.zip", 1);
@@ -314,9 +320,12 @@ static void test_dual_selection(const char *os_path, const char *doom_path) {
   puts("PASS: a dual ZIP lists OS and Doom separately, installs either from A/B, and rechecks active output before erase");
 }
 
-static void test_real_package_set(const char *os_path, const char *doom_path, bool vga) {
+static void test_real_package_set(const char *os_path, const char *doom_path, bool vga, bool separate) {
   mock_video_output = vga ? FRESLEST_DISPLAY_VGA : FRESLEST_DISPLAY_LCD;
   const char *board_zip = FRESLEST_LCD_MODEL == 9341 ? "UPD41.ZIP" : "UPD88.ZIP";
+  if (separate) board_zip = vga ? "OSVGA.ZIP" : FRESLEST_LCD_MODEL == 9341 ? "OS41.ZIP" : "OS88.ZIP";
+  const char *doom_zip = vga ? "DOOMVGA.ZIP" : !separate ? board_zip :
+                          FRESLEST_LCD_MODEL == 9341 ? "DOOM41.ZIP" : "DOOM88.ZIP";
   for (unsigned running = 0; running < 2; ++running) {
     for (unsigned target = FRESLEST_UPDATE_OS; target <= FRESLEST_UPDATE_DOOM; ++target) {
       free(original);
@@ -332,7 +341,7 @@ static void test_real_package_set(const char *os_path, const char *doom_path, bo
           assert(packages[i].package.display == FRESLEST_UPDATE_DISPLAY_PRESERVE);
         } else {
           ++doom_count;
-          assert(!strcmp(packages[i].filename, vga ? "DOOMVGA.ZIP" : board_zip));
+          assert(!strcmp(packages[i].filename, doom_zip));
           assert(packages[i].package.display == (vga ? FRESLEST_UPDATE_DISPLAY_VGA : FRESLEST_UPDATE_DISPLAY_LCD));
         }
       }
@@ -349,7 +358,7 @@ static void test_real_package_set(const char *os_path, const char *doom_path, bo
       else assert(mock_destination == &mock_parts[running ^ 1u] && state.mode == TRIAL);
     }
   }
-  printf("PASS: real three-package USB set, ILI%d %s: exactly one OS + correct Doom; both A/B installs preserve active output\n",
+  printf("PASS: real USB set, ILI%d %s: exactly one OS + correct Doom; both A/B installs preserve active output\n",
          FRESLEST_LCD_MODEL, vga ? "VGA" : "LCD");
 }
 
@@ -358,12 +367,13 @@ int main(int argc, char **argv) {
   assert(argc == 3 || argc == 4);
   load_original(argv[1]);
   mock_flash = malloc(FRESLEST_OS_SLOT_SIZE);
-  screen = calloc(480 * 320, 1);
+  update_workspace *ui = test_workspace();
   assert(mock_flash && screen);
   if (argc == 4) {
-    assert(!strcmp(argv[3], "--real-lcd") || !strcmp(argv[3], "--real-vga"));
-    test_real_package_set(argv[1], argv[2], !strcmp(argv[3], "--real-vga"));
-    free(original); free(mock_flash); free(screen);
+    bool separate = !strcmp(argv[3], "--pair-lcd") || !strcmp(argv[3], "--pair-vga");
+    assert(separate || !strcmp(argv[3], "--real-lcd") || !strcmp(argv[3], "--real-vga"));
+    test_real_package_set(argv[1], argv[2], !strcmp(argv[3] + 7, "vga"), separate);
+    free(original); free(mock_flash); free(ui);
     return 0;
   }
   test_empty_candidate_list();
@@ -377,6 +387,6 @@ int main(int argc, char **argv) {
   test_dual_selection(argv[1], argv[2]);
   free(original);
   free(mock_flash);
-  free(screen);
+  free(ui);
   return 0;
 }

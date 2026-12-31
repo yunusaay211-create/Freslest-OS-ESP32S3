@@ -46,7 +46,13 @@ typedef struct {
   char filename[128];
   freslest_update_package package;
 } candidate;
-static candidate packages[MAX_PACKAGES];
+// The updater runs only on a dedicated boot. Its list and indexed display
+// have the same lifetime, and neither is consumed directly by USB or LCD DMA.
+typedef struct {
+  uint8_t pixels[480 * 320];
+  candidate entries[MAX_PACKAGES];
+} update_workspace;
+static candidate *packages;
 static unsigned count, selected, skipped;
 static enum freslest_update_target active_target = FRESLEST_UPDATE_OS;
 static uint8_t *screen;
@@ -820,12 +826,16 @@ void freslest_update_task(void *argument) {
   puts("FRESLEST_UPDATE:OS_AND_DOOM_V3");
   puts("FRESLEST_UPDATE:SELECT_OS_AND_DOOM");
   (void)argument;
-  screen = heap_caps_malloc(480 * 320, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!screen) {
-    ESP_LOGE(TAG, "Cannot allocate updater screen");
-    vTaskDelete(NULL);
+  update_workspace *ui = heap_caps_malloc(sizeof(*ui), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!ui) {
+    // The boot request has already been consumed and the OS task exited.
+    // Return to the confirmed OS without starting USB or writing a slot.
+    ESP_LOGE(TAG, "Cannot allocate updater workspace");
+    esp_restart();
     return;
   }
+  screen = ui->pixels;
+  packages = ui->entries;
   previous = freslest_ota_previous_os();
   if (previous) {
     esp_app_desc_t d;

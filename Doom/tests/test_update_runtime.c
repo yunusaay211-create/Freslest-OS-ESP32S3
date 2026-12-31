@@ -62,9 +62,20 @@ static void capture(const char *path) {FILE *f=fopen(path,"wb");assert(f);assert
 static void network_progress(unsigned percent,const char *phase) {
  assert(phase&&percent<100&&mock_boot==&mock_parts[0]);
 }
+static update_workspace *test_workspace(void) {
+  mock_heap_fail=true;
+  if(!setjmp(mock_restart)){freslest_update_task(NULL);assert(!"OOM must reboot");}
+  assert(!mock_erases && !mock_writes && !mock_boot_selections);
+  mock_heap_fail=false;
+  update_workspace *ui=calloc(1,sizeof(*ui));
+  assert(ui);
+  screen=ui->pixels;
+  packages=ui->entries;
+  return ui;
+}
 int main(int argc,char **argv) {
  assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);fseek(f,0,SEEK_END);original_size=ftell(f);rewind(f);original=malloc(original_size);assert(original);assert(fread(original,1,original_size,f)==original_size);fclose(f);
- mock_flash=malloc(FRESLEST_OS_SLOT_SIZE);screen=calloc(480*320,1);assert(mock_flash&&screen);
+ mock_flash=malloc(FRESLEST_OS_SLOT_SIZE);update_workspace *ui=test_workspace();assert(mock_flash&&screen);
  reset("update.zip");valid_package=packages[0].package;draw();capture("update-list.raw");select_package();draw();capture("update-confirm.raw");
  if(setjmp(mock_restart)==0) {press(3);assert(!"BACK must restart");}
  assert(!mock_erases&&!mock_writes&&mock_boot==&mock_parts[0]&&state.mode==IDLE);
@@ -108,5 +119,5 @@ int main(int argc,char **argv) {
  assert(mock_boot==&mock_os&&state.mode==TRIAL&&!memcmp(mock_flash,original,original_size));
  puts("PASS: network image is checked before erase, verified on read-back and selected as a trial");
  reset("update.zip");mock_parts[4].address++;assert(!freslest_ota_layout_valid());mock_parts[4].address--;
- free(original);free(mock_flash);free(screen);return 0;
+ free(original);free(mock_flash);free(ui);return 0;
 }
