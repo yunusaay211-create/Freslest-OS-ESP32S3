@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.environ.get('FRESLEST_TEST_INSTALLER_DIR', str(Path(__file__).resolve().parents[1] / 'installer')))
 import installer as app
+from flash_fixtures import fake_tool
 
 
 def texts(widget):
@@ -59,27 +60,29 @@ class FlashWorkerTests(unittest.TestCase):
         worker = app.Installer.__new__(app.Installer)
         worker.events = queue.Queue()
         observed = []
-        def flash(args, esp):
-            observed.extend(args)
+        fake = fake_tool()
+        dev = fake.detect_chip.return_value
+        writer = fake.cmds.write_flash.side_effect
+        def flash(esp, args):
+            observed.extend(hex(addr) for addr,_ in args.addr_filename)
+            writer(esp, args)
             print('diagnostic from stderr', file=sys.stderr)
             print('flash output')
-        fake = mock.Mock(main=flash)
-        dev = fake.detect_chip.return_value
-        dev.CHIP_NAME, dev.secure_download_mode, dev.IS_STUB = 'ESP32-S3', False, False
-        fake.detect_flash_size.return_value = '16MB'
+        fake.cmds.write_flash.side_effect = flash
         with mock.patch.dict(sys.modules, {'esptool': fake}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             worker.worker('COM7')
         values = list(worker.events.queue)
-        self.assertTrue(any(v == ('done', True, 'Yükleme tamamlandı. Kart yeniden başlatıldı.') for v in values))
+        self.assertTrue(any(isinstance(v,tuple) and v[:2] == ('done', True)
+                            and v[2].startswith('Yükleme tamamlandı. Kart yeniden başlatıldı.') for v in values))
         logs = ''.join(v for v in values if isinstance(v, str))
         self.assertIn('diagnostic from stderr', logs)
         self.assertIn('flash output\n', logs)
         for address in ('0x0','0x8000','0x10000','0x12000','0x20000','0x100000','0xdb0000'):
             self.assertIn(address, observed)
         if app.EXTERNAL:
-            self.assertNotIn('0x460000', observed)
+            self.assertNotIn('0x900000', observed)
         else:
-            self.assertIn('0x460000', observed)
+            self.assertIn('0x900000', observed)
         dev.flash_spi_attach.assert_called_once_with(0)
         dev._port.close.assert_called_once()
 
@@ -89,7 +92,7 @@ class FlashWorkerTests(unittest.TestCase):
         fake = mock.Mock()
         with mock.patch.dict(sys.modules, {'esptool': fake}), mock.patch.object(app.hashlib, 'sha256', return_value=mock.Mock(hexdigest=lambda: 'invalid')):
             worker.worker('COM7')
-        fake.main.assert_not_called()
+        fake.detect_chip.assert_not_called()
         result = [v for v in worker.events.queue if isinstance(v, tuple)][-1]
         self.assertFalse(result[1])
 

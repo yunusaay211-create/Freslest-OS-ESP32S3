@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'installer'))
 import installer as app
+from flash_fixtures import fake_tool
 
 
 def widgets(widget):
@@ -36,14 +37,12 @@ class WorkerLanguageTests(unittest.TestCase):
 
     def test_english_flash_log_and_success_message(self):
         worker = self.worker()
-        fake = mock.Mock(main=lambda args, esp: print('esptool output'))
-        dev = fake.detect_chip.return_value
-        dev.CHIP_NAME, dev.secure_download_mode, dev.IS_STUB = 'ESP32-S3', False, False
-        fake.detect_flash_size.return_value = '16MB'
+        fake = fake_tool()
         with mock.patch.dict(sys.modules, {'esptool': fake}), contextlib.redirect_stdout(io.StringIO()):
             worker.worker('COM7')
         events = list(worker.events.queue)
-        self.assertIn(('done', True, 'Installation completed. The board has restarted.'), events)
+        self.assertEqual(events[-1][:2], ('done',True))
+        self.assertTrue(events[-1][2].startswith('Installation completed. The board has restarted.'))
         log = ''.join(value for value in events if isinstance(value, str))
         self.assertIn('Verified: bootloader.bin\n', log)
         self.assertIn('Connecting: COM7\n', log)
@@ -53,7 +52,7 @@ class WorkerLanguageTests(unittest.TestCase):
         fake = mock.Mock()
         with mock.patch.dict(sys.modules, {'esptool': fake}), mock.patch.object(app.hashlib, 'sha256', return_value=mock.Mock(hexdigest=lambda: 'invalid')):
             worker.worker('COM7')
-        fake.main.assert_not_called()
+        fake.detect_chip.assert_not_called()
         result = [value for value in worker.events.queue if isinstance(value, tuple)][-1]
         self.assertEqual(result, ('done', False, 'Invalid or missing file: bootloader.bin'))
 
@@ -121,10 +120,10 @@ class WizardLanguageTests(unittest.TestCase):
             self.window.confirm()
         self.assertEqual(question.call_args.args[0], 'Confirm installation')
         if app.EXTERNAL and not app.WAD.is_file():
-            self.assertIn('WAD is preserved', question.call_args.args[1])
-            self.assertIn('Overwrites OS, Doom, GPIO, boot selection and LittleFS', question.call_args.args[1])
+            self.assertIn('Existing WAD, NVS, LittleFS and saves are preserved', question.call_args.args[1])
+            self.assertIn('Replaces OS, Doom, GPIO and boot selection', question.call_args.args[1])
         else:
-            self.assertIn('OS/Doom/WAD/LittleFS, GPIO and boot selection will be overwritten', question.call_args.args[1])
+            self.assertIn('Replaces OS, Doom, WAD, GPIO and boot selection', question.call_args.args[1])
 
     def finish(self, success):
         with mock.patch.object(app.threading.Thread, 'start'):

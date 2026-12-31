@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 from translations import translate
 from board_config import SECTOR
+from flash_layout import V3, WAD_V3, identify, validate_image
+from episode1 import E1_SHA256, read_owned
+from release_version import DOOM_VERSION
 
 DISPLAY_MODELS = {
     'ili9488': 'ILI9488 — 480×320',
@@ -38,14 +41,13 @@ ITEMS = [
     (0x008000, 'partition-table.bin',0x1000),
     (0x010000, 'ota_data_initial.bin',0x2000),
     (0x020000, 'freslest_doom_s3.bin',0xE0000),
-    (0x100000, 'freslest_os_s3.bin',0x1B0000),
-    (0x460000, 'doom_flash.wad',0x950000),
+    (0x100000, 'freslest_os_s3.bin',0x400000),
+    (WAD_V3, 'doom_flash.wad',0x400000),
     (0xDB0000, 'littlefs.bin',0x50000),
 ]
 
-# The standalone Windows build can use a separately owned, matching flash image.
-# Never substitute DOOM.WAD here. The flash image uses the project's packed layout.
-WAD_SHA256 = '1fa18da619b869402c3079e6116c26adb35a21e5a389d80cda6f664015bf5ab2'
+# User-owned v2 and raw sources are normalized before hashing the v3 segment.
+WAD_SHA256 = E1_SHA256
 
 
 def validated_payload(firmware_root, language='tr', display='ili9488', expected_version=None,
@@ -60,6 +62,7 @@ def validated_payload(firmware_root, language='tr', display='ili9488', expected_
         raise RuntimeError(translate('missing_display',language,display=DISPLAY_MODELS[display]))
     manifest=json.loads((directory/'SHA256.json').read_text(encoding='utf-8'))
     result=[]
+    modern = expected_version and tuple(map(int,expected_version.split("."))) >= (1,6,6)
     for address,name,limit in ITEMS:
         path = directory / name
         expected = manifest.get('firmware/' + name)
@@ -69,9 +72,13 @@ def validated_payload(firmware_root, language='tr', display='ili9488', expected_
             if wad is None:
                 continue
             path, expected = Path(wad), WAD_SHA256
-        if not path.is_file() or not 0 < path.stat().st_size <= limit:
+        source_limit = 16*1024*1024 if name == 'doom_flash.wad' and modern else limit
+        if not path.is_file() or not 0 < path.stat().st_size <= source_limit:
             raise RuntimeError(translate('invalid_file',language,name=name))
-        data=path.read_bytes()
+        try:
+            data = read_owned(path) if name=='doom_flash.wad' and modern else path.read_bytes()
+        except ValueError as exc:
+            raise RuntimeError(translate('invalid_file',language,name=name)) from exc
         digest=hashlib.sha256(data).hexdigest()
         if not data or len(data)>limit or digest!=expected:
             raise RuntimeError(translate('invalid_file',language,name=name))
@@ -89,6 +96,20 @@ def validated_payload(firmware_root, language='tr', display='ili9488', expected_
             version = data[0x30:0x50].split(b'\0', 1)[0]
             if data[0x20:0x24] != b'\x32\x54\xcd\xab' or version != expected_version.encode('ascii'):
                 raise RuntimeError(translate('wrong_version', language))
+        if modern:
+            try:
+                if name == 'partition-table.bin' and identify(data) != V3:
+                    raise ValueError('Expected an A/B v3 partition table')
+                if name == 'ota_data_initial.bin' and data != b'\xff' * limit:
+                    raise ValueError('Non-blank OTA data')
+                if name == 'littlefs.bin' and len(data) != limit:
+                    raise ValueError('Unexpected filesystem size')
+                if name == 'bootloader.bin':
+                    validate_image(data)
+                if name in ('freslest_os_s3.bin', 'freslest_doom_s3.bin'):
+                    validate_image(data, path.stem, expected_version if name=='freslest_os_s3.bin' else DOOM_VERSION)
+            except ValueError as exc:
+                raise RuntimeError(translate('invalid_file', language, name=name)+' ('+str(exc)+')') from exc
         result.append((address,path,len(data),digest))
     return result
 

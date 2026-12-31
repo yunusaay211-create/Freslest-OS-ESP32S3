@@ -1,4 +1,4 @@
-"""Build both standalone x64 Windows GUI executables."""
+"""Build the x64 Windows installer from verified local v3 firmware and optionally the viewer."""
 import argparse
 import hashlib
 import json
@@ -7,8 +7,6 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
-from prepare_firmware import prepare
-from prepare_audio import prepare as prepare_audio
 from tools.check_windows_archive import check_archive
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'installer'))
@@ -17,12 +15,18 @@ from release_version import OS_VERSION
 
 def verify_display_firmware(firmware_root):
     from payload import DISPLAY_MODELS, validated_payload
+    root = Path(firmware_root)
+    marker = root / 'external-assets-v1'
+    if not marker.is_file() or marker.read_text(encoding='ascii').strip() != OS_VERSION:
+        raise RuntimeError('Use the asset-free firmware folder staged by tools/stage_release.py')
+    allowed = {marker}
     for model in DISPLAY_MODELS:
-        directory = Path(firmware_root) / model
-        if not (directory / 'SHA256.json').is_file():
-            raise RuntimeError('Build all display profiles first: python tools/build_lcd_profiles.py')
-        validated_payload(firmware_root, 'en', model, expected_version=OS_VERSION,
-                          external_assets=(Path(firmware_root)/'external-assets-v1').is_file())
+        files = validated_payload(root, 'en', model, expected_version=OS_VERSION, external_assets=True)
+        allowed.add(root / model / 'SHA256.json')
+        allowed.update(path for _,path,_,_ in files)
+    if {p for p in root.rglob('*') if p.is_file()} != allowed:
+        raise RuntimeError('Unexpected files inside installer payload')
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in allowed}
 
 
 def main():
@@ -33,28 +37,29 @@ def main():
     os.chdir(ROOT)
     parser = argparse.ArgumentParser()
     parser.add_argument('--local-firmware', type=Path, help='Verified source-built folder without game data')
-    local = parser.parse_args().local_firmware
-    firmware = local.resolve() if local else ROOT/'firmware'
-    if local:
-        if not (firmware / 'external-assets-v1').is_file():
-            raise RuntimeError('Use the folder staged by tools/stage_release.py')
-    else:
-        prepare()
-        prepare_audio()
-    verify_display_firmware(firmware)
-    extras = [] if local else ['--add-data', 'audio_pack;audio_pack']
+    parser.add_argument('--installer-only', action='store_true', help='Skip the optional USB viewer build')
+    opts = parser.parse_args()
+    firmware = (opts.local_firmware or ROOT/'build/installer/firmware').resolve()
+    expected = verify_display_firmware(firmware)
     common = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--windowed', '--noupx']
-    subprocess.run(common + ['--name', 'Freslest Installer', '--collect-all', 'esptool',
-                            '--collect-all', 'serial', '--add-data', f'{firmware};firmware', *extras,
+    subprocess.run(common + ['--name', 'Freslest_Installer', '--collect-all', 'esptool',
+                            '--collect-all', 'serial', '--add-data', f'{firmware};firmware',
                             'installer/installer.py'], check=True)
-    subprocess.run(common + ['--name', 'Freslest USB Viewer', '--paths', 'viewer',
-                            '--collect-all', 'serial', 'viewer/freslest_viewer.py'], check=True)
+    names = ['Freslest_Installer.exe']
+    if not opts.installer_only:
+        subprocess.run(common + ['--name', 'Freslest USB Viewer', '--paths', 'viewer',
+                                '--collect-all', 'serial', 'viewer/freslest_viewer.py'], check=True)
+        names.append('Freslest USB Viewer.exe')
     hashes = {}
-    for name in ('Freslest Installer.exe', 'Freslest USB Viewer.exe'):
-        paths = check_archive(ROOT/'dist'/name,require_sd_audio=not local and name=='Freslest Installer.exe')
-        if local and name=='Freslest Installer.exe':
-            if 'firmware\\external-assets-v1' not in paths or any(p.lower().endswith(('.wad','.mp3')) for p in paths):
-                raise RuntimeError('Unexpected external asset configuration')
+    for name in names:
+        paths = check_archive(ROOT/'dist'/name)
+        if name == 'Freslest_Installer.exe':
+            from PyInstaller.archive.readers import CArchiveReader
+            archive = CArchiveReader(str(ROOT/'dist'/name))
+            packaged = {p[9:]: hashlib.sha256(archive.extract(p)).hexdigest()
+                        for p in paths if p.startswith('firmware\\')}
+            if packaged != expected or any(p.lower().endswith(('.wad','.mp3','.nes','.fresbak')) for p in paths):
+                raise RuntimeError('Unexpected binary or asset in Windows installer')
         data = (ROOT / 'dist' / name).read_bytes()
         pe = int.from_bytes(data[60:64], 'little')
         if data[:2] != b'MZ' or data[pe:pe + 4] != b'PE\0\0':
@@ -69,7 +74,7 @@ def main():
               'python': sys.version, 'sha256': hashes,
               'hardware_flash_test': False, 'hardware_viewer_test': False}
     (ROOT / 'dist/BUILD_REPORT.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-    print('Both x64 Windows GUI executables built and checked.')
+    print('Verified:', ', '.join(names))
 
 
 if __name__ == '__main__':

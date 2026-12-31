@@ -5,9 +5,11 @@ import sys
 for _stream in ('stdout', 'stderr'):
     if getattr(sys, _stream) is None:
         setattr(sys, _stream, open(os.devnull, 'w', encoding='utf-8'))
-import contextlib, tempfile
+import contextlib
 from board_page import BoardPages
-from board_config import Board, ADDRESS
+from board_config import Board
+from migration import MODES, execute, frozen_payload
+from flash_layout import V3
 import hashlib, json, queue, threading, tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
@@ -31,23 +33,6 @@ def validated_payload(language='tr', display='ili9488', *, with_wad=False):
                               external_assets=EXTERNAL, wad=WAD if with_wad else None)
 
 
-def write_checked(esptool, port, args, language):
-    # Reuse the ROM connection for the write so a reconnected device cannot be selected.
-    esp = esptool.detect_chip(port=port)
-    try:
-        if esp.CHIP_NAME != 'ESP32-S3' or esp.secure_download_mode:
-            raise RuntimeError(translate('bad_chip', language, chip=esp.CHIP_NAME))
-        if not esp.IS_STUB:
-            esp.flash_spi_attach(0)
-        size = esptool.detect_flash_size(esp)
-        print(f'{port} / {esp.CHIP_NAME} / {size}')
-        if size != '16MB':
-            raise RuntimeError(translate('bad_flash', language, size=size or '?'))
-        esptool.main(args, esp=esp)
-    finally:
-        esp._port.close()
-
-
 def write_diagnostics(output_path):
     """Export a support report without opening ports or creating a GUI."""
     report={'ok':False,'release':OS_VERSION,'frozen':bool(getattr(sys,'frozen',False)),
@@ -67,6 +52,8 @@ def write_diagnostics(output_path):
             raise RuntimeError('Unexpected flash dependency version')
         if not stub.text or not stub.data or not report['stub_entry_in_text']:
             raise RuntimeError('ESP32-S3 stub resource is invalid')
+        report['layout'] = V3
+        report['operations'] = list(MODES)
         report['profiles'] = {}
         report['external_assets'] = EXTERNAL
         report['include_wad'] = not EXTERNAL or WAD.is_file()
@@ -96,6 +83,8 @@ class Installer(BoardPages,tk.Tk):
         self.title(f'Freslest Installer | OS {OS_VERSION}')
         self.geometry('740x630'); self.minsize(700,580)
         self.configure(bg='#121724')
+        self.mode = 'install'
+        self.backup_folder = self.backup_file = None
         self.port = tk.StringVar()
         self.baud = tk.StringVar(value='460800')
         self.display = tk.StringVar(value='ili9488')
@@ -138,6 +127,7 @@ class Installer(BoardPages,tk.Tk):
         self.label(self.t('backup'),11,'#ffca80').pack(anchor='w',padx=34,pady=(12,22))
         actions=tk.Frame(self,bg='#121724');actions.pack(fill='x',padx=35)
         ttk.Button(actions,text=self.t('sd_button'),command=self.sd_page).pack(side='left')
+        ttk.Button(actions,text=self.t('manage'),command=self.data_page).pack(side='left',padx=8)
         ttk.Button(actions,text=self.t('continue'),command=self.displays).pack(side='right')
     def sd_page(self):
         if EXTERNAL and not AUDIO.is_dir():
@@ -186,7 +176,11 @@ class Installer(BoardPages,tk.Tk):
         buttons=tk.Frame(self,bg='#121724');buttons.pack(side='bottom',fill='x',padx=32,pady=26)
         ttk.Button(buttons,text=self.t('back'),command=self.wizard if success else self.sd_page).pack(side='left')
         ttk.Button(buttons,text=self.t('close'),command=self.close).pack(side='right')
+    def data_page(self):
+        self.mode = 'backup'
+        self.ports()
     def displays(self):
+        self.mode = 'install'
         self.wipe()
         self.label(self.t('displays_heading'),21,'#70b1ff',True).pack(anchor='w',padx=32,pady=(20,8))
         self.label(self.t('display_help')).pack(anchor='w',padx=32,pady=8)
@@ -211,10 +205,19 @@ class Installer(BoardPages,tk.Tk):
         speed=tk.Frame(self,bg='#121724');speed.pack(fill='x',padx=32,pady=(0,12))
         tk.Label(speed,text=self.t('baud'),fg='#dce6fa',bg='#121724',font=('Segoe UI',11)).pack(side='left')
         ttk.Combobox(speed,textvariable=self.baud,values=('460800','115200','921600'),state='readonly',width=10).pack(side='left',padx=10)
-        self.label(self.t('port_hint')).pack(anchor='w',padx=32)
-        self.label(self.t('external_overwrite' if EXTERNAL else 'overwrite'),11,'#ffca80').pack(anchor='w',padx=32,pady=(20,4))
-        buttons=tk.Frame(self,bg='#121724');buttons.pack(side='bottom',fill='x',padx=32,pady=26)
-        ttk.Button(buttons,text=self.t('back'),command=self.review).pack(side='left')
+        data_mode = self.mode in ('backup','restore')
+        choices = ('backup','restore') if data_mode else ('install','migrate','resume')
+        selector = ttk.Combobox(self, values=[self.t('op_'+m) for m in choices], state='readonly')
+        selector.current(choices.index(self.mode))
+        selector.pack(fill='x', padx=32, pady=(8,6))
+        hint = self.label(self.t('hint_'+self.mode),11,'#ffca80')
+        hint.pack(anchor='w',padx=32,pady=4)
+        def select(event):
+            self.mode = choices[selector.current()]
+            hint.configure(text=self.t('hint_'+self.mode))
+        selector.bind('<<ComboboxSelected>>',select)
+        buttons=tk.Frame(self,bg='#121724');buttons.pack(side='bottom',fill='x',padx=32,pady=20)
+        ttk.Button(buttons,text=self.t('back'),command=self.wizard if data_mode else self.review).pack(side='left')
         ttk.Button(buttons,text=self.t('continue'),command=self.confirm).pack(side='right')
     def refresh_ports(self,auto_select=True):
         ports=list(list_ports.comports())
@@ -224,9 +227,35 @@ class Installer(BoardPages,tk.Tk):
         port=self.port.get().strip().upper()
         if not port.startswith('COM') or not port[3:].isdigit():
             messagebox.showerror(self.t('port_title'),self.t('invalid_port'));return
-        self.with_wad = EXTERNAL and WAD.is_file()
-        key = 'confirm_no_wad' if EXTERNAL and not self.with_wad else 'confirm'
-        if not messagebox.askyesno(self.t('confirm_title'),self.t(key,port=port,display=DISPLAY_MODELS[self.display.get()])):return
+        mode = self.mode
+        self.with_wad = mode in ('install','migrate') and EXTERNAL and WAD.is_file()
+        self.backup_folder = self.backup_file = None
+        if mode in ('restore','resume'):
+            selected = filedialog.askopenfilename(title=self.t('choose_backup'),
+                         filetypes=[('Freslest', '*.fresbak')])
+            if not selected:return
+            self.backup_file = Path(selected)
+        if mode != 'install':
+            selected = filedialog.askdirectory(title=self.t('choose_folder'),mustexist=True)
+            if not selected:return
+            self.backup_folder = Path(selected)
+        if mode in ('backup','restore','resume'):
+            message = port+' • '+self.t('op_'+mode)+'\n\n'+self.t('hint_'+mode)
+            if mode=='resume':
+                message += '\n'+DISPLAY_MODELS[self.display.get()]
+        else:
+            key = 'confirm_no_wad' if EXTERNAL and not self.with_wad else 'confirm'
+            if mode == 'migrate':
+                key = 'confirm_migrate'
+            message = self.t(key,port=port,display=DISPLAY_MODELS[self.display.get()])
+            if self.with_wad:
+                message += '\n'+str(WAD)
+        if mode != 'install':
+            message += '\n\n'+self.t('private')+'\n'+str(self.backup_folder)
+        if not messagebox.askyesno(self.t('confirm_title'),message):return
+        if mode in ('backup','restore'):
+            self.flash(port)
+            return
         if self.board.display != self.display.get():
             self.default_board()
             self.review()
@@ -240,7 +269,8 @@ class Installer(BoardPages,tk.Tk):
     def flash(self,port):
         self.busy=True
         self.sd_running=False
-        self.wipe();self.label(self.t('flash_heading'),19,'#70b1ff',True).pack(anchor='w',padx=32,pady=(24,12))
+        title = 'op_'+self.mode if self.mode in ('backup','restore') else 'flash_heading'
+        self.wipe();self.label(self.t(title),19,'#70b1ff',True).pack(anchor='w',padx=32,pady=(24,12))
         self.progress=ttk.Progressbar(self,mode='indeterminate');self.progress.pack(fill='x',padx=32,pady=9);self.progress.start(10)
         self.log=tk.Text(self,height=17,bg='#080d18',fg='#d5e6fa',insertbackground='white',font=('Consolas',9),state='disabled')
         self.log.pack(fill='both',expand=True,padx=32,pady=10)
@@ -249,14 +279,15 @@ class Installer(BoardPages,tk.Tk):
         threading.Thread(target=self.worker,args=(port,int(self.baud.get()),self.display.get()),daemon=True).start()
     def worker(self,port,baud=460800,display='ili9488'):
         try:
-            args=['--chip','esp32s3','--port',port,'--baud',str(baud),'--before','default_reset','--after','hard_reset',
-                  'write_flash','--flash_mode','dio','--flash_freq','80m','--flash_size','16MB']
-            language=self.__dict__.get('language_code','tr')
-            payload=validated_payload(language,display,with_wad=self.__dict__.get('with_wad',False))
-            record=self.__dict__.get('flash_record') or Board(display).encode()
-            for addr,path,_,_ in payload:
-                args.extend([hex(addr),str(path)])
-                self.events.put(self.t('verified',name=path.name))
+            mode = self.__dict__.get('mode','install')
+            language = self.__dict__.get('language_code','tr')
+            files = {}
+            if mode not in ('backup','restore'):
+                payload = validated_payload(language,display,with_wad=self.__dict__.get('with_wad',False))
+                record = self.__dict__.get('flash_record') or Board(display).encode()
+                files = frozen_payload(payload, record)
+                for _,path,_,_ in payload:
+                    self.events.put(self.t('verified',name=path.name))
             self.events.put(self.t('connecting',port=port))
             class Output:
                 encoding='utf-8'
@@ -267,24 +298,14 @@ class Installer(BoardPages,tk.Tk):
                 def isatty(_):return False
             with contextlib.redirect_stdout(Output()),contextlib.redirect_stderr(Output()):
                 import esptool
-                # esptool verifies each region by flash MD5 before the single hard reset.
-                with tempfile.TemporaryDirectory() as directory:
-                    config=Path(directory)/'fl_board.bin'
-                    config.write_bytes(record)
-                    pos=args.index(hex(0x20000))
-                    args[pos:pos]=[hex(ADDRESS),str(config)]
-                    for _, path, _, digest in payload:
-                        if EXTERNAL and path.name == WAD.name:
-                            # Freeze the caller-supplied file before opening the port.
-                            saved = Path(directory) / WAD.name
-                            with path.open('rb') as stream:
-                                data = stream.read(0x950000 + 1)
-                            if hashlib.sha256(data).hexdigest() != digest:
-                                raise RuntimeError(self.t('invalid_file', name=WAD.name))
-                            saved.write_bytes(data)
-                            args[args.index(str(path))] = str(saved)
-                    write_checked(esptool, port, args, language)
-            self.events.put(('done',True,self.t('completed_detail')))
+                backup, has_wad = execute(esptool, port, baud, language, mode, files,
+                                          self.__dict__.get('backup_folder'), self.__dict__.get('backup_file'))
+            message = self.t('completed_detail') if mode not in ('backup','restore') else self.t('done_'+mode)
+            if backup:
+                message += '\n' + str(backup)
+            if mode not in ('backup','restore') and not has_wad:
+                message += '\n' + self.t('no_wad')
+            self.events.put(('done',True,message))
         except BaseException as ex:
             self.events.put(('done',False,str(ex)))
     def poll(self):
@@ -312,6 +333,14 @@ class Installer(BoardPages,tk.Tk):
     def result_page(self,success,message):
         self.last_log=self.log.get('1.0','end-1c')
         self.wipe()
+        if self.mode in ('backup','restore'):
+            self.label(self.t('op_'+self.mode),23,'#70b1ff',True).pack(anchor='w',padx=32,pady=24)
+            self.label(message,12,'#81dfb0' if success else '#ff9f91').pack(anchor='w',padx=32,pady=12)
+            self.label(self.t('private')).pack(anchor='w',padx=32,pady=12)
+            ttk.Button(self,text=self.t('back'),command=self.wizard).pack(side='left',padx=32)
+            ttk.Button(self,text=self.t('save_log'),command=self.save_log).pack(side='left',padx=12)
+            ttk.Button(self,text=self.t('close'),command=self.close).pack(side='right',padx=32)
+            return
         self.label(self.t('success_heading' if success else 'failure_heading'),24,'#81dfb0' if success else '#ff9f91',True).pack(anchor='w',padx=32,pady=(36,16))
         self.label(self.t('success_summary' if success else 'failure_summary'),16,bold=True).pack(anchor='w',padx=32,pady=8)
         self.label(message,12).pack(anchor='w',padx=32,pady=10)
