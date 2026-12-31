@@ -1,4 +1,4 @@
-# Freslest OS 1.6.3 · Manager ve CoreBoost
+# Freslest OS 1.6.5 · Manager ve CoreBoost
 
 > [1.6.1 depolama onarımı ve doğrulama](1_6_1_TR.md) · 1.5.8 indirmeleri eski sürüme aittir.
 
@@ -11,6 +11,12 @@ VGA masaüstünde **Manager** simgesine çift tıkla. Klavyeyle Start menüsünd
 - **FreeRTOS tasks** isteğe bağlı bir anlık görüntüdür. Yukarı/aşağı veya tekerlek kaydırır. OK yeniden örnekler. Satırlar görev numarası, durumu, çekirdek bağı, önceliği, en az boş stack baytını ve birikimli çalışma süresini gösterir. Yıldız zamanlayıcının iki çekirdeği de kullanabildiğini belirtir. Geçici görevler numaralarıyla gösterilir.
 - **3D Testing** için FIRE veya alt çubuk yükü değiştirir. Low bir, Medium iki, High dört, Stress Test dokuz nesne çizer. OK dönüşü duraklatır, uzun OK küp ve piramit arasında geçer. Oklar dönüşü kontrol eder. FPS ve kare süresi, uygulamanın VGA sunucusunun kabul ettiği veya LCD’ye gönderdiği kareler arasından hesaplanır. Bu sayı monitörün elektriksel yenileme hızı değildir. Ortalama bütün aralığın kare/saniye değeridir. Yeni yük seviyesi yeni bir ölçüm açar.
 - **Button Tester** fiziksel yedi giriş ile HID yönleri, Enter, Escape, Space ve üç fare tuşunu ayrı gösterir. Basılı öğe yeşile döner. Aygıt sayıları ve basılı bir HID kullanım kodu alttadır. Escape/BACK kısa basışla görülebilir, 700 ms basılı tutunca Manager’a dönülür.
+
+## RAM Monitor
+
+**Manager → Profiles and diagnostics → Memory details → History (OK)** yolunu izle. Tekrar OK canlı değerlere döner. **I** dahili belleği, **P** PSRAM’i gösterir. Open ve Close satırları son uygulama geçişinde sistemin boş belleğindeki farkı bayt olarak gösterir. Artı işareti boş alanın arttığını belirtir. Arka plan işleri de sonucu etkiler. Tek bir negatif fark bellek sızıntısı kanıtı oluşturmaz. Aynı uygulamayı aynı koşullarda tekrarlayıp boş alanın ve en büyük bloğun geri dönüp dönmediğine bak.
+
+CoreBoost, açık kaldığı süre boyunca 1, 6 ve 24. saatlerin ilk dakikasında dahili bellek ve PSRAM için boş alan, en düşük boş alan ve en büyük kesintisiz bloğu KiB olarak kaydeder. Bekleyen ölçüm **Pending**, kaçırılan ölçüm **No sample** olarak görünür. Manager açık kalmak zorunda değildir. Kontrol noktaları RAM’de tutulur. Kart yeniden başlarsa veya ayrı Doom bölümüne geçerse yeni bir oturum başlar.
 
 ## Teknik değişiklik raporu
 

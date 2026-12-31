@@ -372,7 +372,8 @@ int main(int argc, char **argv) {
   if (argc == 4) {
     bool separate = !strcmp(argv[3], "--pair-lcd") || !strcmp(argv[3], "--pair-vga");
     assert(separate || !strcmp(argv[3], "--real-lcd") || !strcmp(argv[3], "--real-vga"));
-    test_real_package_set(argv[1], argv[2], !strcmp(argv[3] + 7, "vga"), separate);
+    bool vga = !strcmp(argv[3], "--pair-vga") || !strcmp(argv[3], "--real-vga");
+    test_real_package_set(argv[1], argv[2], vga, separate);
     free(original); free(mock_flash); free(ui);
     return 0;
   }

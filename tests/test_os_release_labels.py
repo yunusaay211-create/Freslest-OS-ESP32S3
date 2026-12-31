@@ -19,13 +19,13 @@ class ReleaseLabelTests(unittest.TestCase):
     def test_doom_release(self):
         source = (ROOT / 'Doom/CMakeLists.txt').read_text(encoding='utf-8')
         self.assertIn(f'set(PROJECT_VER "{DOOM_VERSION}")', source)
-        for name in ('README.md', 'README_TR.md', 'docs/1_6_3_TR.md'):
+        for name in ('README.md', 'README_TR.md', f'docs/{OS_VERSION.replace(".", "_")}_TR.md'):
             self.assertIn('Doom ' + DOOM_VERSION, (ROOT / name).read_text(encoding='utf-8'))
 
     def test_current_documentation(self):
         for name in ('README.md', 'README_TR.md', 'docs/FMUI_FRES3PARTY_1_5_TR.md',
                      'docs/INSTALLER_GPIO_TR.md', 'docs/LOCAL_FIRMWARE_TR.md',
-                     'docs/MANAGER_COREBOOST_TR.md', 'docs/1_6_3_TR.md'):
+                     'docs/MANAGER_COREBOOST_TR.md', f'docs/{OS_VERSION.replace(".", "_")}_TR.md'):
             text = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(path=name):
                 self.assertIn('Freslest OS ' + OS_VERSION, text.splitlines()[0])

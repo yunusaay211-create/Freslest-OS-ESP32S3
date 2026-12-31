@@ -1,6 +1,6 @@
-# Freslest OS 1.6.3
+# Freslest OS 1.6.5
 
-[Freslest OS 1.6.3 and Doom 6.13](docs/1_6_3_TR.md) · Source update for local builds. Includes the [VGA clock and RGB332 fixes](docs/vga-mhz/README.md). Earlier build and test results apply to the versions named in those reports.
+[Freslest OS 1.6.5 and Doom 6.15](docs/1_6_5_TR.md) · VGA color and scaling fixes, graphics shutdown and RAM Monitor. This source update builds locally with ESP-IDF 5.4.4. [Earlier VGA timing work](docs/vga-mhz/README.md) and previous downloads retain their original versions.
 
 > **1.6.1 SD and USB repair** builds on the [1.5.8 source](https://github.com/yunusaay211-create/Freslest-OS-ESP32S3/commit/d8a7b05053f901371f3745661847da8bdd6010b3) and 1.6. The three display profiles have local builds. Hardware testing is pending. Earlier downloads and checksums below still refer to their original releases. [Changes and verification (Turkish)](docs/1_6_1_TR.md)
 
