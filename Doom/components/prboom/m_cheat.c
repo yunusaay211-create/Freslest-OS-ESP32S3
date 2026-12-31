@@ -292,7 +292,7 @@ char buf[3];
       musnum = mus_e1m1 + (buf[0]-'1')*9 + (buf[1]-'1');
 
       //jff 4/11/98 prevent IDMUS0x IDMUSx0 in DOOMI and greater than introa
-      if (buf[0] < '1' || buf[1] < '1' || ((buf[0]-'1')*9 + buf[1]-'1') > 31)
+      if (buf[0] != '1' || buf[1] < '1' || buf[1] > '9')
         plyr->message = s_STSTR_NOMUS; // Ty 03/27/98 - externalized
       else
         {

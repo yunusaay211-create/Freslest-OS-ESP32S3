@@ -11,6 +11,7 @@
 #include <esp_ota_ops.h>
 #include <freslest_ota.h>
 #include <esp_partition.h>
+#include "../../../../common/episode1_layout.h"
 #include <LittleFS.h>
 #include "../../usb_input.h"
 #include <cstring>
@@ -92,9 +93,15 @@ void doomLoop(unsigned long now) {
   const char *stage="read-image";
   esp_err_t err=p?esp_ota_get_partition_description(p,&desc):ESP_ERR_NOT_FOUND;
   if(err==ESP_OK&&strncmp(desc.project_name,"freslest_doom_s3",sizeof(desc.project_name)))err=ESP_ERR_OTA_VALIDATE_FAILED;
+  if(err==ESP_OK && !freslest_ota_image_layout_valid(p)){
+    doomStatus("Doom needs A/B v3. Use Freslest Installer.",true);return;
+  }
+  if(err==ESP_OK && !freslest_episode1_partition()){
+    doomStatus("Episode 1 missing. Use Freslest Installer.",true);return;
+  }
   if(err==ESP_OK){stage="boot-check";err=esp_ota_set_boot_partition(p);}
   if(err!=ESP_OK) {
-    doomStatus(!p?"Doom partition missing. Run flash_all.bat from full package.":
+    doomStatus(!p?"Doom partition missing. Use Freslest Installer.":
       "Doom image invalid. Run repair_doom.bat COMx from full package.",true);
     Serial.printf("DOOM launch failed: stage=%s error=%s; expected freslest_doom_s3 at 0x20000.\n",stage,esp_err_to_name(err));return;
   }

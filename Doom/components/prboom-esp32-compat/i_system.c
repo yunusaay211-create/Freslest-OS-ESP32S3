@@ -157,32 +157,26 @@ static size_t wad_size;
 static esp_partition_mmap_handle_t wad_handle;
 typedef struct { int used; size_t offset; } FileDesc;
 static FileDesc fds[32];
-static uint32_t read_le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1]<<8) |
-           ((uint32_t)p[2]<<16) | ((uint32_t)p[3]<<24);
-}
-void doom_wad_init(void) {
-    if (wad_data) return;
-    const esp_partition_t *part=esp_partition_find_first(0x42, 0x06, "wad");
-    if (!part) I_Error("WAD partition missing");
-    uint8_t hdr[12];
-    ESP_ERROR_CHECK(esp_partition_read(part, 0, hdr, sizeof(hdr)));
-    if (memcmp(hdr,"IWAD",4)!=0) I_Error("IWAD missing: run flash_all.bat with your COM port");
-    uint32_t count=read_le32(hdr+4), dir=read_le32(hdr+8);
-    if (!count || dir<12 || (uint64_t)dir+(uint64_t)count*16>part->size)
-        I_Error("Invalid WAD directory");
-    uint64_t end=(uint64_t)dir+(uint64_t)count*16;
-    uint8_t item[16];
-    for (uint32_t i=0;i<count;i++) {
-        ESP_ERROR_CHECK(esp_partition_read(part, dir+i*16, item, 16));
-        uint64_t lump_end=(uint64_t)read_le32(item)+read_le32(item+4);
-        if (lump_end>part->size) I_Error("WAD lump outside partition");
-        if (lump_end>end) end=lump_end;
+#include "../../../common/episode1_layout.h"
+#include "esp_rom_crc.h"
+
+bool doom_wad_init(void) {
+    if (wad_data) return true;
+    const esp_partition_t *part = freslest_episode1_partition();
+    const void *mapped = NULL;
+    if (!part || esp_partition_mmap(part, 0, FRESLEST_E1_BYTES, ESP_PARTITION_MMAP_DATA,
+                                    &mapped, &wad_handle) != ESP_OK)
+        return false;
+    // Check flash corruption once. The installer verifies the complete SHA-256
+    // before writing. No copy of the IWAD or its directory is allocated here.
+    if (esp_rom_crc32_le(0, mapped, FRESLEST_E1_BYTES) != FRESLEST_E1_CRC) {
+        esp_partition_munmap(wad_handle);
+        return false;
     }
-    wad_size=(size_t)end;
-    ESP_ERROR_CHECK(esp_partition_mmap(part, 0, wad_size, ESP_PARTITION_MMAP_DATA,
-                                     (const void**)&wad_data, &wad_handle));
-    ESP_LOGI("WAD", "Mapped %u bytes, %u lumps", (unsigned)wad_size, (unsigned)count);
+    wad_data = mapped;
+    wad_size = FRESLEST_E1_BYTES;
+    ESP_LOGI("WAD", "Episode 1 mapped, %u bytes", (unsigned)wad_size);
+    return true;
 }
 static FileDesc *getfd(int fd) {
     if (fd<3 || fd>=32 || !fds[fd].used) I_Error("Invalid WAD descriptor %d", fd);
@@ -198,7 +192,7 @@ int I_Open(const char *wad, int flags) {
         strcasecmp(wad, "DOOM.WAD")  != 0)
         return -1;
 
-    doom_wad_init();
+    if (!doom_wad_init()) return -1;
     for (int fd=3;fd<32;fd++) if (!fds[fd].used) {
         fds[fd].used=1; fds[fd].offset=0; return fd;
     }

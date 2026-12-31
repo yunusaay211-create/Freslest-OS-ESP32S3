@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[1]
 inc=['-I'+str(root.parent/'shared_components/freslest_video/include'),'-I'+str(root.parent/'shared_components/freslest_hid/include'),'-I'+str(root/'tests/stubs'),'-I'+str(root/'main'),'-I'+str(root/'components/prboom/include'),'-I'+str(root/'components/prboom-esp32-compat/include'),'-I'+str(root/'components/freslest_video/include')]
 with tempfile.TemporaryDirectory() as tmp:
     tmp=Path(tmp)
-    wad=(root/'DOOM.WAD').read_bytes()
+    wad=Path(os.environ.get('FRESLEST_TEST_WAD', root/'DOOM.WAD')).read_bytes()
     _,n,d=struct.unpack_from('<4sII',wad)
     for i in range(n):
         offset,size,name=struct.unpack_from('<II8s',wad,d+i*16)

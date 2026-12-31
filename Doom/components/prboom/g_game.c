@@ -81,6 +81,7 @@
 #include "d_deh.h"              // Ty 3/27/98 deh declarations
 #include "p_inter.h"
 #include "g_game.h"
+#include "freslest_episode.h"
 #ifdef ESP_PLATFORM
 #include "gamepad.h"
 #endif
@@ -1375,6 +1376,11 @@ void G_WorldDone (void)
 
 void G_DoWorldDone (void)
 {
+  if (!fl_episode_map(gameepisode, wminfo.next + 1)) {
+    gameaction = ga_nothing;
+    D_StartTitle();
+    return;
+  }
   idmusnum = -1;             //jff 3/17/98 allow new level's music to be loaded
   gamestate = GS_LEVEL;
   gamemap = wminfo.next+1;
@@ -1531,6 +1537,15 @@ void G_DoLoadGame(void)
   if (length<=0) {
     // A missing/CRC-corrupt save must never crash/reset the ESP32-S3.
     doom_printf("SAVE LOAD FAILED: SLOT %d", (int)savegameslot + 1);
+    return;
+  }
+  if (!fl_episode_save((const unsigned char *)savebuffer, (size_t)length, G_Signature())) {
+    Z_Free(savebuffer);
+    savebuffer = save_p = NULL;
+    forced_loadgame = false;
+    if (command_loadgame)
+      D_StartTitle();
+    M_IncompatibleEpisodeSave();
     return;
   }
   save_p = savebuffer + SAVESTRINGSIZE;
@@ -1851,6 +1866,8 @@ static int     d_map;
 
 void G_DeferedInitNew(skill_t skill, int episode, int map)
 {
+  if (!fl_episode_map(episode, map))
+    return;
   d_skill = skill;
   d_episode = episode;
   d_map = map;
@@ -2094,6 +2111,10 @@ void G_SetFastParms(int fast_pending)
 void G_InitNew(skill_t skill, int episode, int map)
 {
   int i;
+  if (!fl_episode_map(episode, map)) {
+    gameaction = ga_nothing;
+    return;
+  }
 
   if (paused)
     {
@@ -2103,29 +2124,6 @@ void G_InitNew(skill_t skill, int episode, int map)
 
   if (skill > sk_nightmare)
     skill = sk_nightmare;
-
-  if (episode < 1)
-    episode = 1;
-
-  if (gamemode == retail)
-    {
-      if (episode > 4)
-        episode = 4;
-    }
-  else
-    if (gamemode == shareware)
-      {
-        if (episode > 1)
-          episode = 1; // only start episode 1 on shareware
-      }
-    else
-      if (episode > 3)
-        episode = 3;
-
-  if (map < 1)
-    map = 1;
-  if (map > 9 && gamemode != commercial)
-    map = 9;
 
   G_SetFastParms(fastparm || skill == sk_nightmare);  // killough 4/10/98
 

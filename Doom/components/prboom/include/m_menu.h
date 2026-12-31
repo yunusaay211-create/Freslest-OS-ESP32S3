@@ -67,6 +67,7 @@ void M_Init (void);
 
 void M_StartControlPanel (void);
 
+void M_IncompatibleEpisodeSave(void);
 void M_ForcedLoadGame(const char *msg); // killough 5/15/98: forced loadgames
 
 void M_Trans(void);          // killough 11/98: reset translucency

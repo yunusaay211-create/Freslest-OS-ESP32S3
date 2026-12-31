@@ -12,7 +12,8 @@
 #include "freslest_ota.h"
 #include "freslest_hid.h"
 extern int doom_main(int argc, const char *const *argv);
-extern void doom_wad_init(void);
+#include "esp_ota_ops.h"
+extern bool doom_wad_init(void);
 extern void freslest_audio_mute_early(void);
 static void doom_task(void *arg)
 {
@@ -41,8 +42,14 @@ void app_main(void)
     }
     ESP_LOGI("DOOM", "PSRAM size=%u free=%u", (unsigned)esp_psram_get_size(),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    if (!doom_wad_init()) {
+        ESP_LOGE("DOOM", "Episode 1 data missing or invalid. Use Freslest Installer.");
+        const esp_partition_t *os = freslest_ota_active_os();
+        if (os && esp_ota_set_boot_partition(os) == ESP_OK)
+            esp_restart();
+        return;
+    }
     spi_lcd_init();
-    doom_wad_init();
     if(!freslest_hid_start())ESP_LOGW("DOOM","%s",freslest_hid_status());
     if (xTaskCreatePinnedToCore(doom_task, "doom", 32768, NULL, 5, NULL, 1) != pdPASS)
         ESP_LOGE("DOOM", "Cannot allocate Doom task stack");

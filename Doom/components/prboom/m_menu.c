@@ -507,28 +507,10 @@ void M_DrawReadThis2(void)
 //
 
 //
-// episodes_e provides numbers for the episode menu items. The default is
-// 4, to accomodate Ultimate Doom. If the user is running anything else,
-// this is accounted for in the code.
-//
-
-enum
-{
-  ep1,
-  ep2,
-  ep3,
-  ep4,
-  ep_end
-} episodes_e;
-
-// The definitions of the Episodes menu
-
-menuitem_t EpisodeMenu[]=
-{
-  {1,"M_EPI1", M_Episode,'k'},
-  {1,"M_EPI2", M_Episode,'t'},
-  {1,"M_EPI3", M_Episode,'i'},
-  {1,"M_EPI4", M_Episode,'t'}
+// This flash layout carries exactly one complete episode.
+enum { ep1, ep_end };
+menuitem_t EpisodeMenu[] = {
+  {1,"M_EPI1", M_Episode,'k'}
 };
 
 menu_t EpiDef =
@@ -554,19 +536,8 @@ void M_DrawEpisode(void)
 
 void M_Episode(int choice)
 {
-  if ( (gamemode == shareware) && choice) {
-    M_StartMessage(s_SWSTRING,NULL,false); // Ty 03/27/98 - externalized
-    M_SetupNextMenu(&ReadDef1);
+  if (choice != ep1)
     return;
-  }
-
-  // Yet another hack...
-  if ( (gamemode == registered) && (choice > 2))
-    {
-    lprintf( LO_WARN,
-     "M_Episode: 4th episode requires UltimateDOOM\n");
-    choice = 0;
-    }
 
   epi = choice;
   M_SetupNextMenu(&NewDef);
@@ -786,6 +757,12 @@ static void M_VerifyForcedLoadGame(int ch)
     G_ForcedLoadGame();
   free((char*)messageString);       // free the message strdup()'ed below
   M_ClearMenus();
+}
+
+void M_IncompatibleEpisodeSave(void)
+{
+  M_StartMessage("Incompatible save.\n"
+                 "Choose an Episode 1 save.\n\n" PRESSKEY, NULL, false);
 }
 
 void M_ForcedLoadGame(const char *msg)
@@ -5649,8 +5626,7 @@ void M_Init(void)
       ReadDef2.y = 15;
 
     case shareware:
-      // We need to remove the fourth episode.
-      EpiDef.numitems--;
+      EpiDef.numitems = ep_end;
       break;
     case retail:
       // We are fine.

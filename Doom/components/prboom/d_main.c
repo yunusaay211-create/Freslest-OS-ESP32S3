@@ -444,87 +444,17 @@ static void D_DrawTitle1(const char *name)
   D_SetPageName(name);
 }
 
-static void D_DrawTitle2(const char *name)
-{
-  S_StartMusic(mus_dm2ttl);
-  D_SetPageName(name);
-}
-
-/* killough 11/98: tabulate demo sequences
- */
-
-static struct
+// The two registered-game demos start on E2M2 and E3M5.
+static const struct
 {
   void (*func)(const char *);
   const char *name;
-} const demostates[][4] =
-  {
-    {
-      {D_DrawTitle1, "TITLEPIC"},
-      {D_DrawTitle1, "TITLEPIC"},
-      {D_DrawTitle2, "TITLEPIC"},
-      {D_DrawTitle1, "TITLEPIC"},
-    },
-
-    {
-      {G_DeferedPlayDemo, "demo1"},
-      {G_DeferedPlayDemo, "demo1"},
-      {G_DeferedPlayDemo, "demo1"},
-      {G_DeferedPlayDemo, "demo1"},
-    },
-    {
-      {D_SetPageName, NULL},
-      {D_SetPageName, NULL},
-      {D_SetPageName, NULL},
-      {D_SetPageName, NULL},
-    },
-
-    {
-      {G_DeferedPlayDemo, "demo2"},
-      {G_DeferedPlayDemo, "demo2"},
-      {G_DeferedPlayDemo, "demo2"},
-      {G_DeferedPlayDemo, "demo2"},
-    },
-
-    {
-/*
-      {D_SetPageName, "HELP2"},
-      {D_SetPageName, "HELP2"},
-*/
-      {D_SetPageName, NULL},
-      {D_SetPageName, NULL},
-      {D_SetPageName, "CREDIT"},
-      {D_DrawTitle1,  "TITLEPIC"},
-    },
-
-    {
-      {G_DeferedPlayDemo, "demo3"},
-      {G_DeferedPlayDemo, "demo3"},
-      {G_DeferedPlayDemo, "demo3"},
-      {G_DeferedPlayDemo, "demo3"},
-    },
-
-    {
-      {NULL},
-      {NULL},
-      {NULL},
-      {D_SetPageName, "CREDIT"},
-    },
-
-    {
-      {NULL},
-      {NULL},
-      {NULL},
-      {G_DeferedPlayDemo, "demo4"},
-    },
-
-    {
-      {NULL},
-      {NULL},
-      {NULL},
-      {NULL},
-    }
-  };
+} demostates[] = {
+  {D_DrawTitle1, "TITLEPIC"},
+  {G_DeferedPlayDemo, "demo1"},
+  {D_SetPageName, "CREDIT"},
+  {NULL, NULL}
+};
 
 /*
  * This cycles through the demo sequences.
@@ -543,10 +473,10 @@ void D_DoAdvanceDemo(void)
   if (netgame && !demoplayback) {
     demosequence = 0;
   } else
-   if (!demostates[++demosequence][gamemode].func)
+   if (!demostates[++demosequence].func)
     demosequence = 0;
-  demostates[demosequence][gamemode].func
-    (demostates[demosequence][gamemode].name);
+  demostates[demosequence].func
+    (demostates[demosequence].name);
 }
 
 //
@@ -639,6 +569,8 @@ static void CheckIWAD(const char *iwadname,GameMode_t *gmode,boolean *hassec)
         header.infotableofs = LONG(header.infotableofs);
         length = header.numlumps;
         fileinfo = malloc(length*sizeof(filelump_t));
+        if (!fileinfo)
+          I_Error("Not enough memory to inspect WAD");
 //        if (fseek (fp, header.infotableofs, SEEK_SET) ||
 //            fread (fileinfo, sizeof(filelump_t), length, fp) != length ||
 //            fclose(fp))

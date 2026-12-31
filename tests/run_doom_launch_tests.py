@@ -44,6 +44,9 @@ DoomSaveExport doomSaveExportFiles(const char* root,char(&folder)[48]){
  assert(!strcmp(root,"/usb")||!strcmp(root,"/sd"));++exports;
  snprintf(folder,sizeof(folder),"%s/DOOM/BACKUP001",root);return {2,0};
 }
+bool wadOK=true, validLayout=true;
+bool freslest_ota_image_layout_valid(const esp_partition_t*){return validLayout;}
+const esp_partition_t* freslest_episode1_partition(){return wadOK?&partition:nullptr;}
 bool freslest_ota_ready(){return ready;}
 const char* esp_err_to_name(esp_err_t){return "ERROR";}
 const esp_partition_t* esp_partition_find_first(int type,int sub,const char*name){assert(type==0&&sub==18&&!strcmp(name,"doom"));return present?&partition:nullptr;}
@@ -60,7 +63,9 @@ int main(){
  present=false;bOk.edge=true;doomLoop(6);assert(bootCalls==1&&restarts==1&&status.find("partition missing")!=std::string::npos);
  present=true;rightProject=false;doomLoop(7);assert(bootCalls==1&&restarts==1);
  rightProject=true;descriptorError=9;doomLoop(8);assert(bootCalls==1);
- descriptorError=0;bootError=8;doomLoop(9);assert(bootCalls==2&&restarts==1&&stops==1);
+ descriptorError=0;validLayout=false;doomLoop(9);assert(bootCalls==1&&status.find("A/B v3")!=std::string::npos);
+ validLayout=true;wadOK=false;doomLoop(9);assert(bootCalls==1&&status.find("Episode 1 missing")!=std::string::npos);
+ wadOK=true;bootError=8;doomLoop(9);assert(bootCalls==2&&restarts==1&&stops==1);
  bootError=0;doomLoop(10);assert(bootCalls==3&&restarts==2&&stops==2);
  bOk.edge=false;
  hit=1;doomLoop(11);assert(exports==1&&status.find("DOOM/BACKUP001")!=std::string::npos);
