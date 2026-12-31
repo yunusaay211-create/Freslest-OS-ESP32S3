@@ -2,6 +2,7 @@
 #include "coreboost.h"
 #include <LittleFS.h>
 #include <Preferences.h>
+#include <freslest_video.h>
 
 Theme darkT  { 0x08a4, 0x2167, 0xffff, 0x9d78, 0x7e9f, 0x32cd };
 Theme lightT { 0xFFFF, 0xCE59, 0x0000, 0x7BEF, 0x03EF, 0xE71C };
@@ -25,6 +26,8 @@ static constexpr const char* PREF_NS = "freslest";
 Theme& TH() { return darkMode ? darkT : lightT; }
 
 void settingsLoad() {
+  // Output has been selected at boot. Never persist a VGA-specific theme.
+  darkT.bg = freslest_video_output()==FRESLEST_DISPLAY_VGA ? 0 : 0x08a4;
   prefs.begin(PREF_NS, true);
   boost::setMode(boost::decode(prefs.getUChar("cb_mode",uint8_t(boost::Mode::Automatic))));
   boost::enableProfile(prefs.getUChar("cb_on",1)!=0);

@@ -15,6 +15,9 @@ int main(){
     assert(policy.update(Mode::Game,Work::Game,70,24003,true)==Mode::Balanced);
     assert((boost::Pool{100,60,30,10}.fragmentation()==50));
     assert(boost::Pool{}.fragmentation()==-1);
+    window=true;settingsLoad();assert(darkT.bg==0);
+    window=false;settingsLoad();assert(darkT.bg==0x08a4);
+    window=true;settingsLoad();assert(darkT.bg==0 && lightT.bg==0xffff);
     darkMode=false;assert(settingsSaveChecked());darkMode=true;settingsLoad();assert(!darkMode);
     saveFails=true;assert(!settingsSaveChecked()&&!settingsSaveWifiForSetup("test",""));saveFails=false;
     assert(settingsSaveWifiForSetup("test",""));settingsLoad();assert(wifiEnabled&&wifiSSID=="test"&&wifiPASS.empty());
@@ -47,9 +50,17 @@ int main(){
     try{entry(nullptr);}catch(End&){}
     assert(step==3);
     internalFree=140000;
+    auto beforeOpen=managerFreeHeap();
+    internalFree-=128;externalFree-=4096;
+    managerRecordHeap("Video Player",true,beforeOpen);
+    auto beforeClose=managerFreeHeap();
+    internalFree+=128;externalFree+=4096;
+    managerRecordHeap("Video Player",false,beforeClose);
+    assert(lastOpen.bytes.internal==-128 && lastOpen.bytes.external==-4096);
+    assert(lastClose.bytes.internal==128 && lastClose.bytes.external==4096);
     for(int width : {320,480}){
         tft.widthPx=width;window=width==480;
-        for(int n=0;n<30;++n){
+        for(int n=0;n<50;++n){
             app=APP_MANAGER;managerEnter();int h=tft.height();
             auto click=[&](int x,int y){usbPointer={x,y*h/320,true,true,true,false,0};managerLoop(millis());usbPointer={};};
             click(12,180);assert(!boost::enabledProfile()&&boost::effective()==Mode::Balanced);
@@ -73,6 +84,10 @@ int main(){
             click(12,254);assert(page==Page::Overview);
             click(12,156);assert(boost::selected()==Mode::Eco);
             click(width/2+12,213);assert(page==Page::Memory);
+            click(width/2+12,290);assert(page==Page::History&&!allocations);
+            assert(strstr(lines[1],"I-128 P-4096") && strstr(lines[2],"I+128 P+4096"));
+            assert(strstr(lines[5],"Pending") && strstr(lines[7],"Pending"));
+            click(width/2+12,290);assert(page==Page::Memory);
             click(12,290);assert(page==Page::Overview);
             click(width/2+12,232);assert(page==Page::Tasks&&allocations==1);
             assert(boost::task(0).id==10&&boost::task(2).affinity==-1);
@@ -111,5 +126,24 @@ int main(){
     tickUs+=23000000;assert(!boost::healthy(millis())&&boost::effective()==Mode::Balanced);
     memory();assert(!strcmp(lines[0],"Telemetry unavailable")&&!lines[10][0]);
     unsigned before=damageCalls;memory();assert(damageCalls==before);
-    puts("PASS: service startup/failure, real interval arithmetic with deterministic counters, profiles/hysteresis, clock guards, NVS restart and write failure, task/heap pressure, 60 Manager open/close cycles, both layouts, HID release, all four 3D loads and accepted-frame timing.");
+    // Deterministic simulated uptime, without a Manager window or new tasks.
+    boost::Sample reading{};
+    reading.internal={160*1024,120*1024,88*1024,31*1024};
+    for(unsigned i=0;i<boost::checkpointCount;++i){
+        uint64_t target=uint64_t(boost::checkpointHours[i])*3600000000ULL;
+        boost::checkpoint(target-1,reading);
+        assert(!boost::memoryCheckpoint(i).minute);
+        externalFree=(6000-i)*1024;
+        boost::checkpoint(target+2000000,reading);
+        auto saved=boost::memoryCheckpoint(i);
+        assert(saved.minute==boost::checkpointHours[i]*60 && saved.internalKiB.free==120);
+        assert(saved.internalKiB.minimum==31 && saved.internalKiB.largest==88);
+        assert(saved.externalKiB.free==6000-i && saved.externalKiB.largest==(6000-i)/2);
+        tickUs=target+2000000;
+        switchPage(Page::History);
+        assert(!strstr(lines[5+i],"Pending") && strstr(lines[5+i],"120/"));
+    }
+    assert(!allocations && !boost::memoryCheckpoint(3).minute && boost::memoryCheckpoint(0).externalKiB.free==6000);
+    puts("PASS: simulated 1/6/24 hour samples, signed opening/closing deltas, RAM Monitor on both layouts");
+    puts("PASS: service startup/failure, real interval arithmetic with deterministic counters, profiles/hysteresis, clock guards, NVS restart and write failure, task/heap pressure, 100 Manager open/close cycles, both layouts, HID release, all four 3D loads and accepted-frame timing.");
 }

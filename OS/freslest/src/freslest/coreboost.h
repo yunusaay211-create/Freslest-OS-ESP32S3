@@ -9,6 +9,13 @@ struct Sample {
     bool critical = false;
 };
 constexpr unsigned ServiceStack = 3072;
+constexpr unsigned checkpointHours[] = {1, 6, 24};
+constexpr unsigned checkpointCount = sizeof(checkpointHours)/sizeof(checkpointHours[0]);
+struct MemoryCheckpoint {
+    uint16_t minute;
+    struct { uint16_t free, minimum, largest; } internalKiB, externalKiB;
+};
+MemoryCheckpoint memoryCheckpoint(unsigned index);
 const char *name(Mode mode);
 void begin();
 void diagnostics();

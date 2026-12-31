@@ -13,6 +13,7 @@ namespace {
 TaskHandle_t worker = nullptr, ui = nullptr;
 portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
 Sample published;
+MemoryCheckpoint checkpoints[checkpointCount]{};
 std::atomic<Mode> choice{Mode::Automatic}, current{Mode::Balanced};
 std::atomic<Work> foreground{Work::Idle};
 std::atomic<bool> enabled{true}, watching{false}, clockFault{false};
@@ -25,6 +26,25 @@ Pool readPool(uint32_t caps) {
     heap_caps_get_info(&info, caps);
     return {uint32_t(heap_caps_get_total_size(caps)), uint32_t(info.total_free_bytes),
             uint32_t(info.largest_free_block), uint32_t(info.minimum_free_bytes)};
+}
+// The existing worker is the sole writer. Do not schedule another timer,
+// retain task handles or walk the external heap continuously in the background.
+void checkpoint(uint64_t now, const Sample &s) {
+    static unsigned next;
+    if (next >= checkpointCount) return;
+    const uint64_t due = uint64_t(checkpointHours[next]) * 3600000000ULL;
+    if (now < due) return;
+    if (now - due < 60000000ULL) {
+        const auto &i = s.internal;
+        const auto e = s.external.total ? s.external : readPool(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        MemoryCheckpoint item{uint16_t(now/60000000ULL),
+            {uint16_t(i.free/1024), uint16_t(i.minimum/1024), uint16_t(i.largest/1024)},
+            {uint16_t(e.free/1024), uint16_t(e.minimum/1024), uint16_t(e.largest/1024)}};
+        portENTER_CRITICAL(&guard);
+        checkpoints[next] = item;
+        portEXIT_CRITICAL(&guard);
+    }
+    ++next;
 }
 uint64_t runtime(TaskHandle_t handle) {
     TaskStatus_t status{};
@@ -60,6 +80,7 @@ void run(void *) {
                 s.external = readPool(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
                 s.heap = readPool(MALLOC_CAP_8BIT);
             } else { s.external={}; s.heap={}; }
+            checkpoint(now, s);
             ++s.sequence;
             s.at = ms;
             portENTER_CRITICAL(&guard);
@@ -100,6 +121,13 @@ bool enabledProfile(){return enabled.load();}
 void enableProfile(bool value){enabled.store(value);applyClock(false);wake();}
 bool healthy(uint32_t now) { return active() && now - heartbeat.load() < 22000 && !clockFault.load(); }
 Mode effective() { return healthy(millis()) ? current.load() : Mode::Balanced; }
+MemoryCheckpoint memoryCheckpoint(unsigned index) {
+    if (index >= checkpointCount) return {};
+    portENTER_CRITICAL(&guard);
+    const auto item = checkpoints[index];
+    portEXIT_CRITICAL(&guard);
+    return item;
+}
 Sample sample() {
     portENTER_CRITICAL(&guard);
     Sample s = published;

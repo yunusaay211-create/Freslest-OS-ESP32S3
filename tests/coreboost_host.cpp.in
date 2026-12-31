@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#define EXT_RAM_BSS_ATTR
 #include <cmath>
 #include <cstdint>
 int desktopContentHeight(int h){return h;}
@@ -11,6 +12,7 @@ int desktopContentHeight(int h){return h;}
 #include <map>
 #include <string>
 #include "coreboost.h"
+#include "manager.h"
 #include "system_labels.h"
 #include "usb_input.h"
 #include <freslest_hid.h>
@@ -60,7 +62,8 @@ unsigned uxTaskGetSystemState(TaskStatus_t *list,unsigned n,void*){
     return 3;
 }
 unsigned heap_caps_get_total_size(unsigned caps){return caps==5?200000:caps==6?8000000:8200000;}
-unsigned heap_caps_get_free_size(unsigned caps){return caps==5?internalFree:caps==6?7200000:internalFree+7200000;}
+unsigned externalFree=7200000;
+unsigned heap_caps_get_free_size(unsigned caps){return caps==5?internalFree:caps==6?externalFree:internalFree+externalFree;}
 unsigned heap_caps_get_largest_free_block(unsigned caps){return heap_caps_get_free_size(caps)/2;}
 void heap_caps_get_info(multi_heap_info_t *p,unsigned caps){
     unsigned free=heap_caps_get_free_size(caps); *p={free,free/2,free/3};

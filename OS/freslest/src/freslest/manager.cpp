@@ -10,6 +10,7 @@
 #include "storage_stats.h"
 #include "party_link.h"
 #include <esp_timer.h>
+#include <esp_attr.h>
 #include <esp_heap_caps.h>
 #include "../../gfx.h"
 #include "fmui_controls.h"
@@ -25,13 +26,15 @@ namespace {
 constexpr uint16_t Red=0xfaca;
 uint16_t good(){return darkMode?0x47e9:0x034a;}
 uint16_t warning(){return darkMode?0xff42:0x9300;}
-enum class Page { Dashboard, Overview, Memory, Tasks, CpuTest, RamTest, Storage };
+enum class Page { Dashboard, Overview, Memory, History, Tasks, CpuTest, RamTest, Storage };
+struct Change { const char *name; AppHeap bytes; };
+Change lastOpen{}, lastClose{};
 Page page;
 int focus, lastBars[4];
 unsigned taskOffset, taskCount;
 uint32_t refreshAt;
 bool saveError;
-char lines[14][70];
+EXT_RAM_BSS_ATTR char lines[14][70];
 uint16_t lineColors[14];
 int Y(int y) { return y*desktopContentHeight(tft.height())/320; }
 int half() { return tft.width()/2; }
@@ -139,7 +142,9 @@ void refreshOverview(uint32_t now) {
     line(5,x,Y(187),w,live?"SMART TASK MANAGEMENT  ON":"SMART TASK MANAGEMENT OFF");
 }
 void detailsBase() {
-    clear(); title(page==Page::Memory?"MEMORY DETAILS":"FREERTOS TASKS");
+    clear(); title(page==Page::Memory?"MEMORY DETAILS":page==Page::History?"RAM MONITOR":"FREERTOS TASKS");
+    if (page==Page::Memory || page==Page::History)
+        tile(-1,half()+3,Y(279),half()-12,Y(28),page==Page::Memory?"History (OK)":"Live (OK)");
     tile(-1,8,Y(279),half()-14,Y(28),"Back to Manager");
     if (page==Page::Tasks) {
         tile(-1,half()+3,Y(279),half()-12,Y(28),"Refresh (OK)");
@@ -172,6 +177,32 @@ void memory() {
     line(9,8,Y(222),width,text);
     snprintf(text,sizeof(text),"Stack %u B allocated / %u B min free",boost::ServiceStack,unsigned(s.stackFree));
     line(10,8,Y(240),width,text);
+}
+void history() {
+    const int w=tft.width()-16;
+    char text[68];
+    const unsigned minutes=unsigned(esp_timer_get_time()/60000000ULL);
+    snprintf(text,sizeof(text),"Uptime %uh %02um    Free change (bytes)",minutes/60,minutes%60);
+    line(0,8,Y(34),w,text,good());
+    const Change *changes[]={&lastOpen,&lastClose};
+    for(int i=0;i<2;++i){
+        const auto &c=*changes[i];
+        if(c.name)snprintf(text,sizeof(text),"%-5s %-14s I%+d P%+d",i?"Close":"Open",c.name,int(c.bytes.internal),int(c.bytes.external));
+        else snprintf(text,sizeof(text),"%s  --",i?"Close":"Open");
+        line(i+1,8,Y(57+i*21),w,text);
+    }
+    line(3,8,Y(106),w,"KiB     Free / Min / Largest",TH().dim);
+    line(4,8,Y(126),w,"       Internal             PSRAM",TH().dim);
+    for(unsigned i=0;i<boost::checkpointCount;++i){
+        const auto c=boost::memoryCheckpoint(i);
+        const unsigned hour=boost::checkpointHours[i];
+        const auto &a=c.internalKiB, &b=c.externalKiB;
+        if(c.minute)snprintf(text,sizeof(text),"%2uh  %4u/%4u/%4u    %4u/%4u/%4u",hour,
+            a.free,a.minimum,a.largest,b.free,b.minimum,b.largest);
+        else snprintf(text,sizeof(text),"%2uh  %s",hour,minutes>hour*60?"No sample":"Pending");
+        line(5+i,8,Y(150+i*24),w,text);
+    }
+    line(8,8,Y(241),w,"I = Internal   P = PSRAM",TH().dim);
 }
 void tasks(bool refresh) {
     if (refresh) { taskCount=boost::captureTasks(); taskOffset=0; }
@@ -328,7 +359,7 @@ void switchPage(Page next) {
     releaseTest();boost::releaseTasks(); page=next;
     if(page==Page::Dashboard){dashboard(millis(),true);}
     else if(page==Page::Overview){overview();refreshOverview(millis());}
-    else {detailsBase(); if(page==Page::Tasks)tasks(true);else memory();}
+    else {detailsBase(); if(page==Page::Tasks)tasks(true);else if(page==Page::History)history();else memory();}
 }
 void activate() {
     if(focus<5){
@@ -342,6 +373,16 @@ bool wasBack;
 uint32_t backAt;
 int previousInputs[17];
 }
+AppHeap managerFreeHeap() {
+    return {int32_t(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+            int32_t(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))};
+}
+void managerRecordHeap(const char *name, bool opening, AppHeap before) {
+    // appName returns static strings. These measurements are system-wide,
+    // including work performed concurrently by background services.
+    const AppHeap after=managerFreeHeap();
+    (opening?lastOpen:lastClose)={name,{after.internal-before.internal,after.external-before.external}};
+}
 void managerEnter() {
     focus=int(boost::selected()); saveError=false; refreshAt=millis();
     dashboardFocus=0;switchPage(Page::Dashboard);
@@ -349,7 +390,7 @@ void managerEnter() {
 void managerExit() { releaseTest();boost::releaseTasks(); }
 void managerLoop(uint32_t now) {
     if(bBack.pressed()||(!desktopHasWindow() && hit(tft.width()-24,0,24,Y(23)))) {
-        if(page==Page::Dashboard)backToMenu();else switchPage(page==Page::Tasks||page==Page::Memory?Page::Overview:Page::Dashboard); return;
+        if(page==Page::Dashboard)backToMenu();else switchPage(page==Page::Tasks||page==Page::Memory||page==Page::History?Page::Overview:Page::Dashboard); return;
     }
     if(page==Page::Dashboard){
         int d=bDown.pressed()||bRight.pressed()?1:bUp.pressed()||bLeft.pressed()?-1:0;
@@ -406,6 +447,9 @@ void managerLoop(uint32_t now) {
     }
     if(page!=Page::Overview){
         if(hit(8,Y(279),half()-14,Y(28))){switchPage(Page::Overview);return;}
+        if((page==Page::Memory||page==Page::History) && (bOk.pressed()||hit(half()+3,Y(279),half()-12,Y(28)))){
+            switchPage(page==Page::Memory?Page::History:Page::Memory);return;
+        }
         if(page==Page::Tasks){
             if(bOk.pressed()||hit(half()+3,Y(279),half()-12,Y(28)))tasks(true);
             else if((bDown.pressed()||usbPointer.wheel<0)&&taskOffset+6<taskCount){++taskOffset;tasks(false);}
@@ -421,7 +465,7 @@ void managerLoop(uint32_t now) {
         if(focus!=old){control(old,true);control(focus,true);}
         if(choose){activate();return;}
     }
-    if(now-refreshAt>=1000){refreshAt=now;if(page==Page::Overview)refreshOverview(now);else if(page==Page::Memory)memory();}
+    if(now-refreshAt>=1000){refreshAt=now;if(page==Page::Overview)refreshOverview(now);else if(page==Page::Memory)memory();else if(page==Page::History)history();}
 }
 void buttonTesterEnter() {
     clear(); title("BUTTON TESTER");

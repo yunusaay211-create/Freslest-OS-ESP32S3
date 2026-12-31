@@ -456,11 +456,18 @@ static void prepareApp(AppId next) {
   if(work!=boost::Work::Idle)boost::applyClock(false);
 }
 
+static bool measureApp(AppId id) {
+  return id!=APP_MENU && id!=APP_APPS && id!=APP_MANAGER && id!=APP_GAME_MENU;
+}
+
 void enterApp(AppId next) {
   // Normalize: main Settings opens settings menu; main Game opens game menu
   if (next == APP_SETTINGS) next = APP_SETTINGS;
   if (next == APP_GAME) next = APP_GAME_MENU;
 
+  const bool closing=!suspendingWindow && app!=next && measureApp(app);
+  const bool opening=!restoringWindow && app!=next && measureApp(next);
+  AppHeap before=closing?managerFreeHeap():AppHeap{};
   prepareApp(next);
   if(!suspendingWindow){
   if(app==APP_NES_PLAYER && next!=APP_NES_PLAYER)nesPlayerExit();
@@ -473,6 +480,8 @@ void enterApp(AppId next) {
   if(app==APP_TERMINAL && next!=APP_TERMINAL)desktopTerminalExit();
   if((app==APP_FRESTORE||app==APP_FRESTORE_APPS)&&next!=app)frestoreExit();
   }else usbInputTextMode(false);
+  if(closing)managerRecordHeap(appName(app),false,before);
+  if(opening)before=managerFreeHeap();
   gfxSetCompactUi((next==APP_NES_PLAYER&&nesFullscreen)||next==APP_NES_LIBRARY||next==APP_FRESLEST_UPDATE||next==APP_TERMINAL||next==APP_SYSTEM_ACTION||next==APP_NETWORK_UPDATE||next==APP_FRESTORE||next==APP_FRESTORE_APPS||next==APP_MENU||next==APP_APPS||next==APP_CALC||next==APP_NOTE||next==APP_CLOCK||next==APP_MUSIC||next==APP_VIDEO||next==APP_PAINT||next==APP_CAMERA||next==APP_FILES||next==APP_BROWSER||next==APP_SETTINGS||next==APP_GAME_MENU||next==APP_SYSINFO||next==APP_MANAGER||next==APP_TEST_BUTTONS||next==APP_SET_BRIGHTNESS||next==APP_SET_THEME||next==APP_SET_WIFI||next==APP_SET_BT||next==APP_SET_SOUND||next==APP_SET_FLASHRESET||next==APP_SET_DISPLAY);
   app = next;
   addTaskLocal(app==APP_TEST_3D||app==APP_TEST_BUTTONS?APP_MANAGER:app);
@@ -527,9 +536,13 @@ void enterApp(AppId next) {
 
     default: break;
   }
+  // An app may redirect during entry. Do not overwrite the inner transition.
+  if(opening && app==next)managerRecordHeap(appName(next),true,before);
 }
 
 void backToMenu() {
+  const bool closing=measureApp(app);
+  const AppHeap before=closing?managerFreeHeap():AppHeap{};
   prepareApp(APP_MENU);
   if(app==APP_BROWSER)browserExit();
   if(app==APP_CAMERA)cameraExit();
@@ -539,6 +552,7 @@ void backToMenu() {
   if (app == APP_SET_BT)   setBtExit();
 
   if(app==APP_TERMINAL)desktopTerminalExit();
+  if(closing)managerRecordHeap(appName(app),false,before);
   app = APP_MENU;
   footerDirty = true;
   drawMenuFull();
