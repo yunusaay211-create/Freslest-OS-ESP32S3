@@ -19,8 +19,13 @@ with a.elf.open('rb') as f:
  for name in ['btm_cb','l2cb','gatt_cb','tcp_active_pcbs']:
   s=symbols[name];assert lo<=s['st_value']<hi
   examples[name]={'address':hex(s['st_value']),'size':s['st_size'],'section':elf.get_section(s['st_shndx']).name}
- for name in ['field_eof','descriptor_error']:
-  assert elf.get_section(symbols[name]['st_shndx']).name=='.iram0.text'
+ # The RGB driver uses a frame completion callback and a separate VSYNC
+ # callback. Both and the IDF interrupt handler must be resident in IRAM.
+ for name in ['on_frame','on_vsync','rgb_lcd_default_isr_handler']:
+  s=symbols[name]
+  section=elf.get_section(s['st_shndx']).name
+  assert section=='.iram0.text',(name,section)
+  examples[name]={'address':hex(s['st_value']),'size':s['st_size'],'section':section}
 counts=Counter()
 for line in mp.read_text().splitlines():
  m=re.search(r'(0x[0-9a-f]+)\s+(0x[0-9a-f]+)\s+(\S+\.a)\(',line)

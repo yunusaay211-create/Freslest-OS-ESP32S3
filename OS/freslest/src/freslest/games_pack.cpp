@@ -24,8 +24,9 @@ void dinoLoop(uint32_t now) {
 static constexpr int SN_W=24, SN_H=16;
 static int snDir=1; //0 up 1 right 2 down 3 left
 static int snLen=3;
-static int snX[SN_W*SN_H];
-static int snY[SN_W*SN_H];
+static_assert(SN_W<=256 && SN_H<=256);
+static uint8_t snX[SN_W*SN_H];
+static uint8_t snY[SN_W*SN_H];
 static int foodX=10, foodY=8;
 static bool snAlive=true;
 static uint32_t snLast=0;

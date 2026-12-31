@@ -1,4 +1,5 @@
 #include "apps.h"
+#include <esp_attr.h>
 #include "ui_layout.h"
 #include "../../gfx.h"
 #include "../../input.h"
@@ -13,7 +14,7 @@ static int paintCell(){return uiCompact(tft.width())?6:9;}
 static int paintX(){return (tft.width()-CW*paintCell())/2;}
 static int paintY(){return uiCompact(tft.width())?54:60;}
 
-static uint8_t canvas[CH][CW];
+static EXT_RAM_BSS_ATTR uint8_t canvas[CH][CW];
 static int cx = CW/2;
 static int cy = CH/2;
 

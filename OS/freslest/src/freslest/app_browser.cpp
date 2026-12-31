@@ -9,6 +9,7 @@
 #include "browser_native.h"
 #include "text_entry.h"
 #include <TJpg_Decoder.h>
+#include <esp_attr.h>
 #endif
 #include "browser_native.h"
 #include "text_entry.h"
@@ -24,7 +25,11 @@ Edit edit = None;
 NativePage *page = nullptr;
 int pageSlot = -1, row = 0, top = 0, selected = -1, field = -1;
 uint32_t statusRevision = UINT32_MAX;
-char address[web_lite::URL] = "https://", history[8][web_lite::URL]{};
+char address[web_lite::URL] = "https://";
+#ifdef ESP_PLATFORM
+EXT_RAM_BSS_ATTR
+#endif
+char history[8][web_lite::URL]{};
 unsigned historyCount = 0;
 const char *urls[] = {"https://www.google.com/", "https://www.youtube.com/",
                       "https://chatgpt.com/"};

@@ -8,8 +8,16 @@ https://github.com/Bodmer/TJpg_Decoder
 */
 
 #include "TJpg_Decoder.h"
+#ifdef ESP_PLATFORM
+#include <esp_attr.h>
+#endif
 
 // Create a class instance to be used by the sketch (defined as extern in header)
+// Only the still-image decoder uses this workspace. FSV keeps its
+// dedicated decode buffers and all panel DMA storage remains internal.
+#ifdef ESP_PLATFORM
+EXT_RAM_BSS_ATTR
+#endif
 TJpg_Decoder TJpgDec;
 
 /***************************************************************************************

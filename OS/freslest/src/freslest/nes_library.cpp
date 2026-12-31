@@ -8,6 +8,7 @@
 #include "ui_canvas.h"
 
 #include <LittleFS.h>
+#include <esp_attr.h>
 #include <FS.h>
 #include "nes_core.h"
 #include "nes_pacing.h"
@@ -21,7 +22,7 @@ constexpr int ROW_H = 38;
 constexpr int LIST_Y = 56;
 constexpr int VISIBLE_ROWS = 4;
 
-NesRomInfo roms[MAX_NES_ROMS];
+EXT_RAM_BSS_ATTR NesRomInfo roms[MAX_NES_ROMS];
 int romCount = 0;
 int selected = 0;
 int topIndex = 0;
