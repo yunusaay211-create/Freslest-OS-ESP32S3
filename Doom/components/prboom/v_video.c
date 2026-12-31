@@ -816,6 +816,10 @@ V_DrawLine_f V_DrawLine = NULL_DrawLine;
 // V_InitMode
 //
 void V_InitMode(video_mode_t mode) {
+#ifdef FRESLEST_INDEXED_RENDERER
+  // Both the LCD palette converter and VGA consume one index per pixel.
+  if (mode != VID_MODE8) I_Error("Expected an indexed display surface");
+#endif
 #ifndef GL_DOOM
   if (mode == VID_MODEGL)
     mode = VID_MODE8;

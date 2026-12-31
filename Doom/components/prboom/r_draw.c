@@ -88,8 +88,10 @@ typedef enum
 static int    temp_x = 0;
 static int    tempyl[4], tempyh[4];
 static byte           byte_tempbuf[MAX_SCREENHEIGHT * 4];
+#ifndef FRESLEST_INDEXED_RENDERER
 static unsigned short short_tempbuf[MAX_SCREENHEIGHT * 4];
 static unsigned int   int_tempbuf[MAX_SCREENHEIGHT * 4];
+#endif
 static int    startx = 0;
 static int    temptype = COL_NONE;
 static int    commontop, commonbot;
@@ -228,6 +230,7 @@ void R_ResetColumnBuffer(void)
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuadFuzz8
 #include "r_drawflush.inl"
 
+#ifndef FRESLEST_INDEXED_RENDERER
 #define R_DRAWCOLUMN_PIPELINE RDC_STANDARD
 #define R_DRAWCOLUMN_PIPELINE_BITS 15
 #define R_FLUSHWHOLE_FUNCNAME R_FlushWhole15
@@ -290,6 +293,7 @@ void R_ResetColumnBuffer(void)
 #define R_FLUSHHEADTAIL_FUNCNAME R_FlushHTFuzz32
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuadFuzz32
 #include "r_drawflush.inl"
+#endif
 
 //
 // R_DrawColumn
@@ -315,6 +319,7 @@ byte *translationtables;
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuad8
 #include "r_drawcolpipeline.inl"
 
+#ifndef FRESLEST_INDEXED_RENDERER
 #define R_DRAWCOLUMN_PIPELINE_BITS 15
 #define R_DRAWCOLUMN_FUNCNAME_COMPOSITE(postfix) R_DrawColumn15 ## postfix
 #define R_FLUSHWHOLE_FUNCNAME R_FlushWhole15
@@ -335,6 +340,7 @@ byte *translationtables;
 #define R_FLUSHHEADTAIL_FUNCNAME R_FlushHT32
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuad32
 #include "r_drawcolpipeline.inl"
+#endif
 
 #undef R_DRAWCOLUMN_PIPELINE_BASE
 #undef R_DRAWCOLUMN_PIPELINE_TYPE
@@ -361,6 +367,7 @@ byte *translationtables;
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuadTL8
 #include "r_drawcolpipeline.inl"
 
+#ifndef FRESLEST_INDEXED_RENDERER
 #define R_DRAWCOLUMN_PIPELINE_BITS 15
 #define R_DRAWCOLUMN_FUNCNAME_COMPOSITE(postfix) R_DrawTLColumn15 ## postfix
 #define R_FLUSHWHOLE_FUNCNAME R_FlushWholeTL15
@@ -381,6 +388,7 @@ byte *translationtables;
 #define R_FLUSHHEADTAIL_FUNCNAME R_FlushHTTL32
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuadTL32
 #include "r_drawcolpipeline.inl"
+#endif
 
 #undef R_DRAWCOLUMN_PIPELINE_BASE
 #undef R_DRAWCOLUMN_PIPELINE_TYPE
@@ -405,6 +413,7 @@ byte *translationtables;
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuad8
 #include "r_drawcolpipeline.inl"
 
+#ifndef FRESLEST_INDEXED_RENDERER
 #define R_DRAWCOLUMN_PIPELINE_BITS 15
 #define R_DRAWCOLUMN_FUNCNAME_COMPOSITE(postfix) R_DrawTranslatedColumn15 ## postfix
 #define R_FLUSHWHOLE_FUNCNAME R_FlushWhole15
@@ -425,6 +434,7 @@ byte *translationtables;
 #define R_FLUSHHEADTAIL_FUNCNAME R_FlushHT32
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuad32
 #include "r_drawcolpipeline.inl"
+#endif
 
 #undef R_DRAWCOLUMN_PIPELINE_BASE
 #undef R_DRAWCOLUMN_PIPELINE_TYPE
@@ -448,6 +458,7 @@ byte *translationtables;
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuadFuzz8
 #include "r_drawcolpipeline.inl"
 
+#ifndef FRESLEST_INDEXED_RENDERER
 #define R_DRAWCOLUMN_PIPELINE_BITS 15
 #define R_DRAWCOLUMN_FUNCNAME_COMPOSITE(postfix) R_DrawFuzzColumn15 ## postfix
 #define R_FLUSHWHOLE_FUNCNAME R_FlushWholeFuzz15
@@ -468,11 +479,12 @@ byte *translationtables;
 #define R_FLUSHHEADTAIL_FUNCNAME R_FlushHTFuzz32
 #define R_FLUSHQUAD_FUNCNAME R_FlushQuadFuzz32
 #include "r_drawcolpipeline.inl"
+#endif
 
 #undef R_DRAWCOLUMN_PIPELINE_BASE
 #undef R_DRAWCOLUMN_PIPELINE_TYPE
 
-static R_DrawColumn_f drawcolumnfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRAW_FILTER_MAXFILTERS][RDC_PIPELINE_MAXPIPELINES] = {
+static const R_DrawColumn_f drawcolumnfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRAW_FILTER_MAXFILTERS][RDC_PIPELINE_MAXPIPELINES] = {
   {
     {
       {NULL, NULL, NULL, NULL,},
@@ -520,6 +532,7 @@ static R_DrawColumn_f drawcolumnfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRA
        R_DrawFuzzColumn8_RoundedUV_LinearZ,},
     },
   },
+#ifndef FRESLEST_INDEXED_RENDERER
   {
     {
       {NULL, NULL, NULL, NULL,},
@@ -661,6 +674,7 @@ static R_DrawColumn_f drawcolumnfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRA
        R_DrawFuzzColumn32_RoundedUV_LinearZ,},
     },
   },
+#endif
 };
 
 R_DrawColumn_f R_GetDrawColumnFunc(enum column_pipeline_e type,
@@ -774,6 +788,7 @@ void R_InitTranslationTables (void)
 #define R_DRAWSPAN_PIPELINE (RDC_STANDARD | RDC_ROUNDED | RDC_DITHERZ)
 #include "r_drawspan.inl"
 
+#ifndef FRESLEST_INDEXED_RENDERER
 #define R_DRAWSPAN_FUNCNAME R_DrawSpan15_PointUV_PointZ
 #define R_DRAWSPAN_PIPELINE_BITS 15
 #define R_DRAWSPAN_PIPELINE (RDC_STANDARD)
@@ -863,8 +878,9 @@ void R_InitTranslationTables (void)
 #define R_DRAWSPAN_PIPELINE_BITS 32
 #define R_DRAWSPAN_PIPELINE (RDC_STANDARD | RDC_ROUNDED | RDC_DITHERZ)
 #include "r_drawspan.inl"
+#endif
 
-static R_DrawSpan_f drawspanfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRAW_FILTER_MAXFILTERS] = {
+static const R_DrawSpan_f drawspanfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRAW_FILTER_MAXFILTERS] = {
   {
     {
       NULL,
@@ -891,6 +907,7 @@ static R_DrawSpan_f drawspanfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRAW_FI
       NULL,
     },
   },
+#ifndef FRESLEST_INDEXED_RENDERER
   {
     {
       NULL,
@@ -969,6 +986,7 @@ static R_DrawSpan_f drawspanfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRAW_FI
       NULL,
     },
   },
+#endif
 };
 
 R_DrawSpan_f R_GetDrawSpanFunc(enum draw_filter_type_e filter,

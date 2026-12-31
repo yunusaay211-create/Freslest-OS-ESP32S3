@@ -106,10 +106,6 @@ typedef enum {
 // allows us to avoid the overhead of dynamic allocation
 // when multiple screen sizes are supported
 
-// proff 08/17/98: Changed for high-res
-#define MAX_SCREENWIDTH  480
-#define MAX_SCREENHEIGHT 320
-
 // SCREENWIDTH and SCREENHEIGHT define the visible size
 #ifdef ESP_PLATFORM
 #include "board_config.h"
@@ -123,6 +119,16 @@ typedef enum {
 #else
 #define SCREENWIDTH 480
 #define SCREENHEIGHT 320
+#endif
+// The ESP32 port always renders an indexed surface. Panel expansion
+// happens after rendering, so it does not require 480-wide clip arrays.
+#if defined(ESP_PLATFORM) && FRESLEST_FAST_VIDEO
+#define FRESLEST_INDEXED_RENDERER 1
+#define MAX_SCREENWIDTH SCREENWIDTH
+#define MAX_SCREENHEIGHT SCREENHEIGHT
+#else
+#define MAX_SCREENWIDTH  480
+#define MAX_SCREENHEIGHT 320
 #endif
 // SCREENPITCH is the size of one line in the buffer and
 // can be bigger than the SCREENWIDTH depending on the size

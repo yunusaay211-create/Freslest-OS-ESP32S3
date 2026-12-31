@@ -94,7 +94,9 @@ angle_t clipangle;
 // flattening the arc to a flat projection plane.
 // There will be many angles mapped to the same X.
 
-int viewangletox[FINEANGLES/2];
+// R_InitTextureMapping clamps every entry to [-1, viewwidth+1].
+_Static_assert(MAX_SCREENWIDTH < SHRT_MAX, "viewangletox must fit its fenceposts");
+short viewangletox[FINEANGLES/2];
 
 // The xtoviewangleangle[] table maps a screen pixel
 // to the lowest viewangle that maps back to x ranges
