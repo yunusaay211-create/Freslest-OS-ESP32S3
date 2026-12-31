@@ -13,6 +13,16 @@ class VgaTransition(unittest.TestCase):
                    str(ROOT/'tests/test_vga_quality.c'),str(module/'vga_pixels.c'),'-o',str(exe)],check=True)
    subprocess.run([str(exe)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0','UBSAN_OPTIONS':'halt_on_error=1'})
 
+ def test_fit_patterns(self):
+  with tempfile.TemporaryDirectory() as d:
+   exe=Path(d)/'patterns'
+   video=ROOT/'shared_components/freslest_video'
+   doom=ROOT/'Doom/components/freslest_video'
+   subprocess.run(['gcc','-std=gnu17','-O2','-DFRESLEST_FMUI_VGA=1','-Wall','-Wextra','-Werror',
+                   '-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-I',video/'include','-I',doom/'include',
+                   ROOT/'tests/test_vga_fit.c',video/'vga_pixels.c',video/'vga_doom.c',doom/'doom_rgb332.c','-o',exe],check=True)
+   subprocess.run([exe],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0','UBSAN_OPTIONS':'halt_on_error=1'})
+
  def test_bounce_flash_cache_config(self):
   for project in ('OS','Doom'):
    for name in ('sdkconfig','sdkconfig.defaults'):
@@ -25,9 +35,10 @@ class VgaTransition(unittest.TestCase):
  def test_converter_stack_budget(self):
   with tempfile.TemporaryDirectory() as d:
    obj=Path(d)/'pixels.o'
-   subprocess.run(['gcc','-std=gnu17','-O2','-fstack-usage','-I'+str(ROOT/'shared_components/freslest_video/include'),'-c',str(ROOT/'shared_components/freslest_video/vga_pixels.c'),'-o',str(obj)],check=True)
-   line=next(x for x in obj.with_suffix('.su').read_text().splitlines() if 'vga_convert_fit' in x)
-   self.assertLessEqual(int(line.split('\t')[1]),256,'VGA converter exhausts the OS main-task stack')
+   for flags in ([],['-DFRESLEST_FMUI_VGA=1']):
+    subprocess.run(['gcc','-std=gnu17','-O2','-fstack-usage',*flags,'-I'+str(ROOT/'shared_components/freslest_video/include'),'-c',str(ROOT/'shared_components/freslest_video/vga_pixels.c'),'-o',str(obj)],check=True)
+    frames=[int(x.split('\t')[1]) for x in obj.with_suffix('.su').read_text().splitlines() if 'vga_convert_fit' in x]
+    self.assertLessEqual(max(frames),256,'VGA converter exhausts the OS main-task stack')
    subprocess.run(['gcc','-std=gnu17','-O2','-fstack-usage','-I'+str(ROOT/'shared_components/freslest_video/include'),'-c',str(ROOT/'shared_components/freslest_video/vga_doom.c'),'-o',str(obj)],check=True)
    line=next(x for x in obj.with_suffix('.su').read_text().splitlines() if 'vga_convert_doom' in x)
    self.assertLessEqual(int(line.split('\t')[1]),256,'Doom VGA converter exhausts its task stack')

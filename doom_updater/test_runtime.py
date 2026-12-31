@@ -88,7 +88,7 @@ int main(int argc,char **argv){
   unsigned want=0;
   if(x>=view.x && x<view.x+view.w && y>=view.y && y<view.y+view.h){
    int dx=x-view.x,dy=y-view.y;
-   unsigned index=pixels[dy*240/view.h*320+dx*320/view.w];
+   unsigned index=pixels[(2*dy+1)*120/view.h*320+(2*dx+1)*160/view.w];
    // Default 8-wire output preserves packed RGB332. In Auto, a missing
    // data line selects one-bit ordered dithering on the affected channels.
    const unsigned threshold[2][2]={{7,3},{1,5}};

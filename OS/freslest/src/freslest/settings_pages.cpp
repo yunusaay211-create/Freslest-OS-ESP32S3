@@ -348,7 +348,9 @@ static void changeVgaFit(int step){
  int fit=(int)freslest_video_fit()+step;
  if(fit<80)fit=100;
  if(fit>100)fit=80;
- displayConfirm=false;displaySaveError=!freslest_video_save_fit((unsigned)fit);drawDisplayPage();
+ displayConfirm=false;displaySaveError=!freslest_video_save_fit((unsigned)fit);
+ if(!displaySaveError)gfxInvalidate();
+ drawDisplayPage();
 }
 void setDisplayLoop(uint32_t now){
  if(tuning){tuneLoop(now);return;}

@@ -237,7 +237,7 @@ int main(int argc,char **argv) {
     for (unsigned to = 0; to < 4; ++to) check_transition(slot,to);
 #endif
     check_stall();
-    if (!slot) { check_color_modes(90); check_color_modes(100); }
+    if (!slot) for (unsigned fit=80; fit<=100; fit+=5) check_color_modes(fit);
     freslest_video_diagnostics();
     printf("PASS %d-bit DMA, %u rows, %u Hz\n",saved_config.data_width,lines,hz[slot]);
 }

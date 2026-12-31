@@ -16,6 +16,23 @@ bool vga_convert(uint8_t *dest,const void *src,int width,int height,
 
 typedef struct {int x,y,w,h;} vga_viewport_t;
 vga_viewport_t vga_viewport(unsigned percent);
+
+// Fractional fits sample pixel centres. Keep 100% addressing intact,
+// including the non-integer expansion of a 480x320 application.
+typedef struct {int src,dst,bias;} vga_axis_t;
+static inline vga_axis_t vga_axis(int src,int dst,bool native){
+ vga_axis_t axis={src,dst,native?0:src/2};
+ return axis;
+}
+static inline int vga_sample(vga_axis_t a,int pixel){
+ return (pixel*a.src+a.bias)/a.dst;
+}
+// First output pixel sampling at or beyond a source boundary. Pairs
+// of these bounds form half-open spans for damage, cursors and windows.
+static inline int vga_edge(vga_axis_t a,int boundary){
+ return (boundary*a.dst+a.src-1-a.bias)/a.src;
+}
+
 bool vga_convert_fit(uint8_t *dest,const void *src,int width,int height,const uint32_t *palette,bool swapped,bool cursor,int x,int y,unsigned percent);
 void vga_doom_palette(const uint8_t *rgb888);
 bool vga_convert_doom(uint8_t *dest,const uint8_t *indices,bool cursor,int x,int y,unsigned percent);

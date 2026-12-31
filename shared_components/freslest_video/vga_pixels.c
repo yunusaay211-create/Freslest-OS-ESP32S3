@@ -38,11 +38,16 @@ static uint8_t from_wire565(uint16_t c){return (c&0xe0)|((c&7)<<2)|((c>>11)&3);}
 
 static uint16_t columns[VGA_WIDTH];
 #ifdef FRESLEST_FMUI_VGA
-// Desktop reduction only. Pixel centres are in Q5, and every fit from 80
-// through 95 percent samples two valid neighbours on each axis. The same
-// calculation is used for an entire frame and for each dirty rectangle.
-static inline unsigned centre(int x,int source,int output){
- return ((2*x+1)*source*16+output/2)/output-16;
+// Store the first source index, a third-tap flag and the leading Q5
+// coverage in the existing 16-bit column table. Each output interval
+// covers 20/16, 20/17, 20/18 or 20/19 source pixels. Only 20/17 can
+// straddle three pixels, and only when the first one contributes 1 or 2
+// twentieths. The interval ends exactly at the last source edge.
+enum { WEIGHT_MASK=31, THIRD_TAP=32, INDEX_SHIFT=6 };
+static inline unsigned coverage(unsigned x,unsigned source,unsigned output){
+ unsigned pos=x*source, first=output-pos%output;
+ unsigned lead=(first*32+source/2)/source;
+ return ((pos/output)<<INDEX_SHIFT)|(first+output<source?THIRD_TAP:0)|lead;
 }
 static inline uint16_t blend565(uint16_t a,uint16_t b,unsigned weight){
  if(a==b)return a;
@@ -51,6 +56,26 @@ static inline uint16_t blend565(uint16_t a,uint16_t b,unsigned weight){
  uint32_t lo=(a|((uint32_t)a<<16))&mask,hi=(b|((uint32_t)b<<16))&mask;
  uint32_t q=((lo*(32-weight)+hi*weight+0x02008010u)>>5)&mask;
  return (uint16_t)(q|(q>>16));
+}
+// At 85% the middle pixel covers 17/20, or 27/32. Keep all three
+// coefficients summing to 32, so a solid colour is always unchanged.
+static inline uint16_t blend3(uint16_t a,uint16_t b,uint16_t c,unsigned lead){
+ const uint32_t mask=0x07e0f81fu;
+ uint32_t lo=(a|((uint32_t)a<<16))&mask,mid=(b|((uint32_t)b<<16))&mask;
+ uint32_t hi=(c|((uint32_t)c<<16))&mask;
+ uint32_t q=((lo*lead+mid*27+hi*(5-lead)+0x02008010u)>>5)&mask;
+ return (uint16_t)(q|(q>>16));
+}
+static inline uint16_t filtered_row(const uint16_t *p,unsigned fx,bool swap){
+ uint16_t a=p[0],b=p[1];
+ if(swap){a=__builtin_bswap16(a);b=__builtin_bswap16(b);}
+ if(!(fx&THIRD_TAP))return blend565(b,a,fx&WEIGHT_MASK);
+ return blend3(a,b,swap?__builtin_bswap16(p[2]):p[2],fx&WEIGHT_MASK);
+}
+static uint16_t filter_three(const uint16_t *p,unsigned fx,unsigned fy,bool swap){
+ uint16_t a=filtered_row(p,fx,swap),b=filtered_row(p+VGA_WIDTH,fx,swap);
+ if(!(fy&THIRD_TAP))return blend565(b,a,fy&WEIGHT_MASK);
+ return blend3(a,b,filtered_row(p+2*VGA_WIDTH,fx,swap),fy&WEIGHT_MASK);
 }
 // Use identical direct addressing for complete and damaged native frames.
 // Keep the existing color tables and wire byte order in both paths.
@@ -62,15 +87,19 @@ static int cached_width;
 static void reduce_desktop(uint8_t *dest,const uint16_t *src,vga_viewport_t v,
                            int x0,int y0,int x1,int y1,bool swap){
  if(cached_width!=v.w){
-  for(int x=0;x<v.w;x++)columns[x]=centre(x,VGA_WIDTH,v.w);
+  for(int x=0;x<v.w;x++)columns[x]=coverage(x,VGA_WIDTH,v.w);
   cached_width=v.w;
  }
  for(int y=y0;y<y1;y++){
-  unsigned fy=centre(y,VGA_HEIGHT,v.h);
-  const uint16_t *top=src+(fy>>5)*VGA_WIDTH,*bottom=top+VGA_WIDTH;
+  unsigned fy=coverage(y,VGA_HEIGHT,v.h);
+  const uint16_t *top=src+(fy>>INDEX_SHIFT)*VGA_WIDTH,*bottom=top+VGA_WIDTH;
   uint8_t *row=dest+(v.y+y)*VGA_WIDTH+v.x;
   for(int x=x0;x<x1;x++){
-   unsigned fx=columns[x],i=fx>>5;
+   unsigned fx=columns[x],i=fx>>INDEX_SHIFT;
+   if((fx|fy)&THIRD_TAP){
+    row[x]=from565(filter_three(top+i,fx,fy,swap));
+    continue;
+   }
    uint16_t a=top[i],b=top[i+1],c=bottom[i],d=bottom[i+1];
    // Flat panels keep exactly their original bus code. No temporal or
    // spatial dithering is introduced on backgrounds or at glyph edges.
@@ -79,7 +108,7 @@ static void reduce_desktop(uint8_t *dest,const uint16_t *src,vga_viewport_t v,
     a=__builtin_bswap16(a);b=__builtin_bswap16(b);
     c=__builtin_bswap16(c);d=__builtin_bswap16(d);
    }
-   row[x]=from565(blend565(blend565(a,b,fx&31),blend565(c,d,fx&31),fy&31));
+   row[x]=from565(blend565(blend565(d,c,fx&WEIGHT_MASK),blend565(b,a,fx&WEIGHT_MASK),fy&WEIGHT_MASK));
   }
  }
 }
@@ -89,16 +118,29 @@ vga_viewport_t vga_viewport(unsigned percent){
  int w=VGA_WIDTH*percent/100,h=VGA_HEIGHT*percent/100;
  return (vga_viewport_t){(VGA_WIDTH-w)/2,(VGA_HEIGHT-h)/2,w,h};
 }
+// Anchor a reduced cursor at the projected centre of its logical hotspot.
+// Round the sprite edges relative to that anchor so a one-pixel tip cannot
+// disappear as it moves. Clip partially visible sprites to the active area.
+static int cursor_edge(vga_axis_t axis,int origin,int offset){
+ if(axis.dst>=axis.src)return vga_edge(axis,origin+offset);
+ int anchor=((axis.src+origin)*axis.dst+axis.dst/2)/axis.src-axis.dst;
+ int edge=anchor+vga_edge(axis,offset);
+ return edge<0?0:edge>axis.dst?axis.dst:edge;
+}
 static void draw_cursor(uint8_t *dest, vga_viewport_t view, int w, int h, int cx, int cy){
  if(cx>=w||cy>=h||cx<=-FRESLEST_CURSOR_W||cy<=-FRESLEST_CURSOR_H)return;
+ vga_axis_t ax=vga_axis(w,view.w,view.w==VGA_WIDTH);
+ vga_axis_t ay=vga_axis(h,view.h,view.h==VGA_HEIGHT);
+ int x0=cx<0?-cx:0,x1=w-cx<FRESLEST_CURSOR_W?w-cx:FRESLEST_CURSOR_W;
+ uint16_t edges[FRESLEST_CURSOR_W+1];
+ for(int x=x0;x<=x1;++x)edges[x]=cursor_edge(ax,cx,x);
  for(int y=0;y<FRESLEST_CURSOR_H&&cy+y<h;y++){
   if(cy+y<0)continue;
-  int top=((cy+y)*view.h+h-1)/h, bottom=((cy+y+1)*view.h+h-1)/h;
-  for(int x=0;x<FRESLEST_CURSOR_W&&cx+x<w;x++){
-   if(cx+x<0)continue;
+  int top=cursor_edge(ay,cy,y),bottom=cursor_edge(ay,cy,y+1);
+  for(int x=x0;x<x1;x++){
    unsigned p=freslest_cursor_pixel(x,y);
    if(!p)continue;
-   int left=((cx+x)*view.w+w-1)/w, right=((cx+x+1)*view.w+w-1)/w;
+   int left=edges[x],right=edges[x+1];
    uint8_t color=p==1?0:p==2?255:from565(0x057f);
    for(int row=top;row<bottom;row++)
     memset(dest+(row+view.y)*VGA_WIDTH+view.x+left,color,right-left);
@@ -144,10 +186,11 @@ bool vga_convert_fit(uint8_t *dest,const void *source,int w,int h,const uint32_t
  }
  cached_width=0;
 #endif
- if(w==view.w){for(int x=0;x<view.w;x++)columns[x]=x;}
- else{for(int x=0;x<view.w;x++)columns[x]=x*w/view.w;}
+ vga_axis_t ax=vga_axis(w,view.w,view.w==VGA_WIDTH);
+ vga_axis_t ay=vga_axis(h,view.h,view.h==VGA_HEIGHT);
+ for(int x=0;x<view.w;x++)columns[x]=vga_sample(ax,x);
  for(int y=0;y<view.h;y++){
-  int sy=y*h/view.h;uint8_t *row=dest+(size_t)(y+view.y)*VGA_WIDTH;
+  int sy=vga_sample(ay,y);uint8_t *row=dest+(size_t)(y+view.y)*VGA_WIDTH;
   memset(row,0,view.x);memset(row+view.x+view.w,0,view.x);
   uint8_t *out=row+view.x;
   if(pal){
@@ -173,7 +216,13 @@ void vga_convert_regions(uint8_t *dest,const uint16_t *src,int w,int h,const fl_
 #ifdef FRESLEST_FMUI_VGA
  if(!colors_ready)vga_os_color_depth(false,false);
 #endif
+ if(!dest||!src||!dirty||!vga_source_size(w,h))return;
+ if(dirty->full || dirty->count>FL_DAMAGE_LIMIT){
+  vga_convert_fit(dest,src,w,h,NULL,true,cursor,cx,cy,percent);
+  return;
+ }
  vga_viewport_t v=vga_viewport(percent);
+ vga_axis_t ax=vga_axis(w,v.w,v.w==VGA_WIDTH),ay=vga_axis(h,v.h,v.h==VGA_HEIGHT);
  for(unsigned i=0;i<dirty->count;++i){
   fl_rect_t r=dirty->rect[i];
   int left=r.left<0?0:r.left, right=r.right>w?w:r.right;
@@ -188,21 +237,20 @@ void vga_convert_regions(uint8_t *dest,const uint16_t *src,int w,int h,const fl_
    continue;
   }
   if(w==VGA_WIDTH && h==VGA_HEIGHT && v.w<VGA_WIDTH){
-   // Include pixels whose second tap, rather than their first, changed.
-   int x0=left?(left-1)*v.w/w:0,y0=top?(top-1)*v.h/h:0;
-   int x1=right<w?((right+1)*v.w+w-1)/w:v.w;
-   int y1=bottom<h?((bottom+1)*v.h+h-1)/h:v.h;
+   // Repaint every destination interval intersecting the changed source.
+   int x0=left*v.w/w,y0=top*v.h/h;
+   int x1=(right*v.w+w-1)/w,y1=(bottom*v.h+h-1)/h;
    reduce_desktop(dest,src,v,x0,y0,x1,y1,true);
    continue;
   }
 #endif
-  const int x0=(left*v.w+w-1)/w,x1=(right*v.w+w-1)/w;
-  const int y0=(top*v.h+h-1)/h,y1=(bottom*v.h+h-1)/h;
+  const int x0=vga_edge(ax,left),x1=vga_edge(ax,right);
+  const int y0=vga_edge(ay,top),y1=vga_edge(ay,bottom);
   for(int y=y0;y<y1;++y){
-   const uint16_t *in=src+(y*h/v.h)*w;
+   const uint16_t *in=src+vga_sample(ay,y)*w;
    uint8_t *out=dest+(y+v.y)*VGA_WIDTH+v.x;
    // Increment the rational source coordinate without dividing in the pixel loop.
-   int numerator=x0*w, sx=numerator/v.w, rem=numerator%v.w;
+   int numerator=x0*w+ax.bias, sx=numerator/v.w, rem=numerator%v.w;
    for(int x=x0;x<x1;++x){
     out[x]=from_wire565(in[sx]);
     rem+=w;

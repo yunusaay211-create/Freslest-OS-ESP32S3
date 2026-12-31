@@ -332,10 +332,12 @@ void freslest_video_diagnostics(void){
 // the old pointer and the new border/pointer. No canvas writes or PSRAM copy.
 static void outline(uint8_t *fb0,fl_rect_t r){
  for(int x=r.left;x<r.right;x++){
-  fb0[r.top*640+x]^=255;fb0[(r.bottom-1)*640+x]^=255;
+  fb0[r.top*640+x]^=255;
+  if(r.bottom-r.top>1)fb0[(r.bottom-1)*640+x]^=255;
  }
  for(int y=r.top+1;y<r.bottom-1;y++){
-  fb0[y*640+r.left]^=255;fb0[y*640+r.right-1]^=255;
+  fb0[y*640+r.left]^=255;
+  if(r.right-r.left>1)fb0[y*640+r.right-1]^=255;
  }
 }
 bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int cy){
@@ -347,7 +349,10 @@ bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int 
  uint8_t *dest=acquire_frame(false);if(!dest)return false;
  unsigned slot=front^1;
  vga_viewport_t v=vga_viewport(fit_percent);
- fl_rect_t edge={v.x+x*v.w/640,v.y+y*v.h/480,v.x+(x+w)*v.w/640,v.y+(y+h)*v.h/480};
+ vga_axis_t ax=vga_axis(VGA_WIDTH,v.w,v.w==VGA_WIDTH);
+ vga_axis_t ay=vga_axis(VGA_HEIGHT,v.h,v.h==VGA_HEIGHT);
+ fl_rect_t edge={v.x+vga_edge(ax,x),v.y+vga_edge(ay,y),
+                 v.x+vga_edge(ax,x+w),v.y+vga_edge(ay,y+h)};
  if(!history[slot].seen || presentations-history[slot].seen!=1){
   vga_convert_fit(dest,src,640,480,NULL,true,true,cx,cy,fit_percent);
  }else{

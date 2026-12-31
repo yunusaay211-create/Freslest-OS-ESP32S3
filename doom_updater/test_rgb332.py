@@ -25,7 +25,7 @@ int main(void){
   assert(doom_rgb332_frame(memory+1,pixels,false,0,0,fit));
   int w=640*fit/100,h=480*fit/100,left=(640-w)/2,top=(480-h)/2;
   for(int y=0;y<480;++y)for(int x=0;x<640;++x){
-   unsigned want=x<left||x>=left+w||y<top||y>=top+h?0:pixels[(y-top)*240/h*320+(x-left)*320/w];
+   unsigned want=x<left||x>=left+w||y<top||y>=top+h?0:pixels[((2*(y-top)+1)*120/h)*320+(2*(x-left)+1)*160/w];
    assert(memory[1+y*640+x]==want);
   }
   assert(memory[0]==65535&&memory[640*480+1]==65535);

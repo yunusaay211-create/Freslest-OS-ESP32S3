@@ -15,6 +15,7 @@ namespace fpm2 {bool active();}
 #include "system_actions.h"
 #include <WiFi.h>
 #include <esp_app_desc.h>
+#include <esp_attr.h>
 #include <freslest_hid.h>
 #include <freslest_video.h>
 #include <vga_pixels.h>
@@ -24,6 +25,9 @@ using fmui::Rect;
 fmui::Layout layout{640,480};
 constexpr int MaxWindows=4, InstalledPage=12;
 constexpr uint16_t Dark=fmui::rgb(0x10151f), White=0xffff, Blue=fmui::rgb(0x34586b), Accent=fmui::rgb(0x79d3fa);
+// This navy LCD shade quantizes to green (0x04) in RGB332. Select black
+// at paint time, before the bus code becomes indistinguishable from real green.
+uint16_t shellBlack(){return layout.vga()?0:Dark;}
 struct Shortcut { const char *name; AppId app; uint16_t color; fmui::Icon icon; };
 constexpr Shortcut shortcuts[]={
     {"Files", APP_FILES, fmui::rgb(0x368dd3), fmui::Files},
@@ -55,10 +59,10 @@ constexpr int slotFor(AppId id){
 constexpr int AppsSlot=slotFor(APP_FRESTORE_APPS);
 static_assert(AppsSlot>=0);
 struct Window {int shortcut; Rect box; AppId page; bool minimized; char id[25],name[35];uint16_t *saved; AppId headerPage{},footerPage{}; char heading[52]{},leftHint[86]{},rightHint[70]{};};
-Window windows[MaxWindows];
+EXT_RAM_BSS_ATTR Window windows[MaxWindows];
 int count=0,selection=0,taskSelection=-1,dragX=0,dragY=0;
 unsigned installedOffset=0, installedCount=0;
-char installedNames[InstalledPage][35]{}, installedIds[InstalledPage][25]{};
+EXT_RAM_BSS_ATTR char installedNames[InstalledPage][35]{}, installedIds[InstalledPage][25]{};
 uint32_t statusAt=0, catalogAt=0, shellTime=0;
 // A single title underline for the front window, drawn in six bounded steps.
 // The application owns its client immediately, with no delay or extra sprite.
@@ -71,7 +75,7 @@ const char *noticeShown=nullptr;
 char statusLine[60]="";
 lgfx::LGFX_Sprite canvas;
 
-void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=Dark,fmui::Align align=fmui::Left){
+void caption(Rect box,const char *value,uint16_t fg=White,uint16_t bg=shellBlack(),fmui::Align align=fmui::Left){
     fmui::text(static_cast<lgfx::LGFXBase&>(canvas),box,value,fg,bg,align);
 }
 bool fullScreen(AppId page) {
@@ -430,18 +434,18 @@ void wallpaper(){
         int x=w/2+47,y=top+h/2;
         uint16_t bg=backgroundAt(x,y);
         fmui::text(static_cast<lgfx::LGFXBase&>(canvas),{x-77,y-26,155,30},"Freslest",
-                       darkMode?fmui::rgb(0xd1e7ef):Dark,bg,fmui::Center);
+                       darkMode?fmui::rgb(0xd1e7ef):shellBlack(),bg,fmui::Center);
         char version[48];snprintf(version,sizeof(version),"Freslest OS %s",esp_app_get_description()->version);
-        caption({x-77,y+4,155,18},version,darkMode?fmui::rgb(0xb2cdd8):Dark,bg,fmui::Center);
+        caption({x-77,y+4,155,18},version,darkMode?fmui::rgb(0xb2cdd8):shellBlack(),bg,fmui::Center);
     }
 }
 void statusBar(){
     int w=layout.width,h=layout.status(),y=(h-9)/2;
-    canvas.fillRect(0,0,w,h,Dark);
+    canvas.fillRect(0,0,w,h,shellBlack());
     canvas.fillRoundRect(8,y,3,10,1,Accent);canvas.fillRoundRect(13,y,6,3,1,White);
     canvas.fillRect(13,y+5,4,2,Accent);
     caption({25,0,w/2-25,h},"Freslest OS");
-    caption({w/2,0,w-w/2-8,h},statusLine,fmui::rgb(0xc4d6e0),Dark,fmui::Right);
+    caption({w/2,0,w-w/2-8,h},statusLine,fmui::rgb(0xc4d6e0),shellBlack(),fmui::Right);
 }
 void copyClient(const uint16_t *pixels,int stride,Rect src,Rect dest){
     if(src.w==dest.w && src.h==dest.h && src.w==stride){
@@ -470,8 +474,8 @@ void controls(const Window &win,bool focused){
     Rect r=win.box;int h=layout.title(),right=r.x+r.w,cy=r.y+h/2;
     uint16_t panel=darkMode?fmui::rgb(0x283a4e):fmui::rgb(0xd7e4ee);
     if(!focused)panel=fmui::mix(panel,Dark,1,4);
-    uint16_t ink=darkMode?White:Dark;
-    if(layout.vga())canvas.fillRoundRect(r.x+3,r.y+4,r.w,r.h,7,Dark);
+    uint16_t ink=darkMode?White:shellBlack();
+    if(layout.vga())canvas.fillRoundRect(r.x+3,r.y+4,r.w,r.h,7,0);
     canvas.fillRoundRect(r.x,r.y,r.w,r.h,6,panel);
     if(focused)titleLine(r,launch.step);
     drawIcon(r.x+4,r.y+2,h-4,windowIcon(win));
@@ -484,7 +488,7 @@ void controls(const Window &win,bool focused){
 }
 void taskbar(){
     int w=layout.width,y=layout.task(),h=layout.height-y;
-    canvas.fillRect(0,y,w,h,Dark);canvas.fillRect(0,y,w,1,fmui::rgb(0x384958));
+    canvas.fillRect(0,y,w,h,shellBlack());canvas.fillRect(0,y,w,1,fmui::rgb(0x384958));
     drawIcon(8,y+(h-18)/2,18,shortcuts[AppsSlot]);
     for(int i=0;i<count;++i){
         int tw=layout.taskWidth(),x=36+i*tw;
@@ -503,13 +507,13 @@ void taskbar(){
         caption({w-7-right,y,right,h},win.rightHint,Accent,Dark,fmui::Right);
     }else if(!active()){
         char page[22];snprintf(page,sizeof(page),uiLabel("Page %d  >"),1+selection/layout.capacity());
-        caption({w-82,y,74,h},page,Accent,Dark,fmui::Right);
+        caption({w-82,y,74,h},page,Accent,shellBlack(),fmui::Right);
     }
 }
 void drawNotice(const char *notice){
     if(!notice && !windowLimit && !memoryLimit)return;
     int y=layout.task()-18;
-    canvas.fillRect(0,y,layout.width,18,Dark);
+    canvas.fillRect(0,y,layout.width,18,shellBlack());
     caption({6,y,layout.width-12,18},notice?notice:uiLabel(memoryLimit?"Insufficient PSRAM to suspend window.":"Close a window first."));
 }
 }
@@ -573,7 +577,7 @@ bool desktopCompose(const uint16_t *pixels,bool changed){
             }
             drawIcon(x,y,size,item);
             uint16_t backdrop=backgroundAt(r.x+r.w/2,y+size+10);
-            caption({r.x+3,y+size+3,r.w-6,15},name,darkMode?White:Dark,backdrop,fmui::Center);
+            caption({r.x+3,y+size+3,r.w-6,15},name,darkMode?White:shellBlack(),backdrop,fmui::Center);
         }
     }
     statusBar();

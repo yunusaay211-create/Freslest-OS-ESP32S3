@@ -180,7 +180,9 @@ int main(void){
    assert(freslest_video_drag(desktop,x,y,400,280,cx,cy));
    assert(vga_convert_fit(reference,desktop,640,480,NULL,true,true,cx,cy,fit));
    vga_viewport_t v=vga_viewport(fit);
-   fl_rect_t edge={v.x+x*v.w/640,v.y+y*v.h/480,v.x+(x+400)*v.w/640,v.y+(y+280)*v.h/480};
+   // Reference edges rounded to the nearest pixel, exact halves to the left.
+   fl_rect_t edge={v.x+(x*fit+49)/100,v.y+(y*fit+49)/100,
+                   v.x+((x+400)*fit+49)/100,v.y+((y+280)*fit+49)/100};
    outline(reference,edge);
    assert(!memcmp(reference,host_selected,sizeof reference));
    host_frame();

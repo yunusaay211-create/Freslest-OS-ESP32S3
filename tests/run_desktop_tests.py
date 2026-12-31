@@ -13,6 +13,7 @@ chrome = apps[apps.index("static char headerTitle"):apps.index("// =============
 platform = r'''
 #include <algorithm>
 #include <cassert>
+#define EXT_RAM_BSS_ATTR
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -114,8 +115,14 @@ struct LGFX_Sprite {
   void drawLine(int,int,int,int,int){} void drawRect(int,int,int,int,int){} void drawRoundRect(int,int,int,int,int,int){} void drawCircle(int,int,int,int){}
   void fillCircle(int,int,int,int){}
   void fillTriangle(int,int,int,int,int,int,int){}
-  unsigned runs=0; void fillRect(int,int,int,int,int){++runs;}
-  void fillRoundRect(int,int,int,int,int,int){}
+  unsigned runs=0;
+  int statusColor=-1,taskColor=-1,shadowColor=-1;
+  void fillRect(int x,int y,int w,int h,int c){
+    ++runs;
+    if(x==0 && w==640 && y==0 && h==28)statusColor=c;
+    if(x==0 && w==640 && y==446 && h==34)taskColor=c;
+  }
+  void fillRoundRect(int,int,int,int,int r,int c){if(r==7)shadowColor=c;}
   void pushImage(int x,int y,int w,int h,const uint16_t *p){assert(x>=0&&y>=0&&w<=480&&h<=320&&p);++appImages;}
 };
 uint16_t LGFX_Sprite::pixels[640*480];
@@ -148,12 +155,14 @@ int main(int argc,char**argv){
  static uint16_t pixels[480*320];
  desktopUpdate(300);assert(desktopCompose(pixels,false));assert(canvas.runs && !strcmp(statusLine,"Offline  Chip 40C  --:--"));
  if(layout.vga()){
+   assert(canvas.statusColor==0 && canvas.taskColor==0);
    fl_damage_t none{},screen{};
    statusDirty=true;
    assert(desktopPatch(pixels,none,screen)&&!statusDirty);
    assert(!screen.full&&screen.count==1&&screen.rect[0].top==0&&screen.rect[0].bottom==layout.status());
    screen={};assert(desktopPatch(pixels,none,screen)&&!screen.full&&!screen.count);
  }
+ if(!layout.vga())assert(shellBlack()==0x10a3);
  assert(!strcmp(shortcuts[0].name,"Files")&&!strcmp(shortcuts[1].name,"Fres3Party"));
  BoundedText labels{{3,4,47,16}};
  fmui::text(labels,labels.box,"Çalışma penceresi",0xffff,0);
@@ -162,6 +171,7 @@ int main(int argc,char**argv){
  BoundedText tiny{{0,0,2,16}};fmui::text(tiny,tiny.box,"File",0xffff,0);assert(!tiny.ink);
  auto icon=layout.icon(0);click(icon.x+10,icon.y+6,350);assert(app==APP_FILES&&desktopHasWindow());
  assert(desktopCompose(pixels,true));auto client=layout.client(windows[0].box);
+ if(layout.vga())assert(canvas.shadowColor==0);
  click(client.x+client.w/2,client.y+client.h/2,370);assert(loops==1);
  if(layout.vga()){
    fl_damage_t damage{},screen{};fl_damage_add(&damage,3,8,9,1);
@@ -197,7 +207,7 @@ int main(int argc,char**argv){
  assert(desktopAnimate(&band)&&!band.full&&band.count==1&&band.rect[0].bottom-band.rect[0].top==2);
  shellTime+=96;assert(desktopAnimate(&band));assert(!desktopAnimate(&band));
  assert(desktopCloseModal());assert(!desktopAnimate(&band));
- for(int i=0;i<50;++i){open(0);assert(desktopHasWindow());assert(desktopCloseModal());}
+ for(int i=0;i<100;++i){open(0);assert(desktopHasWindow());assert(desktopCloseModal());}
  assert(slotFor(APP_VIDEO)>=0 && slotFor(APP_VIDEO)<layout.capacity());
  select(0);auto video=layout.icon(slotFor(APP_VIDEO));click(video.x+5,video.y+4,2000);
  assert(app==APP_VIDEO && count==1);

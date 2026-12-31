@@ -14,12 +14,14 @@ void vga_doom_palette(const uint8_t *rgb){
 bool vga_convert_doom(uint8_t *dest,const uint8_t *src,bool cursor,int cx,int cy,unsigned percent){
  if(!dest||!src||!palette_ready)return false;
  vga_viewport_t view=vga_viewport(percent);
+ vga_axis_t ax=vga_axis(320,view.w,view.w==VGA_WIDTH);
+ vga_axis_t ay=vga_axis(240,view.h,view.h==VGA_HEIGHT);
  static uint16_t columns[VGA_WIDTH];
- for(int x=0;x<view.w;x++)columns[x]=x*320/view.w;
+ for(int x=0;x<view.w;x++)columns[x]=vga_sample(ax,x);
  memset(dest,0,(size_t)view.y*VGA_WIDTH);
  memset(dest+(size_t)(view.y+view.h)*VGA_WIDTH,0,(size_t)view.y*VGA_WIDTH);
  for(int y=0;y<view.h;y++){
-  int sy=y*240/view.h;uint8_t *row=dest+(size_t)(view.y+y)*VGA_WIDTH;
+  int sy=vga_sample(ay,y);uint8_t *row=dest+(size_t)(view.y+y)*VGA_WIDTH;
   memset(row,0,view.x);memset(row+view.x+view.w,0,view.x);
   uint8_t *out=row+view.x;
   for(int x=0;x<view.w;x++){
