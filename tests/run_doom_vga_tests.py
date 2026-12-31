@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess,tempfile,os
 r=Path(__file__).resolve().parents[1]
 s=(r/'Doom/components/prboom-esp32-compat/i_video.c').read_text()
-body=s[s.index('int16_t lcdpal[256];'):s.index('unsigned char *screenbuf;')]
+body=s[s.index('int16_t lcdpal[256];'):s.index('void I_PreInitGraphics')]
 pre=r'''
 #include <stdint.h>
 #include <string.h>

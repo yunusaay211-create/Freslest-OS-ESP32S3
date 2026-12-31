@@ -59,6 +59,6 @@ int main(void){
  spi_lcd_draw_indexed(ui);assert(bytes==LCD_PANEL_W*LCD_PANEL_H*LCD_BYTES_PER_PIXEL&&!previous_valid);
  if(FRESLEST_LCD_MODEL==9341){assert(captured[0]==0xf8&&captured[1]==0);assert(captured[320*240*2-2]==7&&captured[320*240*2-1]==0xe0);}
  vga=true;before=total;spi_lcd_init();spi_lcd_send((uint16_t*)frame);assert(vgaCalls==1&&before==total);
- free(previous_frame);free(dma_buf[0]);free(dma_buf[1]);
+ spi_lcd_shutdown();spi_lcd_shutdown();assert(!previous_frame&&!dma_buf[0]&&!dma_buf[1]);
  puts("PASS: LCD init, wire pixel format, bounded windows, full/centered, dirty rows, cursor, update UI and vga bypass");
 }

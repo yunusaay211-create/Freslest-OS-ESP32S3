@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
+#include <stdlib.h>
 static uint8_t *previous;
 static bool allocated,valid,last_cursor;
 static int last_x,last_y;
@@ -13,6 +14,13 @@ static unsigned last_fit;
 static uint32_t generation,last_generation;
 static int64_t next_frame_us;
 void doom_vga_palette_changed(void){++generation;}
+// The caller drains the presenter before releasing its private frame cache.
+void doom_vga_release_cache(void){
+ free(previous);
+ previous=NULL;
+ allocated=valid=false;
+ next_frame_us=0;
+}
 void doom_vga_send_frame(const uint8_t *pixels,bool cursor,int x,int y){
  if(!pixels)return;
  int64_t now=esp_timer_get_time();

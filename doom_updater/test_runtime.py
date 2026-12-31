@@ -38,7 +38,7 @@ int main(void){
   doom_vga_send_frame(pixels,false,0,0);
   assert(sleeps==frame+1);
  }
- free(previous);
+ doom_vga_release_cache();doom_vga_release_cache();assert(!previous&&!valid&&!allocated);
 }
 ''')
    self.compile_run(f,p,[])
@@ -49,7 +49,7 @@ int main(void){
    (p/'host.h').write_text('#pragma once\n'+host)
    for n in ['esp_heap_caps.h','esp_timer.h','freertos/FreeRTOS.h','freertos/task.h']:
     f=p/n;f.parent.mkdir(exist_ok=True);f.write_text('#include "host.h"\n')
-   test='''#include "host.h"\n#include "'''+str(R/'Doom/components/prboom-esp32-compat/doom_vga_frame.c')+'''"\nint main(void){static uint8_t f[76800];for(int i=0;i<20;i++)doom_vga_send_frame(f,false,0,0);assert(calls==1&&now>=19*33000);f[0]=1;doom_vga_send_frame(f,false,0,0);assert(calls==2);doom_vga_palette_changed();doom_vga_send_frame(f,false,0,0);assert(calls==3);doom_vga_send_frame(f,true,2,3);doom_vga_send_frame(f,true,2,3);assert(calls==4);doom_vga_send_frame(f,true,3,3);assert(calls==5);doom_vga_send_frame(f,false,3,3);assert(calls==6);fit=95;doom_vga_send_frame(f,false,3,3);assert(calls==7);accept=false;f[9]=4;doom_vga_send_frame(f,false,0,0);assert(calls==8);accept=true;doom_vga_send_frame(f,false,0,0);assert(calls==9);doom_vga_send_frame(f,false,0,0);assert(calls==9);free(previous);}\n'''
+   test='''#include "host.h"\n#include "'''+str(R/'Doom/components/prboom-esp32-compat/doom_vga_frame.c')+'''"\nint main(void){static uint8_t f[76800];for(int i=0;i<20;i++)doom_vga_send_frame(f,false,0,0);assert(calls==1&&now>=19*33000);f[0]=1;doom_vga_send_frame(f,false,0,0);assert(calls==2);doom_vga_palette_changed();doom_vga_send_frame(f,false,0,0);assert(calls==3);doom_vga_send_frame(f,true,2,3);doom_vga_send_frame(f,true,2,3);assert(calls==4);doom_vga_send_frame(f,true,3,3);assert(calls==5);doom_vga_send_frame(f,false,3,3);assert(calls==6);fit=95;doom_vga_send_frame(f,false,3,3);assert(calls==7);accept=false;f[9]=4;doom_vga_send_frame(f,false,0,0);assert(calls==8);accept=true;doom_vga_send_frame(f,false,0,0);assert(calls==9);doom_vga_send_frame(f,false,0,0);assert(calls==9);doom_vga_release_cache();assert(!previous&&!allocated&&!valid);doom_vga_send_frame(f,false,0,0);assert(calls==10);doom_vga_release_cache();}\n'''
    f=p/'test.c';f.write_text(test)
    self.compile_run(f,p,[])
  def test_doom_backend_does_not_write_os_nvs(self):

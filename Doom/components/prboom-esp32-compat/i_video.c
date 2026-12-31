@@ -55,6 +55,7 @@
 
 #include "rom/ets_sys.h"
 #include "spi_lcd.h"
+#include "doom_vga_present.h"
 #include <freslest_video.h>
 
 #include "esp_heap_caps.h"
@@ -77,16 +78,18 @@ static void I_InitInputs(void)
 
 
 
-static void I_UploadNewPalette(int pal)
-{
-}
-
-//////////////////////////////////////////////////////////////////////////////
-// Graphics API
+static unsigned char *screenbuf;
 
 void I_ShutdownGraphics(void)
 {
-    spi_lcd_stop_presenter();
+    spi_lcd_shutdown();
+    doom_vga_release_cache();
+    // PrBoom owns its auxiliary screens via Z_Malloc. The primary buffer
+    // belongs to heap_caps and must never go through the zone free macro.
+    V_FreeScreens();
+    screens[0].data = NULL;
+    heap_caps_free(screenbuf);
+    screenbuf = NULL;
 }
 
 //
@@ -116,7 +119,6 @@ void I_EndDisplay(void)
 
 
 
-static uint16_t *screena, *screenb;
 
 
 //
@@ -133,23 +135,7 @@ static void frame_complete(void)
 
 void I_FinishUpdate (void)
 {
-	uint16_t *scr=(uint16_t*)screens[0].data;
-#if 0
-	int x, y;
-	char *chrs=" '.~+mM@";
-	ets_printf("\033[1;1H");
-	for (y=0; y<240; y+=4) {
-		for (x=0; x<320; x+=2) {
-			ets_printf("%c", chrs[(scr[x+y*320])>>13]);
-		}
-		ets_printf("\n");
-	}
-#endif
-#if 1
-	spi_lcd_send(scr);
-#endif
-	//Flip framebuffers
-//	if (scr==screena) screens[0].data=screenb; else screens[0].data=screena;
+    spi_lcd_send((uint16_t *)screens[0].data);
 }
 
 int16_t lcdpal[256];
@@ -185,21 +171,13 @@ void I_SetPalette (int pal)
 }
 
 
-unsigned char *screenbuf;
-
-#define INTERNAL_MEM_FB
-
 
 void I_PreInitGraphics(void)
 {
-	lprintf(LO_INFO, "preinitgfx");
-#ifdef INTERNAL_MEM_FB
-	screenbuf = heap_caps_malloc(
-    SCREENWIDTH * SCREENHEIGHT,
-    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
-);
-	assert(screenbuf);
-#endif
+    if (!screenbuf)
+        screenbuf = heap_caps_malloc(SCREENPITCH * SCREENHEIGHT,
+                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!screenbuf) I_Error("Doom framebuffer allocation failed");
 }
 
 
@@ -228,27 +206,15 @@ void I_SetRes(void)
   screens[4].short_pitch = SCREENPITCH / V_GetModePixelDepth(VID_MODE16);
   screens[4].int_pitch = SCREENPITCH / V_GetModePixelDepth(VID_MODE32);
 
-//Attempt at double-buffering. Does not work.
-//  free(screena);
-//  free(screenb);
-//  screena=malloc(SCREENPITCH*SCREENHEIGHT);
-//  screenb=malloc(SCREENPITCH*SCREENHEIGHT);
-
-
-#ifdef INTERNAL_MEM_FB
-  screens[0].not_on_heap=true;
-  screens[0].data=screenbuf;
+  screens[0].not_on_heap = true;
+  screens[0].data = screenbuf;
   assert(screens[0].data);
-#endif
-
-//  spi_lcd_init();
 
   lprintf(LO_INFO,"I_SetRes: Using resolution %dx%d\n", SCREENWIDTH, SCREENHEIGHT);
 }
 
 void I_InitGraphics(void)
 {
-  char titlebuffer[2048];
   static int    firsttime=1;
 
   if (firsttime)
@@ -274,16 +240,10 @@ void I_InitGraphics(void)
 
 void I_UpdateVideoMode(void)
 {
-  int init_flags;
-  int i;
-  video_mode_t mode;
 
   lprintf(LO_INFO, "I_UpdateVideoMode: %dx%d\n", SCREENWIDTH, SCREENHEIGHT);
 
-//    mode = VID_MODE16;
-    mode = VID_MODE8;
-
-  V_InitMode(mode);
+  V_InitMode(VID_MODE8);
   V_DestroyUnusedTrueColorPalettes();
   V_FreeScreens();
 

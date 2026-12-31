@@ -76,5 +76,5 @@ int main(void)
  assert(vgaCalls==1&&vgaW==320&&vgaH==240&&before==total_pixel_bytes);
  uint8_t* ui=calloc(480*320,1);spi_lcd_draw_indexed(ui);free(ui);
  assert(vgaCalls==2&&vgaW==480&&vgaH==320&&before==total_pixel_bytes);
- free(frame);free(previous_frame);free(dma_buf[0]);free(dma_buf[1]);return 0;
+ free(frame);spi_lcd_shutdown();spi_lcd_shutdown();assert(!previous_frame&&!dma_buf[0]&&!dma_buf[1]);return 0;
 }

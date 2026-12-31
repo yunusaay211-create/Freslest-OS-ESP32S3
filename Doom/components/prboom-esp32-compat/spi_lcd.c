@@ -528,3 +528,18 @@ void spi_lcd_stop_presenter(void)
     }
     on_frame_complete = NULL;
 }
+
+void spi_lcd_shutdown(void)
+{
+    // present_frame drains all queued DMA transactions before its final ack.
+    // The driver-owned RGB scanout buffer remains live until chip reset.
+    spi_lcd_stop_presenter();
+    free(previous_frame);
+    previous_frame = NULL;
+    previous_valid = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        free(dma_buf[i]);
+        dma_buf[i] = NULL;
+        dma_trans[i].tx_buffer = NULL;
+    }
+}

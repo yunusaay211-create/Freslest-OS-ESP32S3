@@ -7,6 +7,8 @@ void spi_lcd_send(uint16_t *scr);
 void spi_lcd_init(void);
 void spi_lcd_start_presenter(void (*frame_complete)(void));
 void spi_lcd_stop_presenter(void);
+// Final shutdown only, after a successful boot target selection.
+void spi_lcd_shutdown(void);
 
 // Palette entries are Doom RGB565 colors with swapped bytes.
 void spi_lcd_set_palette(const int16_t *palette);
