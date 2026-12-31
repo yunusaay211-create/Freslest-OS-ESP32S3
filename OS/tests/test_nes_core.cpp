@@ -14,6 +14,7 @@ uint32_t testMillis=0;
 void audioClick(){}
 extern "C" {
 #include "noftypes.h"
+#include "intro.h"
 #include "nes/nes_ppu.h"
 #include "osd.h"
 }
@@ -44,10 +45,18 @@ extern "C" void __wrap_free(void* p) {
 static unsigned allocated() {unsigned n=0;for(auto p:allocations)if(p)++n;return n;}
 int main(int argc,char** argv) {
   assert(argc==2);
+  rominfo_t intro{};
+  assert(intro_get_rom(&intro)==0);
+  uint32_t hash=2166136261u;
+  for(int i=0;i<4096;++i) hash=(hash^intro.vrom[i])*16777619u;
+  assert(hash==0x4debea40u); // all original tile bytes and their offsets
+  for(int i=4096;i<8192;++i) assert(intro.vrom[i]==0);
+  NOFRENDO_FREE(intro.vrom);
+  NOFRENDO_FREE(intro.rom);
   assert(!nesCoreStart("/not-a-rom.nes"));assert(nesCoreMapperSupported(0));assert(!nesCoreMapperSupported(255));
   unsigned baseline=allocated();
   std::vector<uint16_t> actualAudio;
-  for(int run=0;run<40;run++) {
+  for(int run=0;run<100;run++) {
     assert(nesCoreStart(argv[1]));
     unsigned phase=0;mockDuties.clear();
     for(int frame=0;frame<(run==0?600:4);frame++) {
@@ -126,6 +135,6 @@ int main(int argc,char** argv) {
   assert(varied);
   FILE* file=fopen("nes_actual_test.ppm","wb");fprintf(file,"P6\n480 320\n255\n");
   for(auto p:testPixels) {unsigned char rgb[3]={(unsigned char)((p>>11)*255/31),(unsigned char)(((p>>5)&63)*255/63),(unsigned char)((p&31)*255/31)};fwrite(rgb,1,3,file);}fclose(file);
-  puts("PASS: actual NES CPU/PPU/APU ROM frames, input, palette, pixel bounds, 40 open/exit cycles, missing ROM and mapper rejection");
-  puts("PASS: actual emulated $4016 receives and releases all eight Player 1 buttons across 40 ROM restarts");
+  puts("PASS: actual NES CPU/PPU/APU ROM frames, input, palette, pixel bounds, 100 open/exit cycles, missing ROM and mapper rejection");
+  puts("PASS: actual emulated $4016 receives and releases all eight Player 1 buttons across 100 ROM restarts");
 }
