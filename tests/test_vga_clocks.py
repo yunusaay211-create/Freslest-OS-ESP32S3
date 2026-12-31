@@ -23,13 +23,17 @@ class VgaClocks(unittest.TestCase):
                 "-I", VIDEO / "include", "-I", DOOM / "include",
                 ROOT / "tests/test_vga_clocks.c", VIDEO / "vga_pixels.c", *flags, "-o", exe
             ], check=True)
-            for fit in (80, 85, 90, 95, 100, 0, 91, 255):
+            for fit in (0, 91, 255):
                 with self.subTest(stored_fit=fit):
                     subprocess.run([exe, "0", "20" if doom else "24", str(fit)],
                                    stdout=subprocess.DEVNULL, check=True)
             for lines in ([20] if doom else [24, 20]):
                 for slot in range(4):
                     with self.subTest(slot=slot, lines=lines):
+                        for fit in (80, 85, 90, 95, 100):
+                            with self.subTest(stored_fit=fit):
+                                subprocess.run([exe, str(slot), str(lines), str(fit)],
+                                               stdout=subprocess.DEVNULL, check=True)
                         log = subprocess.check_output(
                             [exe, str(slot), str(lines)], text=True,
                             env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1"})

@@ -119,12 +119,16 @@ int I_RegisterSong(const void *p,size_t n) {
 int I_RegisterMusic(const char *p,musicinfo_t *m){return 1;}
 
 #ifndef LEGACY_EXPORT
-static void transitions(void) {
-    const int route[]={1,2,3,9,4,5,6,7,8};
-    for(size_t i=0;i<sizeof route/sizeof route[0];i++){
+static void transitions(boolean secret) {
+    const int full[]={1,2,3,9,4,5,6,7,8};
+    const int direct[]={3,4};
+    const int *route=secret ? full : direct;
+    const size_t exits=secret ? sizeof full/sizeof full[0] : 1;
+    G_InitNew(sk_medium,1,route[0]);
+    for(size_t i=0;i<exits;i++){
         const int m=route[i];
         assert(gamemap==m);
-        if(m==3) G_SecretExitLevel(); else G_ExitLevel();
+        if(m==3 && secret) G_SecretExitLevel(); else G_ExitLevel();
         G_DoCompleted();
         assert(gamestate==GS_INTERMISSION);
         WI_Ticker();
@@ -260,8 +264,8 @@ int main(int argc,char **argv) {
     }
     rejected_saves();
     menuactive = false;
-    G_InitNew(sk_medium,1,1);
-    transitions();
+    transitions(false);
+    transitions(true);
 #endif
     return 0;
 }
