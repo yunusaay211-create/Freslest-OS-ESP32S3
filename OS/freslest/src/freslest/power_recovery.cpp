@@ -3,6 +3,7 @@
 #include "power_recovery.h"
 #include "system_labels.h"
 #include "safety_policy.h"
+#include "../../../../common/ota_journal.h"
 #ifdef FRESLEST_SAFETY_HOST_TEST
 #include "safety_host_platform.h"
 #else
@@ -181,25 +182,25 @@ bool previousStateEligible(const esp_partition_t *p,unsigned current) {
   if(e==ESP_OK && state==ESP_OTA_IMG_VALID)return true;
   if(e!=ESP_ERR_NOT_FOUND && (e!=ESP_OK || state!=ESP_OTA_IMG_UNDEFINED))return false;
   // The first serial-installed slot has no otadata entry. Accept it only
-  // when the existing v2 update journal explicitly identifies the old OS.
-  struct Journal {uint32_t magic;uint8_t schema,mode,source,target,active,previous,reserved[6];} j{};
-  static_assert(sizeof(j)==16,"v2 update journal layout");
+  // when the current layout's journal explicitly identifies the old OS.
+  freslest_ota_journal j{};
+  static_assert(sizeof(j)==12,"v3 update journal layout");
   nvs_handle_t n;size_t bytes=sizeof(j);
   if(nvs_open("fl_update",NVS_READONLY,&n)!=ESP_OK)return false;
-  e=nvs_get_blob(n,"journal",&j,&bytes);nvs_close(n);
-  return e==ESP_OK && bytes==sizeof(j) && j.magic==0x46524f54 && j.schema==2 &&
+  e=nvs_get_blob(n,FRESLEST_JOURNAL_KEY,&j,&bytes);nvs_close(n);
+  return e==ESP_OK && bytes==sizeof(j) && j.magic==FRESLEST_JOURNAL_MAGIC && j.schema==FRESLEST_JOURNAL_SCHEMA &&
     ((j.mode==0 && j.active==current && j.previous==(current^1u)) ||
      (j.mode==3 && j.target==current && j.source==(current^1u)));
 }
 const esp_partition_t *previousOs(char *version, size_t size) {
   const esp_partition_t *running=esp_ota_get_running_partition();
-  if(!running || (running->address!=0x100000 && running->address!=0x2b0000))return nullptr;
+  if(!freslest_ota_layout_valid() || !running || (running->address!=FRESLEST_OS_A_ADDR && running->address!=FRESLEST_OS_B_ADDR))return nullptr;
   const esp_partition_t *p=esp_partition_find_first(ESP_PARTITION_TYPE_APP,
-    running->address==0x100000?ESP_PARTITION_SUBTYPE_APP_OTA_1:ESP_PARTITION_SUBTYPE_APP_OTA_0,
-    running->address==0x100000?"os_b":"os_a");
+    running->address==FRESLEST_OS_A_ADDR?ESP_PARTITION_SUBTYPE_APP_OTA_1:ESP_PARTITION_SUBTYPE_APP_OTA_0,
+    running->address==FRESLEST_OS_A_ADDR?"os_b":"os_a");
   esp_app_desc_t desc{};uint8_t digest[32];
-  if(!p || p->size!=FRESLEST_OS_SLOT_SIZE ||
-     !previousStateEligible(p,running->address==0x100000?0:1) ||
+  if(!p || p->size!=FRESLEST_OS_SLOT_SIZE || !freslest_ota_image_layout_valid(p) ||
+     !previousStateEligible(p,running->address==FRESLEST_OS_A_ADDR?0:1) ||
      esp_ota_get_partition_description(p,&desc)!=ESP_OK || strcmp(desc.project_name,"freslest_os_s3") ||
      esp_partition_get_sha256(p,digest)!=ESP_OK)return nullptr;
   esp_partition_pos_t pos{p->address,p->size};esp_image_metadata_t image{};

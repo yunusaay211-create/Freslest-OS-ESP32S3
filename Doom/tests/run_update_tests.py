@@ -21,7 +21,7 @@ def image():
  data=bytearray(random.Random(537).randbytes(131071))
  data[:256]=bytes(256);struct.pack_into('<I',data,0,0xabcd5432)
  data[16:22]=b'4.0.0\0';data[48:63]=b'freslest_os_s3\0'
- marker=b'FRESLEST_LCD:ILI9488\0'
+ marker=b'freslest-s3-ab-v3\0FRESLEST_LCD:ILI9488\0'
  data[256:256+len(marker)]=marker
  h=bytearray(24);h[0:4]=bytes([0xe9,1,2,0x40]);struct.pack_into('<H',h,12,9);h[23]=1
  b=h+struct.pack('<II',0x3c020020,len(data))+data
@@ -32,7 +32,7 @@ def image():
 firmware=image()
 def manifest(data=firmware):
  return {'format':'freslest-usb-update','format_version':2,'updater_min':2,
- 'board':'esp32s3-n16r8-ili9488-buttons','layout':'freslest-s3-ab-v2','version':data[48:80].split(b'\0',1)[0].decode('ascii'),
+ 'board':'esp32s3-n16r8-ili9488-buttons','layout':'freslest-s3-ab-v3','version':data[48:80].split(b'\0',1)[0].decode('ascii'),
  'image':{'file':'firmware/freslest_os_s3.bin','size':len(data),'sha256':hashlib.sha256(data).hexdigest()}}
 def archive(data=firmware,m=None,method=zipfile.ZIP_DEFLATED,prefix='',comment=b'',extra=None):
  out=io.BytesIO()

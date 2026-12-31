@@ -67,7 +67,9 @@ void setup() {
   if(gfxHealthy())bootScreen();
   // Recovery runs before the OTA trial timer, internal storage, USB and radios.
   if(!freslest_ota_boot_begin()){
-    freslestRecoveryRun("OTA state unavailable. See Log before retrying.");
+    freslestRecoveryRun(freslest_ota_layout_valid() ?
+        "OTA state unavailable. See Log before retrying." :
+        "Wrong Flash layout. Use Freslest Installer for A/B v3.");
     ESP.restart();return;
   }
   freslestSafetyStage(FreslestBootStage::Storage);

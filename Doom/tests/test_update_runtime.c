@@ -23,8 +23,10 @@ unsigned mock_allocations,mock_erases,mock_writes,mock_unmounts,mock_first_erase
 unsigned mock_nvs_sets,mock_nvs_commits,mock_boot_selections;
 int mock_write_failure=-1;int64_t mock_time;uint8_t *mock_flash;void *mock_heap_block;
 esp_partition_t mock_parts[]={
- {0x100000,0x1b0000,0,16,"os_a"},{0x2b0000,0x1b0000,0,17,"os_b"},{0x20000,0xe0000,0,18,"doom"},
- {0x460000,0x950000,0x42,6,"wad"},{0xdb0000,0x50000,1,0x82,"spiffs"},{0xe00000,0x200000,1,0x40,"saves"}};
+ {0x100000,0x400000,0,16,"os_a"},{0x500000,0x400000,0,17,"os_b"},{0x20000,0xe0000,0,18,"doom"},
+ {0x900000,0x400000,0x42,6,"wad"},{0xdb0000,0x50000,1,0x82,"spiffs"},{0xe00000,0x200000,1,0x40,"saves"},
+ {0x9000,0x6000,1,2,"nvs"},{0xf000,0x1000,1,1,"phy_init"},
+ {0x10000,0x2000,1,0,"otadata"},{0x12000,0x1000,1,0x41,"fl_board"}};
 const esp_partition_t *mock_boot,*mock_destination;jmp_buf mock_restart;
 static uint8_t *original;static size_t original_size;static freslest_update_package valid_package;
 esp_err_t esp_ota_set_boot_partition(const esp_partition_t *p) {
@@ -118,6 +120,22 @@ int main(int argc,char **argv) {
  assert(freslest_update_stage_os(original,original_size,&valid_package,network_progress,error_text,sizeof(error_text)));
  assert(mock_boot==&mock_os&&state.mode==TRIAL&&!memcmp(mock_flash,original,original_size));
  puts("PASS: network image is checked before erase, verified on read-back and selected as a trial");
- reset("update.zip");mock_parts[4].address++;assert(!freslest_ota_layout_valid());mock_parts[4].address--;
+ reset("update.zip");
+ for (unsigned i=0;i<sizeof(mock_parts)/sizeof(mock_parts[0]);++i) {
+   mock_parts[i].address++;
+   assert(!freslest_ota_layout_valid());
+   mock_parts[i].address--;
+   mock_parts[i].size-=0x1000;
+   assert(!freslest_ota_layout_valid());
+   mock_parts[i].size+=0x1000;
+ }
+ mock_parts[0].size=mock_parts[1].size=0x1b0000;
+ mock_parts[1].address=0x2b0000;
+ mock_parts[3].address=0x460000;mock_parts[3].size=0x950000;
+ assert(!freslest_ota_layout_valid()&&!freslest_ota_inactive_os());
+ mock_parts[0].size=mock_parts[1].size=FRESLEST_OS_SLOT_SIZE;
+ mock_parts[1].address=FRESLEST_OS_B_ADDR;
+ mock_parts[3].address=FRESLEST_WAD_ADDR;mock_parts[3].size=FRESLEST_WAD_SIZE;
+ assert(freslest_ota_layout_valid());
  free(original);free(mock_flash);free(ui);return 0;
 }

@@ -1,7 +1,7 @@
 """Run current and frozen legacy production ZIP readers under ASAN/UBSAN.
 
 IDF_PATH supplies the ESP-IDF components/json/cJSON dependency. --bundle also
-checks the release ZIP: the native reader must load Doom and the legacy reader OS.
+checks the release ZIP: the native reader must load Doom and the v2 reader must refuse it.
 """
 from pathlib import Path
 import argparse
@@ -90,7 +90,13 @@ def main():
         check('missing_explicit_os', archive(doom_image=doom_image), 'os', 2, option='--select')
         check('missing_explicit_doom', archive(os_image=os_image), 'doom', 2, option='--select')
         check('invalid_requested_target', dual, 'os', 2, option='--invalid-request')
-        check('dual_legacy_uses_os', dual, 'os', probe=legacy)
+        check('v3_dual_rejected_by_legacy', dual, 'os', expected=2, probe=legacy)
+        old_image = esp_image(OS_PROJECT, layout=b'')
+        old_manifest = dict(manifest('os', old_image), layout='freslest-s3-ab-v2')
+        old_zip = archive(os_image=old_image, os_manifest=old_manifest)
+        check('v2_still_works_on_legacy', old_zip, 'os', probe=legacy)
+        check('v2_rejected_by_current', old_zip, 'os', expected=2)
+        check('v2_image_mislabeled_as_v3', archive(os_image=old_image), 'os', expected=3)
         check('doom_only_legacy_rejected', archive(doom_image=doom_image), 'os', expected=2, probe=legacy)
         check('eocd_comment', archive(doom_image=doom_image, comment=b'PK\x05\x06' * 60))
         for target, image_data in [('os', os_image), ('doom', doom_image)]:
@@ -143,8 +149,8 @@ def main():
         check('os_project_required', archive(os_image=doom_image), 'os', expected=3)
         check('doom_slot_exact', archive(doom_image=esp_image(DOOM_PROJECT, total_size=0xe0000)))
         check('doom_slot_overflow', archive(doom_image=esp_image(DOOM_PROJECT, total_size=0xe0010)), expected=2)
-        check('os_slot_exact', archive(os_image=esp_image(OS_PROJECT, total_size=0x1b0000)), 'os')
-        check('os_slot_overflow', archive(os_image=esp_image(OS_PROJECT, total_size=0x1b0010)), 'os', expected=2)
+        check('os_slot_exact', archive(os_image=esp_image(OS_PROJECT, total_size=0x400000)), 'os')
+        check('os_slot_overflow', archive(os_image=esp_image(OS_PROJECT, total_size=0x400010)), 'os', expected=2)
         check('deep_json', archive(doom_image=doom_image, doom_manifest=json.dumps(manifest('doom', doom_image))[:-1]
               + ',"extra":' + '[' * 25 + '0' + ']' * 25 + '}'), expected=2)
         check('escaped_nul', archive(doom_image=doom_image, doom_manifest=json.dumps(manifest('doom', doom_image))
@@ -169,7 +175,7 @@ def main():
         if args.bundle:
             actual = args.bundle.resolve().read_bytes()
             check('actual_dual_bundle_native', actual)
-            check('actual_dual_bundle_legacy', actual, 'os', probe=legacy)
+            check('actual_dual_bundle_legacy', actual, 'os', expected=2, probe=legacy)
     print(f'PASS: {checks} native/legacy target ZIP cases under ASAN/UBSAN; SHA/CRC/ESP checks and bounded progress')
 
 

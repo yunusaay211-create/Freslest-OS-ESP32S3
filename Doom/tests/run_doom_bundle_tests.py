@@ -59,7 +59,7 @@ def main():
                 expected = {
                     'format': 'freslest-usb-update', 'format_version': 3 if target == 'doom' else 2,
                     'updater_min': 3 if target == 'doom' else 2, 'board': BOARD,
-                    'layout': 'freslest-s3-ab-v2', 'version': '6.18.1',
+                    'layout': 'freslest-s3-ab-v3', 'version': '6.18.1',
                     'image': {'file': image_path, 'size': len(image), 'sha256': hashlib.sha256(image).hexdigest()},
                 }
                 if target == 'doom':
@@ -67,7 +67,7 @@ def main():
                 assert value == expected, (target, value)
                 checks += 1
         checks += 1
-        for project, path, image, limit in [(OS_PROJECT, os_path, os_image, 0x1b0000),
+        for project, path, image, limit in [(OS_PROJECT, os_path, os_image, 0x400000),
                                             (DOOM_PROJECT, doom_path, doom_image, 0xe0000)]:
             assert builder.checked_image(path, project, limit) == image
             checks += 1

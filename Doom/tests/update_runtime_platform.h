@@ -61,7 +61,7 @@ extern unsigned mock_allocations,mock_erases,mock_writes,mock_unmounts,mock_firs
 extern unsigned mock_nvs_sets,mock_nvs_commits,mock_boot_selections;
 extern int mock_write_failure;
 extern uint8_t *mock_flash;
-extern esp_partition_t mock_parts[6];
+extern esp_partition_t mock_parts[10];
 #define mock_os mock_parts[mock_running ^ 1u]
 #define mock_doom mock_parts[2]
 extern const esp_partition_t *mock_destination;
@@ -83,7 +83,7 @@ static inline esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *
 static inline esp_err_t nvs_commit(nvs_handle_t h) {(void)h;++mock_nvs_commits;mock_event();if(mock_nvs_fail)return ESP_FAIL;memcpy(mock_saved,mock_staged,mock_staged_size);mock_saved_size=mock_staged_size;mock_mode=mock_saved[5];mock_event();return ESP_OK;}
 static inline void nvs_close(nvs_handle_t h) {(void)h;}
 static inline const esp_partition_t *esp_partition_find_first(int type,int subtype,const char *name) {
- for(unsigned i=0;i<6;i++)if(mock_parts[i].type==(unsigned)type&&(subtype==255||mock_parts[i].subtype==(unsigned)subtype)&&(!name||!strcmp(name,mock_parts[i].label)))return &mock_parts[i];return NULL;
+ for(unsigned i=0;i<10;i++)if(mock_parts[i].type==(unsigned)type&&(subtype==255||mock_parts[i].subtype==(unsigned)subtype)&&(!name||!strcmp(name,mock_parts[i].label)))return &mock_parts[i];return NULL;
 }
 static inline const esp_partition_t *esp_ota_get_running_partition(void) {return mock_bad_running?&mock_parts[2]:&mock_parts[mock_running];}
 static inline const esp_partition_t *esp_ota_get_boot_partition(void) {return mock_boot;}
@@ -109,6 +109,9 @@ static inline esp_err_t esp_partition_write(const esp_partition_t *p,uint32_t of
  mock_event();++mock_writes;memcpy(mock_flash+offset,data,bytes);mock_event();return ESP_OK;
 }
 static inline esp_err_t esp_partition_read(const esp_partition_t *p,uint32_t offset,void *data,size_t bytes) {
+ if(offset==FRESLEST_LAYOUT_OFFSET && bytes==sizeof(FRESLEST_UPDATE_LAYOUT)){
+  memcpy(data,FRESLEST_UPDATE_LAYOUT,bytes);return ESP_OK;
+ }
  assert(p==mock_destination&&offset+bytes<=p->size);mock_event();if(mock_read_fail)return ESP_FAIL;memcpy(data,mock_flash+offset,bytes);mock_event();
  if(mock_read_corrupt&&bytes)((uint8_t*)data)[0]^=1;return ESP_OK;
 }

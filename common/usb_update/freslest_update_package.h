@@ -9,9 +9,7 @@
 #else
 #define FRESLEST_UPDATE_BOARD "esp32s3-n16r8-ili9488-buttons"
 #endif
-#define FRESLEST_UPDATE_LAYOUT "freslest-s3-ab-v2"
-#define FRESLEST_OS_SLOT_SIZE 0x1b0000u
-#define FRESLEST_DOOM_SLOT_SIZE 0xe0000u
+#include "../flash_layout.h"
 #define FRESLEST_UPDATE_MANIFEST "freslest-update.json"
 #define FRESLEST_UPDATE_DOOM_MANIFEST "freslest-doom-update.json"
 

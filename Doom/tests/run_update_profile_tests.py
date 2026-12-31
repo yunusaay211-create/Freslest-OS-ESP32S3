@@ -47,7 +47,7 @@ class UpdateProfileTests(unittest.TestCase):
         return path
 
     def checked(self, path, project=DOOM_PROJECT, **kwargs):
-        return builder.checked_image(path, project, 0xe0000 if project == DOOM_PROJECT else 0x1b0000, **kwargs)
+        return builder.checked_image(path, project, 0xe0000 if project == DOOM_PROJECT else 0x400000, **kwargs)
 
     def test_default_api_remains_strict_vga_with_legacy_manifest_shape(self):
         builder.make_package(self.image(OS_PROJECT), self.image(DOOM_PROJECT), self.output)

@@ -5,7 +5,7 @@ void resetGlobals(bool erase=true){
  idle.begin(0);fakeNow=100;resetReason=ESP_RST_POWERON;pinLevels.clear();script.clear();scriptAt=0;onPoll={};drawn.clear();
  radioCalls=restarts=sleeps=settingsWrites=otaSelects=rtcDeinits=0;wifiEnabled=btEnabled=true;
  nvsOk=commitOk=available=correctProject=hashOk=verifyOk=storageSleepOk=true;portalActive=browserBusy=deviceRole=storeBusy=false;sdLeased=false;
- running={0x100000,0x1b0000,16};previousPart={0x2b0000,0x1b0000,17};previousState=ESP_OTA_IMG_VALID;
+ running={0x100000,0x400000,16};previousPart={0x500000,0x400000,17};previousState=ESP_OTA_IMG_VALID;
  wakeResult=btStopResult=wifiStopResult=selectResult=otaStateResult=ESP_OK;btHost=btController=0;ble={};disk={};app=APP_MENU;lastHid=0;
  for(Button*b:{&bUp,&bDown,&bLeft,&bRight,&bOk,&bBack,&bFire}){b->stable=HIGH;b->lastRead=HIGH;b->pressedEdge=false;}
 }
@@ -45,15 +45,19 @@ void validationTests(){
  previousState=3;assert(!previousOs(version,sizeof(version)));previousState=ESP_OTA_IMG_VALID;
  otaStateResult=ESP_ERR_NOT_FOUND;previousState=ESP_OTA_IMG_UNDEFINED;assert(!previousOs(version,sizeof(version)));
  uint8_t j[16]={};uint32_t magic=0x46524f54;memcpy(j,&magic,4);j[4]=2;j[5]=0;j[6]=j[7]=255;j[8]=0;j[9]=1;
- nv["fl_update/journal"]={j,j+16};assert(previousOs(version,sizeof(version))); // first full-installed previous slot
- j[9]=0;nv["fl_update/journal"]={j,j+16};assert(!previousOs(version,sizeof(version)));
- j[5]=3;j[6]=1;j[7]=0;nv["fl_update/journal"]={j,j+16};assert(previousOs(version,sizeof(version))); // failed trial's original source
+ nv["fl_update/journal"]={j,j+16};assert(!previousOs(version,sizeof(version))); // v2
+ j[4]=3;
+ nv["fl_update/journal3"]={j,j+12};assert(previousOs(version,sizeof(version))); // first full-installed previous slot
+ j[9]=0;nv["fl_update/journal3"]={j,j+12};assert(!previousOs(version,sizeof(version)));
+ j[5]=3;j[6]=1;j[7]=0;nv["fl_update/journal3"]={j,j+12};assert(previousOs(version,sizeof(version))); // failed trial's original source
  otaStateResult=ESP_OK;previousState=3;assert(!previousOs(version,sizeof(version))); // journal never excuses INVALID
  previousState=ESP_OTA_IMG_VALID;
+ layoutOk=false;assert(!previousOs(version,sizeof(version)));layoutOk=true;
+ imageLayoutOk=false;assert(!previousOs(version,sizeof(version)));imageLayoutOk=true;
  correctProject=false;assert(!previousOs(version,sizeof(version)));correctProject=true;
  hashOk=false;assert(!previousOs(version,sizeof(version)));hashOk=true;
  verifyOk=false;assert(!previousOs(version,sizeof(version)));verifyOk=true;
- previousPart.size=0xe0000;assert(!previousOs(version,sizeof(version)));previousPart.size=0x1b0000;
+ previousPart.size=0xe0000;assert(!previousOs(version,sizeof(version)));previousPart.size=0x400000;
  running.address=0x20000;assert(!previousOs(version,sizeof(version)));
  puts("PASS Downdate: image validity, project identity, SHA, full image verification, partition size and running OS checks reject invalid images/Doom.");
 }

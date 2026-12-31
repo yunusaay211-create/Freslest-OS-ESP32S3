@@ -21,7 +21,8 @@ func osFixture() []byte {
 	binary.LittleEndian.PutUint32(segment, 0xabcd5432)
 	copy(segment[16:], "1.5.1")
 	copy(segment[48:], "freslest_os_s3")
-	copy(segment[256:], "FRESLEST_LCD:ILI9488")
+	copy(segment[256:], osLayout+"\x00")
+	copy(segment[280:], "FRESLEST_LCD:ILI9488")
 	image := append(header, segment...)
 	checksum := byte(0xef)
 	for _, b := range segment {

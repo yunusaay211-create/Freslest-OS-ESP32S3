@@ -10,11 +10,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define FRESLEST_OS_SLOT_SIZE 0x1b0000u
+#include "../../../common/flash_layout.h"
 bool freslest_ota_boot_begin(void);
 bool freslest_ota_health_tick(bool healthy);
 bool freslest_ota_ready(void);
 bool freslest_ota_layout_valid(void);
+bool freslest_ota_image_layout_valid(const esp_partition_t *part);
 bool freslest_ota_take_update_request(void);
 esp_err_t freslest_ota_request_update(void);
 const esp_partition_t *freslest_ota_inactive_os(void);

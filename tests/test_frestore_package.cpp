@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     frestore::Card card;
     assert(frestore::parseCard(package.data(), package.size(), key.c_str(), card) && card.count == 6);
     assert(!apps[0].assetSize && !card.assetSize);
-    assert(std::string(card.lines[0]) == "Freslest OS 1.6.5'e hos geldin!");
+    assert(std::string(card.lines[0]) == "Freslest OS 1.6.6'e hos geldin!");
     auto damaged = package;
     damaged[damaged.size()-3] ^= 1;
     assert(!frestore::matches(damaged.data(), damaged.size(), apps[0]));
@@ -47,10 +47,13 @@ int main(int argc, char **argv) {
     assert(update.size == image.size() && std::string(update.version) == "1.5.1" &&
            !memcmp(update.digest, digest, sizeof(digest)));
     assert(!frestore::parseOsUpdate(manifest.data(), manifest.size(), key.c_str(), "vga", update));
-    assert(!frestore::parseOsUpdate(badLayout.data(), badLayout.size(), key.c_str(), "ili9488", update));
+    bool wrongLayout = false;
+    assert(!frestore::parseOsUpdate(badLayout.data(), badLayout.size(), key.c_str(), "ili9488", update, false, &wrongLayout));
+    assert(wrongLayout);
     auto changedManifest = manifest;
     changedManifest.back() ^= 1;
-    assert(!frestore::parseOsUpdate(changedManifest.data(), changedManifest.size(), key.c_str(), "ili9488", update));
+    assert(!frestore::parseOsUpdate(changedManifest.data(), changedManifest.size(), key.c_str(), "ili9488", update, false, &wrongLayout));
+    assert(!wrongLayout);
     assert(frestore::newerOsVersion("1.5.1", "1.5") && frestore::newerOsVersion("1.10", "1.9"));
     assert(!frestore::newerOsVersion("1.5", "1.5.0") && !frestore::newerOsVersion("1.4.9", "1.5") &&
            !frestore::newerOsVersion("1.05", "1.5"));

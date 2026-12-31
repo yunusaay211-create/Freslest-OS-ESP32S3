@@ -23,7 +23,7 @@ DOOM_MARKERS = (
 )
 
 
-def esp_image(project=DOOM_PROJECT, version='6.18.1', markers=None, total_size=None):
+def esp_image(project=DOOM_PROJECT, version='6.18.1', markers=None, total_size=None, layout=b'freslest-s3-ab-v3'):
     """Build one segment with an app descriptor, ESP checksum and appended SHA."""
     if markers is None:
         markers = DOOM_MARKERS if project == DOOM_PROJECT else OS_MARKERS
@@ -34,7 +34,7 @@ def esp_image(project=DOOM_PROJECT, version='6.18.1', markers=None, total_size=N
     struct.pack_into('<I', data, 0, 0xabcd5432)
     data[16:16 + len(version) + 1] = version.encode('ascii') + b'\0'
     data[48:48 + len(project) + 1] = project.encode('ascii') + b'\0'
-    marker_data = b'\0'.join(markers) + b'\0'
+    marker_data = layout + b'\0' + b'\0'.join(markers) + b'\0'
     assert len(marker_data) <= length - 256
     data[256:256 + len(marker_data)] = marker_data
     header = bytearray(24)
@@ -60,7 +60,7 @@ def manifest(target, image):
         'format_version': 3 if target == 'doom' else 2,
         'updater_min': 3 if target == 'doom' else 2,
         'board': BOARD,
-        'layout': 'freslest-s3-ab-v2',
+        'layout': 'freslest-s3-ab-v3',
         'version': image[48:80].split(b'\0', 1)[0].decode('ascii'),
         'image': {
             'file': DOOM_PATH if target == 'doom' else OS_PATH,

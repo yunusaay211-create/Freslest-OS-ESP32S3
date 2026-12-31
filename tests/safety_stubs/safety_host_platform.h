@@ -24,7 +24,7 @@ constexpr int BTN_UP=4,BTN_DOWN=5,BTN_LEFT=6,BTN_RIGHT=7,BTN_OK=15,BTN_BACK=16,B
 constexpr int ESP_RST_POWERON=1,ESP_RST_EXT=2,ESP_RST_SW=3,ESP_RST_PANIC=4,ESP_RST_INT_WDT=5,ESP_RST_TASK_WDT=6,ESP_RST_WDT=7,ESP_RST_DEEPSLEEP=8,ESP_RST_BROWNOUT=9;
 constexpr int MALLOC_CAP_INTERNAL=1,RTC_GPIO_MODE_INPUT_ONLY=1,ESP_EXT1_WAKEUP_ANY_LOW=0;
 constexpr int ESP_PARTITION_TYPE_APP=0,ESP_PARTITION_SUBTYPE_APP_OTA_0=16,ESP_PARTITION_SUBTYPE_APP_OTA_1=17,ESP_IMAGE_VERIFY=0;
-constexpr unsigned FRESLEST_OS_SLOT_SIZE=0x1b0000;
+#include "../../common/flash_layout.h"
 using esp_ota_img_states_t=int;constexpr int ESP_OTA_IMG_VALID=2,ESP_OTA_IMG_UNDEFINED=-1;
 struct esp_partition_t { unsigned address,size;int subtype; };
 struct esp_partition_pos_t {unsigned offset,size;};struct esp_image_metadata_t{};
@@ -42,7 +42,7 @@ inline uint32_t lastHid=0;
 inline bool deviceRole=false,storageSleepOk=true;
 inline bool available=true,correctProject=true,hashOk=true,verifyOk=true,portalActive=false,browserBusy=false;
 inline int previousState=ESP_OTA_IMG_VALID;inline esp_err_t selectResult=ESP_OK,otaStateResult=ESP_OK;
-inline esp_partition_t running{0x100000,0x1b0000,16},previousPart{0x2b0000,0x1b0000,17};
+inline esp_partition_t running{0x100000,0x400000,16},previousPart{0x500000,0x400000,17};
 inline void pinMode(int,int){}
 inline int digitalRead(int p){return pinLevels.count(p)?pinLevels[p]:HIGH;}
 inline uint32_t millis(){return fakeNow;}
@@ -89,6 +89,9 @@ inline vprintf_like_t esp_log_set_vprintf(vprintf_like_t f){auto p=logger;logger
 inline esp_err_t esp_register_shutdown_handler(void(*)()){return ESP_OK;}
 inline size_t heap_caps_get_free_size(int){return 64000;}inline size_t heap_caps_get_largest_free_block(int){return 32000;}
 inline const esp_app_desc_t*esp_app_get_description(){static esp_app_desc_t d{"6.13","freslest_os_s3"};return &d;}
+inline bool layoutOk=true, imageLayoutOk=true;
+inline bool freslest_ota_layout_valid(){return layoutOk;}
+inline bool freslest_ota_image_layout_valid(const esp_partition_t*){return imageLayoutOk;}
 inline const esp_partition_t*esp_ota_get_running_partition(){return &running;}
 inline const esp_partition_t*esp_partition_find_first(int,int,const char*){return available?&previousPart:nullptr;}
 inline esp_err_t esp_ota_get_state_partition(const esp_partition_t*,esp_ota_img_states_t*s){*s=previousState;return otaStateResult;}

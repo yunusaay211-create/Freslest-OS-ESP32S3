@@ -247,8 +247,12 @@ static bool inspect(FILE *f,freslest_update_package *p,int requested,
     const char *image_file=doom?"firmware/freslest_doom_s3.bin":"firmware/freslest_os_s3.bin";
     bool target_ok=doom?string_is(root,"target","doom"):
         (!cJSON_GetObjectItemCaseSensitive(root,"target")||string_is(root,"target","os"));
+    if (!string_is(root,"layout",FRESLEST_UPDATE_LAYOUT)) {
+        cJSON_Delete(root);
+        return fail(e,n,"Wrong Flash layout. Use Freslest Installer for A/B v3.");
+    }
     bool ok=cJSON_IsObject(root)&&string_is(root,"format","freslest-usb-update")&&
-        board_ok&&display_ok&&string_is(root,"layout",FRESLEST_UPDATE_LAYOUT)&&
+        board_ok&&display_ok&&
         target_ok&&cJSON_IsNumber(format)&&format->valuedouble==(doom?3:2)&&
         cJSON_IsNumber(revision)&&revision->valuedouble==(doom?3:2)&&
         cJSON_IsObject(image)&&cJSON_IsString(version)&&strlen(version->valuestring)>0&&strlen(version->valuestring)<sizeof(p->version)&&
@@ -327,6 +331,10 @@ bool freslest_update_validate_image(const uint8_t *b,size_t size,const freslest_
        le32(b+32)!=0xabcd5432||!memchr(b+48,0,32)||!memchr(b+80,0,32)||
        strcmp((const char*)b+80,project)||strcmp((const char*)b+48,p->version))
         return fail(e,n,"Wrong chip, project or firmware version");
+    if (size<FRESLEST_LAYOUT_OFFSET+sizeof(FRESLEST_UPDATE_LAYOUT) ||
+        le32(b+28)<256+sizeof(FRESLEST_UPDATE_LAYOUT) ||
+        memcmp(b+FRESLEST_LAYOUT_OFFSET,FRESLEST_UPDATE_LAYOUT,sizeof(FRESLEST_UPDATE_LAYOUT)))
+        return fail(e,n,"Firmware requires a different Flash layout. Use A/B v3.");
     size_t offset=24;uint8_t checksum=0xef;
     for(unsigned i=0;i<b[1];i++) {
         if(offset+8>size)return fail(e,n,"Truncated ESP image");

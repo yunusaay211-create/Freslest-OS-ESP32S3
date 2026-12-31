@@ -139,15 +139,19 @@ bool versionNumber(const char *text, uint64_t &value) {
 } // namespace
 
 bool parseOsUpdate(const char *data, size_t size, const char *key,
-                   const char *profile, OsUpdate &update, bool doom) {
+                   const char *profile, OsUpdate &update, bool doom, bool *wrongLayout) {
+    if (wrongLayout) *wrongLayout = false;
     if (!data || !size || size > OsManifestBytes) return false;
     cJSON *doc = verified(data, size, key, doom?"frestore-doom-update-1":"frestore-os-update-1");
     if (!doc) return false;
     OsUpdate parsed{};
     uint64_t release;
-    const bool valid = is(doc, "layout", FRESLEST_UPDATE_LAYOUT) && is(doc, "profile", profile) &&
+    const bool compatible = is(doc, "layout", FRESLEST_UPDATE_LAYOUT);
+    if (wrongLayout) *wrongLayout = !compatible;
+    const bool valid = compatible && is(doc, "profile", profile) &&
         text(doc, "version", parsed.version, sizeof(parsed.version)) && versionNumber(parsed.version, release) &&
-        number(doc, "size", doom?FRESLEST_DOOM_SLOT_SIZE:FRESLEST_OS_SLOT_SIZE, parsed.size) && parsed.size >= 288 &&
+        number(doc, "size", doom?FRESLEST_DOOM_SLOT_SIZE:FRESLEST_OS_SLOT_SIZE, parsed.size) &&
+        parsed.size >= FRESLEST_LAYOUT_OFFSET + sizeof(FRESLEST_UPDATE_LAYOUT) &&
         hashField(doc, parsed.digest);
     const char *notes=cJSON_GetStringValue(field(doc,"notes"));
     if(notes && strlen(notes)<sizeof(parsed.notes)) strcpy(parsed.notes,notes);

@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	maxOSBytes    = 0x1b0000
+	maxOSBytes    = 0x400000
 	maxOSManifest = 768
 	osFormat      = "frestore-os-update-1"
-	osLayout      = "freslest-s3-ab-v2"
+	osLayout      = "freslest-s3-ab-v3"
 )
 
 var (
@@ -59,7 +59,8 @@ func describeOS(image []byte, profile string) (osManifest, error) {
 	if !validOSProfile(profile) || len(image) < 288 || len(image) > maxOSBytes ||
 		image[0] != 0xe9 || image[1] < 1 || image[1] > 16 || image[3]>>4 != 4 ||
 		binary.LittleEndian.Uint16(image[12:]) != 9 || image[23] != 1 ||
-		binary.LittleEndian.Uint32(image[32:]) != 0xabcd5432 {
+		binary.LittleEndian.Uint32(image[32:]) != 0xabcd5432 ||
+		!bytes.HasPrefix(image[288:], []byte(osLayout+"\x00")) {
 		return bad, errors.New("expected an ESP32-S3 OS image for the 16 MB layout")
 	}
 	version, _, hasVersionEnd := bytes.Cut(image[48:80], []byte{0})
@@ -87,7 +88,7 @@ func describeOS(image []byte, profile string) (osManifest, error) {
 		}
 		length := uint64(binary.LittleEndian.Uint32(image[offset+4:]))
 		offset += 8
-		if length > uint64(len(image)-offset) || (i == 0 && length < 256) {
+		if length > uint64(len(image)-offset) || (i == 0 && length < 256+uint64(len(osLayout))+1) {
 			return bad, errors.New("invalid ESP segment size")
 		}
 		for _, b := range image[offset : offset+int(length)] {

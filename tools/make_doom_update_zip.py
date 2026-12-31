@@ -8,10 +8,10 @@ import tempfile
 import zipfile
 
 BOARD = 'esp32s3-n16r8-ili9341-buttons'
-LAYOUT = 'freslest-s3-ab-v2'
+LAYOUT = 'freslest-s3-ab-v3'
 OS_PROJECT = 'freslest_os_s3'
 DOOM_PROJECT = 'freslest_doom_s3'
-OS_SLOT_SIZE = 0x1b0000
+OS_SLOT_SIZE = 0x400000
 DOOM_SLOT_SIZE = 0xe0000
 COMMON_MARKERS = (b'FRESLEST_VIDEO:VGA25175_25175000', b'FRESLEST_LCD:ILI9341')
 PROFILES = {'ili9488': 'ILI9488', 'ili9341': 'ILI9341', 'vga': 'ILI9341'}
@@ -90,6 +90,8 @@ def checked_image(path, project, limit, profile='vga', require_native_doom=True)
         raise ValueError(f'{project}: expected an ESP32-S3 application image')
     if image[3] >> 4 != 4 or image[23] != 1 or struct.unpack_from('<I', image, 32)[0] != 0xabcd5432:
         raise ValueError(f'{project}: expected 16 MB flash, app descriptor and appended SHA256')
+    if struct.unpack_from('<I', image, 28)[0] < 257+len(LAYOUT) or not image.startswith(LAYOUT.encode('ascii') + b'\0', 288):
+        raise ValueError(f'{project}: wrong Flash layout, expected A/B v3')
     version_bytes, version_end, _ = image[48:80].partition(b'\0')
     project_bytes, project_end, _ = image[80:112].partition(b'\0')
     try:

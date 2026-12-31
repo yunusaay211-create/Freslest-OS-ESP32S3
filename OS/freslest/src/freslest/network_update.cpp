@@ -57,7 +57,7 @@ void readDoomVersion(){
 const char *installedVersion(){return doom?doomVersion:esp_app_get_description()->version;}
 uint32_t nextCheck=0;
 frestore::OsUpdate offer;
-char fingerprint[17], error[96];
+char error[96];
 std::atomic<Transfer> transfer{Transfer::Download};
 std::atomic<unsigned> percent{0};
 std::atomic<bool> finished{false};
@@ -162,8 +162,10 @@ bool check() {
     size_t length;
     if (!download("manifest", reinterpret_cast<uint8_t *>(manifest), sizeof(manifest), length, false))
         return false;
-    if (!frestore::parseOsUpdate(manifest, length, PublisherKey, Profile, offer, doom))
-        return fail("Update signature or compatibility check failed.");
+    bool wrongLayout = false;
+    if (!frestore::parseOsUpdate(manifest, length, PublisherKey, Profile, offer, doom, &wrongLayout))
+        return fail(wrongLayout ? "Wrong Flash layout. Only A/B v3 is supported."
+                                : "Update signature or compatibility check failed.");
     if (!frestore::newerOsVersion(offer.version, installedVersion())){
         noUpdate=true;
         return false;
@@ -263,6 +265,7 @@ void start(bool installing, bool background=false) {
     silent=background;
     noUpdate=false;
     struct tm clock{};
+    char fingerprint[17];
     if(!frestore::fingerprint(PublisherKey,fingerprint)){
         fail("Invalid publisher public key.");
         page=Page::Error;
