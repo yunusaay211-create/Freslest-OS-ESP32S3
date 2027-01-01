@@ -39,16 +39,25 @@ static void check_panel(unsigned slot, unsigned lines) {
 static void check_pattern(host_pixel_t *pixels) {
     const unsigned bars[] = {255,252,31,28,227,224,3,0};
     const unsigned gray[] = {0,0x24,0x49,0x6d,0x92,0xb6,0xdb,255};
-    for (unsigned i = 0; i < 8; ++i) {
-        unsigned x = 32 + i * 72;
-        assert(pixels[64 * 640 + x] == bars[i]);
-        assert(pixels[176 * 640 + x] == i << 5);
-        assert(pixels[216 * 640 + x] == i << 2);
-        assert(pixels[256 * 640 + x] == i / 2);
-        assert(pixels[296 * 640 + x] == gray[i]);
-        assert(pixels[336 * 640 + x] == 1u << i);
+    // Compare each complete scanline to an independent row, including
+    // the first line after black and the last one before the next gap.
+    const unsigned first[] = {64,176,216,256,296,336};
+    const unsigned height[] = {96,32,32,32,32,56};
+    host_pixel_t row[640] = {0};
+    for (unsigned line=0; line<32; ++line)
+        assert(!memcmp(row,pixels+640*line,sizeof(row)));
+    unsigned y=53; // Skip the C4 identifier.
+    for (unsigned band=0; band<6; ++band) {
+        memset(row,0,sizeof(row));
+        for (; y<first[band]; ++y) assert(!memcmp(row,pixels+640*y,sizeof(row)));
+        for (unsigned i=0; i<8; ++i) {
+            const unsigned code[] = {bars[i],i<<5,i<<2,i/2,gray[i],1u<<i};
+            for (unsigned x=0; x<72; ++x) row[32+i*72+x]=code[band];
+        }
+        for (; y<first[band]+height[band]; ++y)
+            assert(!memcmp(row,pixels+640*y,sizeof(row)));
     }
-    for (unsigned y=399; y<480; ++y)
+    for (; y<480; ++y)
         for (unsigned x=0; x<640; ++x) {
             unsigned code = 0;
             if (y>=400 && y<464 && x>=32 && x<608)
@@ -222,6 +231,9 @@ static void check_color_modes(unsigned fit) {
                     if (!slot) memcpy(baseline,frame,sizeof(frame));
                     else assert(!memcmp(baseline,frame,sizeof(frame)));
                 }
+    // The last mode has reduced depth and non-neutral gains.
+    raw_test_pattern(frame);
+    check_pattern(frame);
 }
 
 int main(int argc,char **argv) {
