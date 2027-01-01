@@ -9,7 +9,6 @@
 // Flat panels and glyph edges have the same stable bus code in both paint paths.
 static uint8_t red[32], green[64], blue[32];
 static bool colors_ready;
-static uint8_t indexed_mask;
 void vga_os_tune(uint32_t tune,bool single_rg,bool single_blue){
  unsigned mode=tune&15,r=vga_part(tune,1),g=vga_part(tune,2),b=vga_part(tune,3);
  // Auto uses the original single-pin threshold at unity, even when a
@@ -20,10 +19,6 @@ void vga_os_tune(uint32_t tune,bool single_rg,bool single_blue){
  }
  for(unsigned i=0;i<64;i++)
   green[i]=!mode&&single_rg?(i*g>=200?0x10:0):vga_channel(i,63,g,mode,0,4)<<2;
- // Untouched full-depth indexed channels keep their native RGB888 bit slices.
- indexed_mask=(mode||single_rg||r!=10?0xe0:0) |
-              (mode||single_rg||g!=10?0x1c:0) |
-              (mode||single_blue||b!=10?0x03:0);
  colors_ready=true;
 }
 void vga_os_color_depth(bool single_rg,bool single_blue){
@@ -72,7 +67,31 @@ static inline uint16_t filtered_row(const uint16_t *p,unsigned fx,bool swap){
  if(!(fx&THIRD_TAP))return blend565(b,a,fx&WEIGHT_MASK);
  return blend3(a,b,swap?__builtin_bswap16(p[2]):p[2],fx&WEIGHT_MASK);
 }
+// A boundary between two solid bands should not acquire a third colour.
+// Require two matching rows on each side across the entire horizontal
+// footprint. One-pixel rules, gradients and checkerboards retain area coverage.
+static inline bool same_span(const uint16_t *p,uint16_t color,bool wide){
+ return p[0]==color && p[1]==color && (!wide || p[2]==color);
+}
+static inline bool band_edge(const uint16_t *p,unsigned y,bool wide){
+ if(!y || y+2>=VGA_HEIGHT)return false;
+ return same_span(p-VGA_WIDTH,p[0],wide) &&
+        same_span(p+2*VGA_WIDTH,p[VGA_WIDTH],wide);
+}
+static inline bool edge_85(const uint16_t *p,unsigned y,bool wide){
+ return p[0]!=p[VGA_WIDTH] && same_span(p,p[0],wide) &&
+        same_span(p+VGA_WIDTH,p[VGA_WIDTH],wide) && band_edge(p,y,wide);
+}
 static uint16_t filter_85(const uint16_t *p,unsigned fx,unsigned fy,bool swap){
+ unsigned y=fy>>INDEX_SHIFT;
+ bool wide=fx&THIRD_TAP;
+ if(edge_85(p,y,wide) ||
+    ((fy&THIRD_TAP) && edge_85(p+VGA_WIDTH,y+1,wide))){
+  // The middle tap covers 17/20 in a three-row interval. Ties in a
+  // two-row interval belong to the row containing the pixel centre.
+  uint16_t c=(fy&WEIGHT_MASK)>16?p[0]:p[VGA_WIDTH];
+  return swap?__builtin_bswap16(c):c;
+ }
  uint16_t a=filtered_row(p,fx,swap),b=filtered_row(p+VGA_WIDTH,fx,swap);
  if(!(fy&THIRD_TAP))return blend565(b,a,fy&WEIGHT_MASK);
  return blend3(a,b,filtered_row(p+2*VGA_WIDTH,fx,swap),fy&WEIGHT_MASK);
@@ -108,7 +127,11 @@ static void reduce_desktop(uint8_t *dest,const uint16_t *src,vga_viewport_t v,
    uint16_t a=top[i],b=top[i+1],c=bottom[i],d=bottom[i+1];
    // Flat panels keep exactly their original bus code. No temporal or
    // spatial dithering is introduced on backgrounds or at glyph edges.
-   if(a==b && c==d && a==c){row[x]=swap?from_wire565(a):from565(a);continue;}
+   if(a==b && c==d && (a==c || band_edge(top+i,fy>>INDEX_SHIFT,false))){
+    uint16_t pixel=(fy&WEIGHT_MASK)>16?a:c;
+    row[x]=swap?from_wire565(pixel):from565(pixel);
+    continue;
+   }
    if(swap){
     a=__builtin_bswap16(a);b=__builtin_bswap16(b);
     c=__builtin_bswap16(c);d=__builtin_bswap16(d);
@@ -163,9 +186,7 @@ bool vga_convert_fit(uint8_t *dest,const void *source,int w,int h,const uint32_t
  if(pal)for(unsigned i=0;i<256;i++){
   uint32_t rgb=pal[i];
 #ifdef FRESLEST_FMUI_VGA
-  uint8_t packed=vga_pack_rgb332(rgb,rgb>>8,rgb>>16);
-  uint8_t adjusted=red[(rgb&255)>>3]|green[(rgb>>10)&63]|blue[(rgb>>19)&31];
-  colors[i]=(packed&~indexed_mask)|(adjusted&indexed_mask);
+  colors[i]=red[(rgb&255)>>3]|green[(rgb>>10)&63]|blue[(rgb>>19)&31];
 #else
   colors[i]=vga_pack_rgb332(rgb,rgb>>8,rgb>>16);
 #endif
@@ -242,7 +263,9 @@ void vga_convert_regions(uint8_t *dest,const uint16_t *src,int w,int h,const fl_
    continue;
   }
   if(w==VGA_WIDTH && h==VGA_HEIGHT && v.w<VGA_WIDTH){
-   // Repaint every destination interval intersecting the changed source.
+   // The band classifier also reads one row outside the sampled interval.
+   if(top>0)--top;
+   if(bottom<h)++bottom;
    int x0=left*v.w/w,y0=top*v.h/h;
    int x1=(right*v.w+w-1)/w,y1=(bottom*v.h+h-1)/h;
    reduce_desktop(dest,src,v,x0,y0,x1,y1,true);

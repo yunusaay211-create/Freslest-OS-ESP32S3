@@ -32,9 +32,20 @@ static inline unsigned vga_channel(unsigned value,unsigned max,unsigned gain,
   // Expand 00,01,10,11 to 000,010,101,111 in the three-bit DAC.
   return (level<<1)|(level>>1);
  }
- return vga_level(value,max,gain,blue?3:7,4);
+ // Full-depth RGB332 is a bit projection. At unity, the result must be
+ // identical for a palette byte, a 565 sample and either byte order.
+ // Scale and saturate each channel independently before discarding bits.
+ unsigned adjusted=(value*gain+5)/10;
+ if(adjusted>max)adjusted=max;
+ return adjusted*(blue?4u:8u)/(max+1);
 }
 static inline uint8_t vga_palette_color(uint32_t tune,unsigned mode,const uint8_t *rgb,unsigned phase){
+ // Use the same input precision as the OS lookup tables for adjusted
+ // RGB332. Reduced-pin modes keep their original eight-bit phase input.
+ if(mode<2)
+  return (uint8_t)((vga_channel(rgb[0]>>3,31,vga_part(tune,1),mode,0,4)<<5)|
+                   (vga_channel(rgb[1]>>2,63,vga_part(tune,2),mode,0,4)<<2)|
+                    vga_channel(rgb[2]>>3,31,vga_part(tune,3),mode,1,4));
  return (uint8_t)((vga_channel(rgb[0],255,vga_part(tune,1),mode,0,phase)<<5)|
                   (vga_channel(rgb[1],255,vga_part(tune,2),mode,0,phase)<<2)|
                    vga_channel(rgb[2],255,vga_part(tune,3),mode,1,phase));

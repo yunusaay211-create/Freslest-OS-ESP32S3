@@ -2,8 +2,7 @@
 // LCD RGB565 framebuffer -> RGB332 VGA. Timing/pins from supplied V1.0 core.
 #include "freslest_video.h"
 #include "vga_pixels.h"
-#include "vga_wiring.h"
-#include "vga_tuning.h"
+#include "vga_scanout.h"
 #include "freslest_cursor.h"
 #include <string.h>
 #include <stdio.h>
@@ -41,7 +40,7 @@ static bool boot_read,started,first_frame_ready;
 static esp_lcd_panel_handle_t panel;
 static uint8_t *fb[2];
 static unsigned front,bounce_lines;
-static bool pending;
+static bool pending,stale_back;
 static uint32_t queued_event;
 static int64_t queued_us;
 static volatile uint32_t frame_events,last_frame_us;
@@ -153,34 +152,22 @@ static bool IRAM_ATTR on_frame(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_
 bool freslest_video_begin(void){
  if(freslest_video_boot_output()!=FRESLEST_DISPLAY_VGA)return true;
  if(started)return true;
- const int8_t *pins=&fl_board()->gpio[FP_D0];
  vga_park_tft();
-#ifdef FRESLEST_FMUI_VGA
- vga_os_tune(tune,pins[2]<0,pins[0]<0);
-#endif
- esp_lcd_rgb_panel_config_t c={0};c.clk_src=LCD_CLK_SRC_DEFAULT;c.data_width=8;c.bits_per_pixel=8;c.num_fbs=2;
- // 20 refills per frame instead of 24. Both sizes divide 480 evenly and
- // keep an even number of DMA completions for the ping-pong buffers.
- c.bounce_buffer_size_px=VGA_WIDTH*24;
- // ESP-IDF 5.4 derives internal and external alignment from this burst size.
- c.dma_burst_size=64;
- c.hsync_gpio_num=FL_PIN(HS);c.vsync_gpio_num=FL_PIN(VS);c.pclk_gpio_num=-1;c.de_gpio_num=-1;c.disp_gpio_num=-1;
- for(int i=0;i<8;i++)c.data_gpio_nums[i]=pins[i];
- c.timings.pclk_hz=vga_clock(tune);c.timings.h_res=VGA_WIDTH;c.timings.v_res=VGA_HEIGHT;
- c.timings.hsync_pulse_width=96;c.timings.hsync_back_porch=48;c.timings.hsync_front_porch=16;
- c.timings.vsync_pulse_width=2;c.timings.vsync_back_porch=33;c.timings.vsync_front_porch=10;
- c.timings.flags.hsync_idle_low=0;c.timings.flags.vsync_idle_low=0;c.flags.fb_in_psram=1;
+ vga_os_tune(tune,FL_PIN(D2)<0,FL_PIN(D0)<0);
+ esp_lcd_rgb_panel_config_t c={0};
+ vga_configure_scanout(&c,sizeof(*fb[0]),tune,VGA_ROWS);
  esp_lcd_rgb_panel_event_callbacks_t callbacks={.on_vsync=on_vsync,.on_frame_buf_complete=on_frame};
  esp_err_t err=esp_lcd_new_rgb_panel(&c,&panel);
  if(err==ESP_ERR_NO_MEM){
   // Use the previous internal RAM budget on a fragmented heap.
-  c.bounce_buffer_size_px=VGA_WIDTH*20;
+  c.bounce_buffer_size_px=VGA_WIDTH*VGA_SMALL_ROWS;
   err=esp_lcd_new_rgb_panel(&c,&panel);
  }
  if(err!=ESP_OK)goto fail;
  bounce_lines=c.bounce_buffer_size_px/VGA_WIDTH;
- if(esp_lcd_rgb_panel_get_frame_buffer(panel,2,(void**)&fb[0],(void**)&fb[1])!=ESP_OK||!fb[0]||!fb[1])goto fail;
- memset(fb[0],0,VGA_WIDTH*VGA_HEIGHT);memset(fb[1],0,VGA_WIDTH*VGA_HEIGHT);front=0;pending=false;
+ if(esp_lcd_rgb_panel_get_frame_buffer(panel,2,(void**)&fb[0],(void**)&fb[1])!=ESP_OK ||
+    !vga_frame_pair(fb[0],fb[1],sizeof(*fb[0])))goto fail;
+ memset(fb[0],0,VGA_WIDTH*VGA_HEIGHT);memset(fb[1],0,VGA_WIDTH*VGA_HEIGHT);front=0;pending=stale_back=false;
  if(esp_lcd_rgb_panel_register_event_callbacks(panel,&callbacks,NULL)!=ESP_OK)goto fail;
  if(esp_lcd_panel_reset(panel)!=ESP_OK)goto fail;
 #ifdef ESP_PLATFORM
@@ -231,32 +218,24 @@ static uint8_t *acquire_frame(bool wait){
  return fb[front^1];
 }
 static bool publish_frame(uint8_t *target){
- if(esp_lcd_panel_draw_bitmap(panel,0,0,VGA_WIDTH,VGA_HEIGHT,target)!=ESP_OK){dropped++;return false;}
+ // A failed submit still overwrote the writable buffer. A partial retry
+ // must not reuse its history, even if the failed producer was a diagnostic.
+ stale_back=esp_lcd_panel_draw_bitmap(panel,0,0,VGA_WIDTH,VGA_HEIGHT,target)!=ESP_OK;
+ if(stale_back){dropped++;return false;}
  // Sample AFTER the driver's selection. If an IRQ races this read, waiting
  // one extra frame is safe; sampling before draw could release too early.
  queued_event=frame_events;queued_us=esp_timer_get_time();pending=true;presentations++;return true;
 }
 static void raw_test_pattern(uint8_t *target){
- memset(target,0,VGA_WIDTH*VGA_HEIGHT);
- // Literal bus bytes deliberately bypass all color packing and palettes.
- static const uint8_t bars[]={0xff,0xfc,0x1f,0x1c,0xe3,0xe0,0x03,0x00};
- for(int y=64;y<160;y++)for(int x=32;x<608;x++)target[y*VGA_WIDTH+x]=bars[(x-32)/72];
- for(int row=0;row<4;row++)for(int y=176+row*40;y<208+row*40;y++)for(int x=32;x<608;x++){
-  unsigned step=(x-32)/72;
-  target[y*VGA_WIDTH+x]=row==0?step<<5:row==1?step<<2:row==2?step>>1:(step<<5)|(step<<2)|(step>>1);
- }
- for(int y=336;y<392;y++)for(int x=32;x<608;x++)target[y*VGA_WIDTH+x]=(uint8_t)(1u<<((x-32)/72));
- // A small C4 identifier remains independent of the application's fonts.
- static const uint8_t glyphs[2][5]={{0x3e,0x41,0x41,0x41,0x22},{0x18,0x14,0x12,0x7f,0x10}};
- for(int g=0;g<2;g++)for(int x=0;x<5;x++)for(int y=0;y<7;y++)if(glyphs[g][x]&(1u<<y))
-  for(int dy=0;dy<3;dy++)for(int dx=0;dx<3;dx++)target[(32+y*3+dy)*VGA_WIDTH+32+g*18+x*3+dx]=255;
+ for(unsigned y=0;y<VGA_HEIGHT;y++)
+  for(unsigned x=0;x<VGA_WIDTH;x++)target[y*VGA_WIDTH+x]=vga_test_pixel(x,y);
 }
 bool freslest_video_color_test(void){
  if(output!=FRESLEST_DISPLAY_VGA||!started)return false;
  uint8_t *target=acquire_frame(true);if(!target)return false;
  raw_test_pattern(target);if(!publish_frame(target))return false;
  freslest_video_diagnostics();
- puts("FRESLEST_VGA:RAW332_C4 white yellow cyan green magenta red blue black; ramps R G B gray; bits D0..D7");
+ puts("FRESLEST_VGA:RAW332_C4 white yellow cyan green magenta red blue black; ramps R G B gray; bits D0..D7; grid 00..FF");
  int64_t deadline=esp_timer_get_time()+10000000;
  while(esp_timer_get_time()<deadline&&gpio_get_level(FL_PIN(BACK)))vTaskDelay(pdMS_TO_TICKS(20));
  return true;
@@ -277,9 +256,9 @@ bool freslest_video_regions(const uint16_t *src,int w,int h,const fl_damage_t *d
  if(!target)return false;
  // The writable buffer is one presentation behind the displayed buffer.
  // Also invalidate both histories after diagnostics, fit changes or a different producer.
- bool reset=!last||last!=presentations||fit!=fit_percent||width!=w||height!=h||last_tune!=tune;
+ bool reset=stale_back||!last||last!=presentations||fit!=fit_percent||width!=w||height!=h||last_tune!=tune;
  fl_damage_t update=*damage;
- if(reset||previous.full)update.full=true;
+ if(reset||previous.full||damage->count>FL_DAMAGE_LIMIT)update.full=true;
  else for(unsigned i=0;i<previous.count;++i){
   fl_rect_t r=previous.rect[i];
   fl_damage_add(&update,r.left,r.top,r.right-r.left,r.bottom-r.top);
@@ -288,7 +267,7 @@ bool freslest_video_regions(const uint16_t *src,int w,int h,const fl_damage_t *d
  else vga_convert_regions(target,src,w,h,&update,cursor,x,y,fit_percent);
  if(!publish_frame(target)){last=0;return false;}
  previous=*damage;
- if(reset)previous.full=true;
+ if(reset||damage->count>FL_DAMAGE_LIMIT)previous.full=true;
  fit=fit_percent;width=w;height=h;last=presentations;last_tune=tune;
  return true;
 }
@@ -344,7 +323,7 @@ bool freslest_video_drag(const uint16_t *src,int x,int y,int w,int h,int cx,int 
  static struct {fl_rect_t edge;int x,y;uint32_t seen;} history[2];
  static uint32_t last_drag,last_tune;
  static unsigned last_fit;
- if(last_drag!=presentations||last_tune!=tune||last_fit!=fit_percent)history[0].seen=history[1].seen=0;
+ if(stale_back||last_drag!=presentations||last_tune!=tune||last_fit!=fit_percent)history[0].seen=history[1].seen=0;
  if(!src || x<0 || y<0 || w<2 || h<2 || w>640-x || h>480-y)return false;
  uint8_t *dest=acquire_frame(false);if(!dest)return false;
  unsigned slot=front^1;
