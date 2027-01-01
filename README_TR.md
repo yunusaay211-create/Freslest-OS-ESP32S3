@@ -55,7 +55,7 @@ OS paketini kurulu profile, Doom paketini etkin görüntü çıkışına göre s
 
 ## Ekran ve SD bağlantıları
 
-VGA hedefi 640×480, 59,94 Hz ve 25.175 MHz RGB332. [VGA pin ve direnç tablosu](VGA_DISPLAY_TR.md)
+VGA hedefi 640×480, 59,94 Hz ve 25.175 MHz RGB332. [VGA pin ve direnç tablosu](VGA_DISPLAY_TR.md) · [1.6.6 VGA renkleri, testler ve ölçümler](docs/VGA_1_6_6_TR.md)
 
 Fres3Party FAT16/FAT32 microSD kartı ve USB Host modunda bağlı depolamayı kullanabilir. Kart değiştirilirse cihaz takılan kartın kimliğini kontrol eder.
 

@@ -158,6 +158,8 @@ Connect the battery sense input through the correctly oriented voltage divider a
 
 VGA targets 640×480 at 59.94 Hz and a 25.175 MHz pixel clock. Freslest Desktop uses a 640×480 canvas. VGA uses GPIO41/8/13/14/2/42/40/39 for D0–D7 and GPIO47/48 for HSYNC/VSYNC. Isolate shared LCD and SD lines in hardware as required by the wiring table. [VGA wiring and resistors](VGA_DISPLAY_TR.md)
 
+[VGA color tests, timing and memory comparison for 1.6.6 (Turkish)](docs/VGA_1_6_6_TR.md)
+
 | ESP32-S3 Pin | RGB332 Signal | Series Resistor | VGA Pin |
 | :--- | :--- | :--- | :--- |
 | GPIO39 | RED R2 | 510 Ω + 47 Ω | 1 (RED) |
