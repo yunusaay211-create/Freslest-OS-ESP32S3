@@ -4,6 +4,16 @@ import os,subprocess,sys,tempfile,unittest
 ROOT=Path(__file__).resolve().parents[1]
 @unittest.skipIf(sys.platform=='win32','C sanitizer tests run in Linux firmware job')
 class VgaTransition(unittest.TestCase):
+ def test_signal(self):
+  with tempfile.TemporaryDirectory() as d:
+   exe=Path(d)/'signal'
+   video=ROOT/'shared_components/freslest_video'
+   doom=ROOT/'Doom/components/freslest_video'
+   subprocess.run(['gcc','-std=gnu17','-O2','-DFRESLEST_FMUI_VGA=1','-Wall','-Wextra','-Werror',
+                   '-g','-fsanitize=address,undefined','-fno-pie','-no-pie','-I',video/'include','-I',doom/'include',
+                   ROOT/'tests/test_vga_signal.c',video/'vga_pixels.c',doom/'doom_rgb332.c','-o',exe],check=True)
+   subprocess.run([exe],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0','UBSAN_OPTIONS':'halt_on_error=1'})
+
  def test_desktop_quality(self):
   with tempfile.TemporaryDirectory() as d:
    exe=Path(d)/'quality'

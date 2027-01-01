@@ -80,7 +80,7 @@ static bool sync_event(void *panel, void *event, void *ctx) {
 }
 
 static void check_stream(unsigned from, unsigned to, int rows, int bytes) {
-    static uint8_t frames[2][640*480*2], blocks[2][640*20*2];
+    _Alignas(64) static uint8_t frames[2][640*480*2], blocks[2][640*20*2];
     lcd_cam_dev_t dev = {0};
     esp_rgb_panel_t p = {
         .flags = {.stream_mode=true, .fb_behind_cache=true}, .src_clk_hz=160000000,
@@ -93,15 +93,25 @@ static void check_stream(unsigned from, unsigned to, int rows, int bytes) {
     hal_utils_clk_div_t div = {0};
     p.timings.pclk_hz = lcd_hal_cal_pclk_freq(&p.hal,p.src_clk_hz,from,&div);
     lcd_ll_set_group_clock_coeff(&dev,div.integer,div.denominator,div.numerator);
-    memset(frames[0],0xaa,p.fb_size);
-    memset(frames[1],0x55,p.fb_size);
-    for (int i=0; i<2; ++i) lcd_rgb_panel_fill_bounce_buffer(&p,blocks[i]);
+    // Distinguish pixels, rows and frames, including the unused upper byte.
+    for (int f=0; f<2; ++f)
+        for (int y=0; y<480; ++y)
+            for (int x=0; x<640; ++x) {
+                unsigned pos=(640*y+x)*bytes;
+                frames[f][pos]=(uint8_t)(x*37+y*53+(y>>8)*11+f*113);
+                if (bytes==2) frames[f][pos+1]=0;
+            }
+    for (int i=0; i<2; ++i) {
+        lcd_rgb_panel_fill_bounce_buffer(&p,blocks[i]);
+        assert(!memcmp(blocks[i],frames[0]+i*p.bb_size,p.bb_size));
+    }
     assert(esp_lcd_rgb_panel_set_pclk(&p.base,to) == ESP_OK);
     assert(p.flags.need_update_pclk && dev.lcd_clock.lcd_clkm_div_a == div.denominator);
     p.cur_fb_index=1;
     for (unsigned i=0; i<p.expect_eof_count; ++i) {
         lcd_rgb_panel_eof_handler(0,NULL,&p);
-        assert(blocks[i%2][0] == (i+2 < p.expect_eof_count ? 0xaa : 0x55));
+        unsigned frame=(i+2)/p.expect_eof_count, chunk=(i+2)%p.expect_eof_count;
+        assert(!memcmp(blocks[i%2],frames[frame]+chunk*p.bb_size,p.bb_size));
     }
     assert(completed == 1 && !vsyncs);
     rgb_lcd_default_isr_handler(&p);
@@ -114,6 +124,8 @@ static void check_stream(unsigned from, unsigned to, int rows, int bytes) {
     assert(esp_lcd_rgb_panel_set_pclk(&p.base,from)==ESP_OK);
     rgb_lcd_default_isr_handler(&p);
     assert(dma_starts==1 && completed==1 && p.bounce_pos_px==2*rows*640);
+    for (int i=0; i<2; ++i)
+        assert(!memcmp(blocks[i],frames[1]+i*p.bb_size,p.bb_size));
     assert(p.timings.pclk_hz == lcd_hal_cal_pclk_freq(&p.hal,p.src_clk_hz,from,&div));
     // Explicit watchdog restart waits for VSYNC, even with a full EOF count.
     for (unsigned i=0; i<p.expect_eof_count; ++i) lcd_rgb_panel_eof_handler(0,NULL,&p);

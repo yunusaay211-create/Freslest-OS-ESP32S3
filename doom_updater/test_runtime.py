@@ -96,8 +96,9 @@ int main(int argc,char **argv){
    const uint8_t *rgb=&palette[index*3];
    if(mode==0)want=index;
    else{
-    unsigned red=mode==3?(7u*rgb[0]+127)/255:(8u*rgb[0]>=cutoff?7:0);
-    unsigned green=mode==3?(7u*rgb[1]+127)/255:(8u*rgb[1]>=cutoff?7:0);
+    // RGB331 only drops B0. The six R/G bits must survive unchanged.
+    unsigned red=mode==3?index>>5:(8u*rgb[0]>=cutoff?7:0);
+    unsigned green=mode==3?(index>>2)&7:(8u*rgb[1]>=cutoff?7:0);
     unsigned blue=8u*rgb[2]>=cutoff?3:0;
     want=(red<<5)|(green<<2)|blue;
    }

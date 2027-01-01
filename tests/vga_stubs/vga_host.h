@@ -103,7 +103,14 @@ static int esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t*c,esp_lcd_pane
  host_clock_hz=c->timings.pclk_hz;host_clock_pending=false;
  *p=(void*)1;panels++;stage=1;return 0;
 }
-static int esp_lcd_rgb_panel_get_frame_buffer(esp_lcd_panel_handle_t p,int n,void**a,void**b){assert(p&&n==2&&stage==1);if(driver_failure==2)return -1;*a=host_fb;*b=host_back;stage=2;return 0;}
+static int esp_lcd_rgb_panel_get_frame_buffer(esp_lcd_panel_handle_t p,int n,void**a,void**b){
+ assert(p&&n==2&&stage==1);
+ if(driver_failure==2)return -1;
+ *a=host_fb;*b=host_back;
+ if(driver_failure==7)*b=*a;
+ if(driver_failure==8)*b=(uint8_t*)host_back+1;
+ stage=2;return 0;
+}
 static int esp_lcd_rgb_panel_register_event_callbacks(esp_lcd_panel_handle_t p,const esp_lcd_rgb_panel_event_callbacks_t*c,void*ctx){assert(p&&!ctx);callbacks=*c;return driver_failure==3?-1:0;}
 static int esp_lcd_panel_reset(esp_lcd_panel_handle_t p){assert(p&&stage==2);for(unsigned i=0;i<sizeof(host_fb)/sizeof(host_fb[0]);i++)assert(!host_fb[i]&&!host_back[i]);return driver_failure==4?-1:0;}
 static int esp_lcd_panel_init(esp_lcd_panel_handle_t p){assert(p);return driver_failure==5?-1:0;}

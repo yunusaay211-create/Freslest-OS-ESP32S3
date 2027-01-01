@@ -39,10 +39,11 @@ static void check_indexed(unsigned fit){
 }
 
 static void check_colors(unsigned fit){
- static const uint16_t color[]={0,0xffff,0xf800,0x07e0,0x001f,0xffe0,0x07ff,0xf81f,0x00a0,0x8410};
- static const uint8_t bus[]={0,255,0xe0,0x1c,3,0xfc,0x1f,0xe3,4,0x92};
+ // Check both sides of the first green threshold, including genuine G0.
+ static const uint16_t color[]={0,0xffff,0xf800,0x07e0,0x001f,0xffe0,0x07ff,0xf81f,0x00a0,0x8410,0x0100};
+ static const uint8_t bus[]={0,255,0xe0,0x1c,3,0xfc,0x1f,0xe3,0,0x92,4};
  vga_viewport_t v=vga_viewport(fit);
- for(int i=0;i<N;++i)source[i]=color[(i%640)/64];
+ for(int i=0;i<N;++i)source[i]=color[(i%640)/60];
  assert(vga_convert_fit(out,source,640,480,NULL,false,false,0,0,fit));
  for(int i=0;i<N;++i)source[i]=__builtin_bswap16(source[i]);
  assert(vga_convert_fit(patch,source,640,480,NULL,true,false,0,0,fit));
@@ -52,7 +53,7 @@ static void check_colors(unsigned fit){
   if(!inside(v,x,y))assert(!out[pos]);
   else {
    int a=(x-v.x)*640/v.w, b=((x-v.x+1)*640-1)/v.w;
-   if(a/64==b/64)assert(out[pos]==bus[a/64]);
+   if(a/60==b/60)assert(out[pos]==bus[a/60]);
   }
  }
 }

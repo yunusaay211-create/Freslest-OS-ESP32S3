@@ -21,6 +21,13 @@ static void check_panel(unsigned slot, unsigned lines) {
            t->vsync_pulse_width == 2 && t->vsync_back_porch == 33);
     assert(!t->flags.hsync_idle_low && !t->flags.vsync_idle_low);
     assert(c->pclk_gpio_num == -1 && c->de_gpio_num == -1);
+    assert(c->hsync_gpio_num == 47 && c->vsync_gpio_num == 48);
+    const int pins[] = {41,8,13,14,2,42,40,39};
+    for (unsigned i=0; i<16; ++i)
+        assert(c->data_gpio_nums[i] == (i<8 ? pins[i] : -1));
+    assert(!vga_frame_pair(NULL,host_back,sizeof(host_pixel_t)));
+    assert(!vga_frame_pair(host_fb,host_fb+4,sizeof(host_pixel_t)));
+    assert(vga_frame_pair(host_back,host_fb,sizeof(host_pixel_t)));
     assert(c->data_width == 8 * sizeof(host_pixel_t) && c->bits_per_pixel == c->data_width);
     assert(c->num_fbs == 2 && c->flags.fb_in_psram && fb[0] != fb[1]);
     assert(c->bounce_buffer_size_px == 640 * lines && c->dma_burst_size == 64);
@@ -31,14 +38,23 @@ static void check_panel(unsigned slot, unsigned lines) {
 
 static void check_pattern(host_pixel_t *pixels) {
     const unsigned bars[] = {255,252,31,28,227,224,3,0};
+    const unsigned gray[] = {0,0x24,0x49,0x6d,0x92,0xb6,0xdb,255};
     for (unsigned i = 0; i < 8; ++i) {
         unsigned x = 32 + i * 72;
         assert(pixels[64 * 640 + x] == bars[i]);
         assert(pixels[176 * 640 + x] == i << 5);
         assert(pixels[216 * 640 + x] == i << 2);
         assert(pixels[256 * 640 + x] == i / 2);
+        assert(pixels[296 * 640 + x] == gray[i]);
         assert(pixels[336 * 640 + x] == 1u << i);
     }
+    for (unsigned y=399; y<480; ++y)
+        for (unsigned x=0; x<640; ++x) {
+            unsigned code = 0;
+            if (y>=400 && y<464 && x>=32 && x<608)
+                code = (((y-400)>>3)<<5) | ((x-32)/18);
+            assert(pixels[y*640+x]==code);
+        }
 }
 
 static void check_palette(void) {
@@ -222,6 +238,8 @@ int main(int argc,char **argv) {
     assert(freslest_video_begin() && output == FRESLEST_DISPLAY_VGA);
     check_panel(slot,lines);
     if (argc == 4) {
+        raw_test_pattern(host_back);
+        check_pattern(host_back);
         unsigned expected = stored_fit >= 80 && stored_fit <= 100 && stored_fit%5 == 0
                             ? (unsigned)stored_fit : 100u;
         assert(freslest_video_fit() == expected && stored_fit == atoi(argv[3]));

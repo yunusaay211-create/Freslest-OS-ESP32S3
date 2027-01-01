@@ -38,15 +38,18 @@ static void check_wiring(void){
    }
   }
   if(mode==FRESLEST_VGA_DAC332){
-   // Dark navy (red=2, green=9, blue=7 in RGB565) stays 00/01/01 in every pixel phase.
+   // Five-bit blue 7 is just below B0. The adjacent level must set only D0.
    uint16_t navy=__builtin_bswap16((2<<11)|(9<<5)|7);
    for(unsigned i=0;i<640*480;++i)pixels[i]=navy;
    host_frame();assert(freslest_video_rgb565(pixels,640,480,true,false,0,0));
-   for(int y=8;y<17;++y)for(int x=8;x<17;++x)assert(host_selected[y*640+x]==5);
+   for(int y=8;y<17;++y)for(int x=8;x<17;++x)assert(host_selected[y*640+x]==4);
    static uint8_t patch[640*480];
    fl_damage_t d={0};fl_damage_add(&d,8,8,9,9);
    vga_convert_regions(patch,pixels,640,480,&d,false,0,0,100);
-   for(int y=8;y<17;++y)for(int x=8;x<17;++x)assert(patch[y*640+x]==5);
+   for(int y=8;y<17;++y)for(int x=8;x<17;++x)assert(patch[y*640+x]==4);
+   pixels[8*640+8]=__builtin_bswap16((2<<11)|(9<<5)|8);
+   vga_convert_regions(patch,pixels,640,480,&d,false,0,0,100);
+   assert(patch[8*640+8]==5 && patch[8*640+9]==4);
   }
   esp_lcd_panel_del(panel);panel=NULL;fb[0]=fb[1]=NULL;started=false;
  }
@@ -62,6 +65,7 @@ int main(void){
  assert(!freslest_video_save_output((freslest_display_t)1));assert(!freslest_video_save_output((freslest_display_t)99));
  for(int fail=1;fail<=3;fail++){nvs_failure=fail;assert(!freslest_video_save_output(FRESLEST_DISPLAY_VGA));}nvs_failure=0;
  for(int fail=1;fail<=5;fail++){reset();stored_v2=2;driver_failure=fail;assert(!freslest_video_begin());assert(!panels&&!started&&!fb[0]&&!fb[1]);}
+ for(int fail=7;fail<=8;fail++){reset();stored_v2=2;driver_failure=fail;assert(!freslest_video_begin());assert(!panels&&!started&&!fb[0]&&!fb[1]);}
  reset();stored_v2=2;memset(host_fb,0xa5,sizeof(host_fb));assert(freslest_video_begin()&&panels==1);assert(pins&(1ULL<<41));
  const int pins_expected[]={41,8,13,14,2,42,40,39};assert(!memcmp(saved_config.data_gpio_nums,pins_expected,sizeof(pins_expected)));
  assert(saved_config.data_width==8&&saved_config.bits_per_pixel==8&&saved_config.flags.fb_in_psram&&saved_config.num_fbs==2&&saved_config.bounce_buffer_size_px==640*24&&saved_config.dma_burst_size==64);
@@ -169,6 +173,22 @@ int main(void){
   assert(freslest_video_regions(desktop,640,480,&corner,false,0,0));
   assert(vga_convert_fit(reference,desktop,640,480,NULL,true,false,0,0,100));
   assert(!memcmp(reference,host_selected,sizeof reference));host_frame();
+ }
+ // A rejected full-screen diagnostic already overwrote the writable buffer.
+ // A one-pixel update must not leak that rejected pattern into the next frame.
+ driver_failure=6;assert(!freslest_video_color_test());driver_failure=0;
+ assert(freslest_video_regions(desktop,640,480,&corner,false,0,0));
+ assert(!memcmp(host_selected,reference,sizeof reference));host_frame();
+ // An oversized list forces both buffers to refresh. Its count must never
+ // be used to walk either the input array or the stored previous damage.
+ assert(freslest_video_regions(desktop,640,480,&corner,false,0,0));host_frame();
+ fl_damage_t invalid={.count=FL_DAMAGE_LIMIT+1};
+ int pos=350*640+525;
+ desktop[pos]^=0xffff;
+ assert(vga_convert_fit(reference,desktop,640,480,NULL,true,false,0,0,100));
+ for(unsigned k=0;k<2;k++){
+  assert(freslest_video_regions(desktop,640,480,k?&corner:&invalid,false,0,0));
+  assert(!memcmp(host_selected,reference,sizeof reference));host_frame();
  }
  assert(freslest_vga_apply(0x1aaa2,false) && requested_hz==24000000 && !stored_rgb);
  assert(freslest_vga_apply(VGA_DEFAULT,false) && requested_hz==25175000);
